@@ -89,13 +89,18 @@ and we can review later." Judgement calls are logged here for review.
        IP sort; raw-log time range (10.9.6); unknown fields (10.2) or a
        plan; tools/publish.sh for self-contained win-x64/linux-x64 builds
        (local only, no releases).
-[wip ] Bobby: Settings screen (theme Dark/Light/Match Windows, time zone
+[done] Bobby (4f4f03a, 1fcf4e0): Settings screen (theme Dark/Light/Match Windows, time zone
        Local/UTC/chosen, default scope, mask IPs), time picker, columns
        for unknown fields, masking on screen everywhere.
-[todo] Peggy: final review of the whole app.
+
 Judgement calls so far (for David's review):
 - Unknown fields: Dale built them as plain raw-log columns (no sort or
   filter on them yet) instead of only planning it.
 - Masking with Mask IPs on also covers the Host column and extra fields.
 - Version numbers like Chrome/120.0.0.0 are not treated as addresses.
 - Schema v2 upgrade tried on a private copy of the real database: fine.
+- Bobby: the top-bar People only box is per session; Settings sets the
+  default. Old sidebar toggles replaced by a Settings button. Job messages
+  are toasts (20 s). Paths shown as %LOCALAPPDATA% etc. with full-path
+  tooltip. Two light-theme colours darkened for contrast.
+[wip ] Peggy: final review of the whole app (main 1fcf4e0).
