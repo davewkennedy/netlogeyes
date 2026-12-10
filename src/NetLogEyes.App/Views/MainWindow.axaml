@@ -1,0 +1,297 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:NetLogEyes.App.ViewModels"
+        xmlns:c="using:NetLogEyes.App.Controls"
+        xmlns:core="using:NetLogEyes.Core.Storage"
+        x:Class="NetLogEyes.App.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="NetLogEyes"
+        Width="1360" Height="900" MinWidth="980" MinHeight="640"
+        Background="{DynamicResource BgBrush}">
+
+  <Window.DataTemplates>
+    <!-- A ranked panel: title, then rows with a proportional bar. -->
+    <DataTemplate DataType="vm:RankedPanel">
+      <Border Classes="panel">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top">
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Unit}"/>
+            <TextBlock Classes="h" Text="{Binding Title}"/>
+          </DockPanel>
+          <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Nothing in this range."
+                     IsVisible="{Binding IsEmpty}"/>
+          <ItemsControl ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:RankedRow">
+                <Border Classes="row" Background="Transparent" CornerRadius="4" Padding="6,3"
+                        ToolTip.Tip="Right-click to filter every panel by this">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="{Binding ShowOnlyText}" Command="{Binding ShowOnlyCommand}"/>
+                      <MenuItem Header="{Binding HideText}" Command="{Binding HideCommand}"/>
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Border HorizontalAlignment="Left" Width="{Binding BarWidth}" Height="18"
+                            CornerRadius="3" Background="{DynamicResource RowBrush}"/>
+                    <TextBlock Margin="6,0" VerticalAlignment="Center" Text="{Binding Name}"
+                               TextTrimming="CharacterEllipsis" FontSize="12.5"
+                               Foreground="{DynamicResource TextBrush}" ToolTip.Tip="{Binding Name}"/>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding CountText}"
+                               FontSize="12.5" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="200,*">
+
+    <!-- Sidebar -->
+    <Border Background="{DynamicResource NavBrush}">
+      <DockPanel Margin="10,14">
+        <StackPanel DockPanel.Dock="Top" Spacing="4">
+          <TextBlock Text="NetLogEyes" FontSize="18" FontWeight="Bold" Margin="8,0,0,14"
+                     Foreground="{DynamicResource AccBrush}"/>
+          <Button Classes="nav" Classes.on="{Binding IsOverview}" Content="Overview"
+                  Command="{Binding ShowOverviewCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsSources}" Content="Log sources"
+                  Command="{Binding ShowSourcesCommand}"/>
+          <TextBlock Margin="12,10,0,0" TextWrapping="Wrap" FontSize="11" Opacity="0.65" Foreground="{DynamicResource NavTextBrush}"
+                     Text="Audience, bots, raw log and PDF export arrive in the next milestones."/>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="6" Margin="8,0">
+          <ToggleSwitch IsChecked="{Binding IsLight}" OnContent="Light theme" OffContent="Dark theme"
+                        Foreground="{DynamicResource NavTextBrush}"/>
+          <ToggleSwitch IsChecked="{Binding UseUtc}" OnContent="Times in UTC" OffContent="Local time"
+                        Foreground="{DynamicResource NavTextBrush}"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Overview -->
+    <DockPanel Grid.Column="1" Margin="20,14,20,0" IsVisible="{Binding IsOverview}">
+      <!-- Top bar -->
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Status}"/>
+          <CheckBox IsChecked="{Binding PeopleOnly}" Content="People only"
+                    ToolTip.Tip="Hide known and likely bots. Unsure visitors still count as people."/>
+          <ComboBox ItemsSource="{Binding Ranges}" SelectedItem="{Binding SelectedRange}" MinWidth="150">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="vm:RangeOption">
+                <TextBlock Text="{Binding Text}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <Button Content="Refresh" Command="{Binding RefreshCommand}"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <ComboBox ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite}" MinWidth="200">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="core:SiteInfo">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding RangeText}" Foreground="{DynamicResource TextBrush}" FontSize="12.5"/>
+            <TextBlock Text="{Binding ZoneText}" Classes="muted" FontSize="11"/>
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+
+      <!-- Filter file problem -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
+              Margin="0,0,0,8" IsVisible="{Binding FilterFileError, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding FilterFileError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+      </Border>
+
+      <!-- Filter bar -->
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+        <Button DockPanel.Dock="Right" Content="Clear session filters" VerticalAlignment="Top"
+                Command="{Binding ClearSessionFiltersCommand}" IsVisible="{Binding HasFilters}"/>
+        <TextBlock DockPanel.Dock="Left" Classes="muted" Text="Filters" Margin="0,4,10,0" VerticalAlignment="Top"/>
+        <Panel>
+          <TextBlock Classes="muted" Margin="0,4,0,0" IsVisible="{Binding !HasFilters}"
+                     Text="None. Right-click any row below to show only that, or hide it."/>
+          <ItemsControl ItemsSource="{Binding Filters}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:FilterChip">
+                <Border Classes="chip" Classes.off="{Binding !Enabled}" Classes.hide="{Binding IsHide}"
+                        Classes.show="{Binding IsShowOnly}" ToolTip.Tip="{Binding ToolTip}">
+                  <Border.ContextMenu>
+                    <ContextMenu>
+                      <MenuItem Header="Turn on / off" Command="{Binding ToggleCommand}"/>
+                      <Separator/>
+                      <MenuItem Header="Save as Always On" Command="{Binding MakeAlwaysOnCommand}" IsVisible="{Binding CanMakeAlwaysOn}"/>
+                      <MenuItem Header="Save as On Demand" Command="{Binding MakeOnDemandCommand}" IsVisible="{Binding CanMakeOnDemand}"/>
+                      <MenuItem Header="Keep for this session only (remove from saved)" Command="{Binding MakeSessionCommand}" IsVisible="{Binding IsSaved}"/>
+                      <Separator/>
+                      <MenuItem Header="Delete" Command="{Binding RemoveCommand}"/>
+                    </ContextMenu>
+                  </Border.ContextMenu>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <CheckBox IsChecked="{Binding Enabled}" MinWidth="0" Padding="0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding Text}" VerticalAlignment="Center" FontSize="12"
+                               Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Text="{Binding LifetimeText}" VerticalAlignment="Center" FontSize="10.5"
+                               Foreground="{DynamicResource MutedBrush}"/>
+                    <Button Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
+                            Command="{Binding RemoveCommand}" ToolTip.Tip="Remove"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Panel>
+      </DockPanel>
+
+      <!-- No data yet -->
+      <Border DockPanel.Dock="Top" Classes="panel" IsVisible="{Binding !HasData}" Margin="0,10">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="No logs yet"/>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Add the folder your web server writes its logs to, and NetLogEyes will read them. Nothing leaves this computer."/>
+          <Button Content="Add a log folder..." Command="{Binding ShowSourcesCommand}" HorizontalAlignment="Left"/>
+        </StackPanel>
+      </Border>
+
+      <ScrollViewer IsVisible="{Binding HasData}" Padding="0,0,0,20">
+        <StackPanel Spacing="12">
+          <!-- KPIs -->
+          <ItemsControl ItemsSource="{Binding Kpis}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:Kpi">
+                <Border Classes="panel" Margin="0,0,10,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="muted" Text="{Binding Title}"/>
+                    <TextBlock Classes="kpi" Text="{Binding Value}"/>
+                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Note}" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- Visits per day -->
+          <Border Classes="panel">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12">
+                  <StackPanel Orientation="Horizontal" Spacing="4">
+                    <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource AccBrush}"/>
+                    <TextBlock Classes="muted" Text="People"/>
+                  </StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding !PeopleOnly}">
+                    <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource BotBrush}"/>
+                    <TextBlock Classes="muted" Text="Bots"/>
+                  </StackPanel>
+                </StackPanel>
+                <TextBlock Classes="h" Text="Visits per day"/>
+              </DockPanel>
+              <c:DayChart Height="210" Days="{Binding Days}"
+                          PeopleBrush="{DynamicResource AccBrush}" BotBrush="{DynamicResource BotBrush}"
+                          TextBrush="{DynamicResource MutedBrush}" LineBrush="{DynamicResource LineBrush}"/>
+            </DockPanel>
+          </Border>
+
+          <!-- Panels -->
+          <Grid ColumnDefinitions="*,12,*,12,*" RowDefinitions="Auto,12,Auto">
+            <ContentControl Grid.Column="0" Grid.RowSpan="3" Content="{Binding TopPages}"/>
+            <ContentControl Grid.Column="2" Content="{Binding SourcesPanel}"/>
+            <ContentControl Grid.Column="4" Content="{Binding Referrers}"/>
+            <ContentControl Grid.Column="2" Grid.Row="2" Content="{Binding Browsers}"/>
+            <StackPanel Grid.Column="4" Grid.Row="2" Spacing="12">
+              <ContentControl Content="{Binding Systems}"/>
+              <ContentControl Content="{Binding Devices}"/>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </ScrollViewer>
+    </DockPanel>
+
+    <!-- Log sources -->
+    <ScrollViewer Grid.Column="1" IsVisible="{Binding IsSources}">
+      <StackPanel Margin="24,18" Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
+        <TextBlock Text="Log sources" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="NetLogEyes reads IIS log files (u_ex*.log) from folders you choose. It only reads them; it never changes or moves them. New lines are picked up each time the app starts or when you press Import."/>
+
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h" Text="Folders"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedSite, Converter={x:Static ObjectConverters.IsNull}}">
+              <TextBlock Classes="muted" VerticalAlignment="Center" Text="Site name"/>
+              <TextBox Text="{Binding NewSiteName}" Watermark="example.com" Width="220"/>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding LogSources}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="core:SourceInfo">
+                  <Border Classes="row" Padding="6,4" CornerRadius="4">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <StackPanel>
+                        <TextBlock Text="{Binding Path}" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock Classes="muted" FontSize="11">
+                          <Run Text="{Binding Files, StringFormat='{}{0:N0} files'}"/>
+                          <Run Text=" · "/>
+                          <Run Text="{Binding Lines, StringFormat='{}{0:N0} lines'}"/>
+                        </TextBlock>
+                      </StackPanel>
+                      <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
+                              Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveSourceCommand}"
+                              CommandParameter="{Binding}"
+                              ToolTip.Tip="Forget this folder and its imported lines. The log files themselves are not touched."/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="Add folder..." Click="AddFolder_Click" IsEnabled="{Binding !Busy}"/>
+              <Button Content="Import new lines" Command="{Binding ImportAllCommand}" IsEnabled="{Binding !Busy}"/>
+              <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding Busy}" VerticalAlignment="Center"/>
+            </StackPanel>
+            <TextBlock Classes="muted" Text="{Binding ImportText}" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h" Text="Excluded addresses"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Your own computers and anything else you never want counted. Saved as Always On filters; untick one in the filter bar to include it for this session."/>
+            <ItemsControl ItemsSource="{Binding ExcludedAddresses}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:FilterChip">
+                  <Border Classes="row" Padding="6,3" CornerRadius="4">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock Text="{Binding Filter.Value}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                      <Button Grid.Column="1" Content="Remove" Command="{Binding RemoveCommand}"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding NewExcludedAddress}" Watermark="198.51.100.7, 198.51.100.0/24 or 2001:db8::/32" Width="340"/>
+              <Button Content="Exclude" Command="{Binding AddExcludedAddressCommand}"/>
+            </StackPanel>
+            <TextBlock Text="{Binding ExcludedError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+                       IsVisible="{Binding ExcludedError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</Window>

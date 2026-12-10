@@ -1,0 +1,165 @@
+using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
+using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Storage;
+
+namespace NetLogEyes.Core.Analysis;
+
+/// <summary>What the screens are asking about.</summary>
+public sealed class QueryScope
+{
+    public long SiteId { get; init; }
+    public DateTime FromUtc { get; init; } = DateTime.MinValue;
+    public DateTime ToUtc { get; init; } = DateTime.MaxValue;
+
+    /// <summary>Hide Known and Likely bots (Unsure counts as people).</summary>
+    public bool PeopleOnly { get; init; }
+
+    /// <summary>Active filters. Disabled ones and the wrong scope are ignored.</summary>
+    public IReadOnlyList<FilterDefinition> Filters { get; init; } = Array.Empty<FilterDefinition>();
+
+    /// <summary>True when the raw log is asking, so Raw-log-only filters apply.</summary>
+    public bool ForRawLog { get; init; }
+}
+
+/// <summary>
+/// Turns a <see cref="QueryScope"/> into SQL. Filters on dictionary columns
+/// (IP, page, agent...) are resolved in C# against the distinct values and
+/// loaded into temporary id tables, so any matching rule (CIDR, wildcards)
+/// works without SQL tricks.
+/// </summary>
+internal sealed class FilterSql
+{
+    private readonly LogStore _store;
+    private int _tmp;
+
+    public FilterSql(LogStore store) => _store = store;
+
+    /// <summary>
+    /// Builds "FROM ... WHERE ..." for the requests table aliased r, joined
+    /// to visitors v. Returns the clause and its parameters.
+    /// </summary>
+    public (string Sql, List<(string, object?)> Args) Where(QueryScope q)
+    {
+        var args = new List<(string, object?)>
+        {
+            ("@site", q.SiteId),
+            ("@from", q.FromUtc == DateTime.MinValue ? long.MinValue : new DateTimeOffset(DateTime.SpecifyKind(q.FromUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
+            ("@to", q.ToUtc == DateTime.MaxValue ? long.MaxValue : new DateTimeOffset(DateTime.SpecifyKind(q.ToUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
+        };
+        var sb = new StringBuilder(" FROM requests r JOIN visitors v ON v.id = r.visitor_id WHERE r.site_id = @site AND r.ts >= @from AND r.ts < @to");
+        if (q.PeopleOnly) sb.Append(" AND COALESCE(v.override_label, v.label) <= 1");
+
+        var active = q.Filters.Where(f => f.Enabled && (q.ForRawLog || f.Scope == FilterScope.Everywhere)).ToList();
+        // Show-only filters on the same field widen each other (OR); different
+        // fields narrow (AND). Hide filters always narrow.
+        foreach (var group in active.Where(f => f.Action == FilterAction.ShowOnly).GroupBy(f => f.Field))
+            sb.Append(" AND (").Append(string.Join(" OR ", group.Select(f => Condition(f, args)))).Append(')');
+        foreach (var f in active.Where(f => f.Action == FilterAction.Hide))
+            sb.Append(" AND NOT (").Append(Condition(f, args)).Append(')');
+        return (sb.ToString(), args);
+    }
+
+    private string Condition(FilterDefinition f, List<(string, object?)> args)
+    {
+        string P(object? v)
+        {
+            var name = "@f" + args.Count;
+            args.Add((name, v));
+            return name;
+        }
+        switch (f.Field)
+        {
+            case FilterField.Status:
+            {
+                var v = f.Value.Trim().ToLowerInvariant();
+                if (v.Length == 3 && v.EndsWith("xx") && char.IsDigit(v[0]))
+                {
+                    int lo = (v[0] - '0') * 100;
+                    return $"r.status BETWEEN {lo} AND {lo + 99}";
+                }
+                return int.TryParse(v, out var code) ? $"r.status = {code}" : "0";
+            }
+            case FilterField.Method:
+                return $"r.method = {P(f.Value.ToUpperInvariant())}";
+            case FilterField.Label:
+                return VisitorLabels.TryParse(f.Value, out var l)
+                    ? $"COALESCE(v.override_label, v.label) = {(int)l}" : "0";
+            case FilterField.Ip:
+                return $"r.ip_id IN (SELECT id FROM {IdTable("ips", Matcher(f))})";
+            case FilterField.Page:
+                return $"r.uri_id IN (SELECT id FROM {IdTable("uris", Matcher(f))})";
+            case FilterField.Query:
+                return $"r.query_id IN (SELECT id FROM {IdTable("queries", Matcher(f))})";
+            case FilterField.Referrer:
+                return $"r.referer_id IN (SELECT id FROM {IdTable("referers", Matcher(f))})";
+            case FilterField.Agent:
+                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", Matcher(f))})";
+            // Source and referrer site describe how a VISIT arrived (its first
+            // page's referrer), so they match every request of such visits.
+            // Links from the site's own pages count as "Direct / none".
+            case FilterField.ReferrerHost:
+                return $"r.visit_id IN (SELECT vi.id FROM visits vi JOIN referers rf ON rf.id = vi.entry_referer_id " +
+                       $"WHERE rf.host = {P(f.Value.ToLowerInvariant())})";
+            case FilterField.ReferrerGroup:
+                return $"r.visit_id IN (SELECT vi.id FROM visits vi JOIN visitors vv ON vv.id = vi.visitor_id " +
+                       "JOIN sites s ON s.id = vv.site_id LEFT JOIN referers rf ON rf.id = vi.entry_referer_id " +
+                       "WHERE (CASE WHEN vi.entry_referer_id IS NULL THEN 'Direct / none' " +
+                       "WHEN instr(',' || COALESCE(s.own_hosts, '') || ',', ',' || rf.host || ',') > 0 THEN 'Direct / none' " +
+                       $"ELSE rf.category END) = {P(f.Value)})";
+            case FilterField.Browser:
+                return $"r.agent_id IN (SELECT id FROM agents WHERE browser = {P(f.Value)} COLLATE NOCASE)";
+            case FilterField.Os:
+                return $"r.agent_id IN (SELECT id FROM agents WHERE os = {P(f.Value)} COLLATE NOCASE)";
+            case FilterField.Device:
+                return $"r.agent_id IN (SELECT id FROM agents WHERE device = {P(f.Value)} COLLATE NOCASE)";
+            default:
+                return "1";
+        }
+    }
+
+    internal static Func<string, bool> Matcher(FilterDefinition f)
+    {
+        var value = f.Value.Trim();
+        if (f.Field == FilterField.Ip && IpRange.TryParse(value, out var range))
+            return range.Contains;
+        if (value.Contains('*'))
+        {
+            var rx = new Regex("^" + Regex.Escape(value).Replace("\\*", ".*") + "$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            return rx.IsMatch;
+        }
+        return s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private string IdTable(string table, Func<string, bool> match)
+    {
+        var name = $"temp.fids{_tmp++}";
+        _store.Exec($"DROP TABLE IF EXISTS {name}");
+        _store.Exec($"CREATE TEMP TABLE {name[5..]}(id INTEGER PRIMARY KEY)");
+        var ids = new List<long>();
+        using (var cmd = _store.Cmd($"SELECT id, text FROM {table}"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                if (match(r.GetString(1))) ids.Add(r.GetInt64(0));
+        using var tx = _store.Connection.BeginTransaction();
+        using (var ins = _store.Cmd($"INSERT INTO {name}(id) VALUES (@id)", tx, ("@id", 0L)))
+        {
+            ins.Prepare();
+            foreach (var id in ids)
+            {
+                ins.Parameters["@id"].Value = id;
+                ins.ExecuteNonQuery();
+            }
+        }
+        tx.Commit();
+        return name;
+    }
+
+    internal static void Bind(SqliteCommand cmd, List<(string, object?)> args)
+    {
+        foreach (var (n, v) in args)
+            if (!cmd.Parameters.Contains(n)) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+    }
+}

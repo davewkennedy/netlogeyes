@@ -1,0 +1,40 @@
+NetLogEyes - status
+===================
+
+Updated after every unit of work so anyone (or a resumed session) can pick
+up from here. Newest entry first.
+
+Milestone 1 - Core + CLI + Overview screen (Hank)            DONE 2026-12-09
+-----------------------------------------------------------------------------
+
+[done] Core library: IIS W3C reader (incremental, #Fields changes, partial
+       last line), SQLite store, user-agent parser, visitor classifier
+       with reasons, visits, filters (show only / hide, lifetimes, scope),
+       analytics queries, filter file, fake log generator.
+[done] CLI: netlogeyes generate | import | stats.
+[done] App: Overview (KPIs, visits-per-day chart, ranked panels with
+       right-click Show only / Hide, filter chips with lifetimes), Log
+       sources (folders, import, excluded addresses), dark/light theme,
+       local time / UTC, people-only switch.
+[done] tools/NetLogEyes.Shots renders screens to PNG headlessly.
+[done] Tests: 60 passing.
+[done] Privacy guard: tools/privacy-check.sh runs as the pre-commit hook.
+[done] Trial on a real site's logs (kept outside the repo): about 2,200
+       files and 1.3 M lines import in about a minute with no unreadable
+       lines; re-import and queries take under half a second.
+
+Classifier rules added after the real-log trial
+-----------------------------------------------
+
+Most "Unsure" visitors turned out to be scripts with browser-like agents:
+  - agents that name themselves ("compatible; X/1.0; +https://...") are
+    known bots, named after themselves;
+  - "Mozilla/5.0 ..." with no browser named is a likely bot;
+  - a non-browser agent that isn't a known tool is a likely bot;
+  - Chrome/Edge/Firefox more than ~8 versions behind for the date, with
+    no CSS or images loaded, is a likely bot;
+  - only HEAD/POST requests, or every request failed with no page: bot;
+  - /api/ calls are not page views;
+  - subdomains of the site and localhost are the site, not referrers.
+
+Next: milestone 2 (raw log + autofilter, Bots and Audience screens).

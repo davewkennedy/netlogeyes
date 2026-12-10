@@ -1,0 +1,410 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using NetLogEyes.Core.Analysis;
+using NetLogEyes.Core.Parsing;
+
+namespace NetLogEyes.Core.Storage;
+
+public sealed record SiteInfo(long Id, string Name, IReadOnlyList<string> OwnHosts);
+public sealed record SourceInfo(long Id, long SiteId, string Path, string Format, int Files, long Lines);
+public sealed record ImportProgress(string File, int FileIndex, int FileCount, long NewLines);
+public sealed record ImportResult(int FilesRead, int FilesSkipped, long NewLines, long SkippedLines,
+    int VisitorsUpdated, IReadOnlyList<string> Warnings, TimeSpan Elapsed);
+
+/// <summary>
+/// The local database of imported requests. One file, SQLite.
+/// Not thread-safe: use one instance per thread.
+/// </summary>
+public sealed class LogStore : IDisposable
+{
+    private readonly SqliteConnection _db;
+    public static readonly IReadOnlyList<ILogReader> Readers = new ILogReader[] { new IisW3cReader() };
+
+    public string Path { get; }
+
+    public LogStore(string path)
+    {
+        Path = path;
+        var dir = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        _db.Open();
+        Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;");
+        Exec(Schema.Create);
+        Exec($"INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '{Schema.Version}');");
+    }
+
+    internal SqliteConnection Connection => _db;
+
+    public void Dispose() => _db.Dispose();
+
+    // ---------- sites and sources ----------
+
+    public SiteInfo GetOrCreateSite(string name)
+    {
+        Exec("INSERT OR IGNORE INTO sites(name) VALUES (@n)", ("@n", name));
+        return Sites().First(s => s.Name == name);
+    }
+
+    public IReadOnlyList<SiteInfo> Sites()
+    {
+        var list = new List<SiteInfo>();
+        using var cmd = Cmd("SELECT id, name, own_hosts FROM sites ORDER BY name");
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new SiteInfo(r.GetInt64(0), r.GetString(1),
+                r.IsDBNull(2) ? Array.Empty<string>() : r.GetString(2).Split(',', StringSplitOptions.RemoveEmptyEntries)));
+        return list;
+    }
+
+    public SourceInfo AddSource(long siteId, string folder, string format = "iis-w3c")
+    {
+        folder = System.IO.Path.GetFullPath(folder);
+        Exec("INSERT OR IGNORE INTO sources(site_id, path, format) VALUES (@s, @p, @f)",
+            ("@s", siteId), ("@p", folder), ("@f", format));
+        return Sources(siteId).First(s => string.Equals(s.Path, folder, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public IReadOnlyList<SourceInfo> Sources(long siteId)
+    {
+        var list = new List<SourceInfo>();
+        using var cmd = Cmd("""
+            SELECT s.id, s.site_id, s.path, s.format, COUNT(f.id), COALESCE(SUM(f.line_no), 0)
+            FROM sources s LEFT JOIN files f ON f.source_id = s.id
+            WHERE s.site_id = @s GROUP BY s.id ORDER BY s.path
+            """, ("@s", siteId));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new SourceInfo(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt64(5)));
+        return list;
+    }
+
+    public void RemoveSource(long sourceId)
+    {
+        using var tx = _db.BeginTransaction();
+        Exec("DELETE FROM requests WHERE file_id IN (SELECT id FROM files WHERE source_id = @s)", tx, ("@s", sourceId));
+        Exec("DELETE FROM files WHERE source_id = @s", tx, ("@s", sourceId));
+        Exec("DELETE FROM sources WHERE id = @s", tx, ("@s", sourceId));
+        tx.Commit();
+    }
+
+    // ---------- import ----------
+
+    /// <summary>
+    /// Reads new lines from every log file in the source folder. Lines
+    /// already imported are skipped by byte offset, so re-importing is fast.
+    /// </summary>
+    public ImportResult Import(long sourceId, IProgress<ImportProgress>? progress = null, CancellationToken ct = default)
+    {
+        var started = DateTime.UtcNow;
+        var (siteId, folder, format) = SourceRow(sourceId);
+        var reader = Readers.First(r => r.Format == format);
+        var warnings = new List<string>();
+        var files = Directory.Exists(folder)
+            ? Directory.EnumerateFiles(folder).Where(reader.Matches).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList()
+            : new List<string>();
+        if (!Directory.Exists(folder)) warnings.Add($"Folder not found: {folder}");
+
+        var dict = new Dictionaries(this);
+        var visitors = LoadVisitors(siteId);
+        var touched = new HashSet<long>();
+        long newLines = 0, skippedLines = 0;
+        int read = 0, skipped = 0;
+
+        using var insert = Cmd("""
+            INSERT INTO requests(site_id, file_id, line_no, offset, length, ts, method, uri_id, query_id, ip_id,
+                agent_id, referer_id, status, substatus, win32, time_taken, server_ip, port, username, host,
+                bytes_sent, bytes_received, extra, is_page, is_asset, is_probe, visitor_id)
+            VALUES (@site, @file, @line, @off, @len, @ts, @m, @uri, @q, @ip, @ag, @ref, @st, @sub, @w32, @tt,
+                @sip, @port, @user, @host, @bs, @br, @extra, @page, @asset, @probe, @vis)
+            """);
+        var p = new Dictionary<string, SqliteParameter>();
+        foreach (var n in new[] { "@site", "@file", "@line", "@off", "@len", "@ts", "@m", "@uri", "@q", "@ip", "@ag",
+                     "@ref", "@st", "@sub", "@w32", "@tt", "@sip", "@port", "@user", "@host", "@bs", "@br",
+                     "@extra", "@page", "@asset", "@probe", "@vis" })
+            p[n] = insert.Parameters.Add(new SqliteParameter(n, null));
+        insert.Prepare();
+
+        for (int i = 0; i < files.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var path = files[i];
+            var name = System.IO.Path.GetFileName(path);
+            var (fileId, position) = FileRow(sourceId, name);
+            long length = new FileInfo(path).Length;
+            if (length < position.Offset)
+            {
+                warnings.Add($"{name} got shorter since the last import; reading it again from the start");
+                Exec("DELETE FROM requests WHERE file_id = @f", ("@f", fileId));
+                position = new ReadPosition();
+            }
+            if (length == position.Offset) { skipped++; continue; }
+
+            progress?.Report(new ImportProgress(name, i + 1, files.Count, newLines));
+            using var tx = _db.BeginTransaction();
+            insert.Transaction = tx;
+            long fileLines = 0;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                foreach (var rec in reader.Read(stream, position, w => { skippedLines++; if (warnings.Count < 200) warnings.Add($"{name} {w}"); }))
+                {
+                    long ip = dict.Ip(rec.ClientIp, tx);
+                    long agent = dict.Agent(rec.UserAgent ?? "", tx);
+                    var key = (ip, agent);
+                    if (!visitors.TryGetValue(key, out var visitor))
+                    {
+                        visitor = InsertVisitor(siteId, ip, agent, tx);
+                        visitors[key] = visitor;
+                    }
+                    touched.Add(visitor);
+                    bool asset = RequestKinds.IsAsset(rec.UriStem);
+                    bool probe = RequestKinds.IsProbe(rec.UriStem);
+                    bool page = RequestKinds.IsPageView(rec.Method, rec.UriStem, rec.Status);
+
+                    p["@site"].Value = siteId;
+                    p["@file"].Value = fileId;
+                    p["@line"].Value = rec.LineNumber;
+                    p["@off"].Value = rec.Offset;
+                    p["@len"].Value = rec.Length;
+                    p["@ts"].Value = new DateTimeOffset(rec.TimestampUtc).ToUnixTimeSeconds();
+                    p["@m"].Value = rec.Method;
+                    p["@uri"].Value = dict.Uri(rec.UriStem, tx);
+                    p["@q"].Value = rec.Query is null ? DBNull.Value : dict.Query(rec.Query, tx);
+                    p["@ip"].Value = ip;
+                    p["@ag"].Value = agent;
+                    p["@ref"].Value = rec.Referrer is null ? DBNull.Value : dict.Referer(rec.Referrer, tx);
+                    p["@st"].Value = rec.Status;
+                    p["@sub"].Value = (object?)rec.SubStatus ?? DBNull.Value;
+                    p["@w32"].Value = (object?)rec.Win32Status ?? DBNull.Value;
+                    p["@tt"].Value = (object?)rec.TimeTakenMs ?? DBNull.Value;
+                    p["@sip"].Value = (object?)rec.ServerIp ?? DBNull.Value;
+                    p["@port"].Value = (object?)rec.ServerPort ?? DBNull.Value;
+                    p["@user"].Value = (object?)rec.UserName ?? DBNull.Value;
+                    p["@host"].Value = (object?)rec.Host ?? DBNull.Value;
+                    p["@bs"].Value = (object?)rec.BytesSent ?? DBNull.Value;
+                    p["@br"].Value = (object?)rec.BytesReceived ?? DBNull.Value;
+                    p["@extra"].Value = rec.Extra is { Count: > 0 } ? JsonSerializer.Serialize(rec.Extra) : DBNull.Value;
+                    p["@page"].Value = page ? 1 : 0;
+                    p["@asset"].Value = asset ? 1 : 0;
+                    p["@probe"].Value = probe ? 1 : 0;
+                    p["@vis"].Value = visitor;
+                    insert.ExecuteNonQuery();
+                    fileLines++;
+                }
+            }
+            Exec("""
+                UPDATE files SET offset = @o, line_no = @l, state = @s, fields = @fl WHERE id = @id
+                """, tx, ("@o", position.Offset), ("@l", position.LineNumber), ("@s", (object?)position.State ?? DBNull.Value),
+                ("@fl", string.Join(' ', reader.FieldNames(position))), ("@id", fileId));
+            tx.Commit();
+            newLines += fileLines;
+            read++;
+        }
+
+        int updated = 0;
+        if (touched.Count > 0)
+        {
+            progress?.Report(new ImportProgress("Sorting people from bots…", files.Count, files.Count, newLines));
+            updated = new VisitorClassifier(this).Reclassify(touched);
+            DetectOwnHosts(siteId);
+        }
+        return new ImportResult(read, skipped, newLines, skippedLines, updated, warnings, DateTime.UtcNow - started);
+    }
+
+    private (long SiteId, string Path, string Format) SourceRow(long sourceId)
+    {
+        using var cmd = Cmd("SELECT site_id, path, format FROM sources WHERE id = @id", ("@id", sourceId));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) throw new ArgumentException($"No source with id {sourceId}");
+        return (r.GetInt64(0), r.GetString(1), r.GetString(2));
+    }
+
+    private (long Id, ReadPosition Position) FileRow(long sourceId, string name)
+    {
+        Exec("INSERT OR IGNORE INTO files(source_id, name) VALUES (@s, @n)", ("@s", sourceId), ("@n", name));
+        using var cmd = Cmd("SELECT id, offset, line_no, state FROM files WHERE source_id = @s AND name = @n",
+            ("@s", sourceId), ("@n", name));
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        return (r.GetInt64(0), new ReadPosition
+        {
+            Offset = r.GetInt64(1),
+            LineNumber = r.GetInt32(2),
+            State = r.IsDBNull(3) ? null : r.GetString(3),
+        });
+    }
+
+    private Dictionary<(long, long), long> LoadVisitors(long siteId)
+    {
+        var map = new Dictionary<(long, long), long>();
+        using var cmd = Cmd("SELECT ip_id, agent_id, id FROM visitors WHERE site_id = @s", ("@s", siteId));
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) map[(r.GetInt64(0), r.GetInt64(1))] = r.GetInt64(2);
+        return map;
+    }
+
+    private long InsertVisitor(long siteId, long ip, long agent, SqliteTransaction tx)
+    {
+        using var cmd = Cmd("INSERT INTO visitors(site_id, ip_id, agent_id) VALUES (@s, @i, @a) RETURNING id", tx,
+            ("@s", siteId), ("@i", ip), ("@a", agent));
+        return (long)cmd.ExecuteScalar()!;
+    }
+
+    // Pages link to their own CSS, scripts and images, so the referrer on
+    // asset requests is nearly always the site itself. Any host behind at
+    // least 20% of asset referrers is treated as "this site".
+    private void DetectOwnHosts(long siteId)
+    {
+        var hosts = new List<string>();
+        using (var cmd = Cmd("""
+            SELECT rf.host, COUNT(*) AS n FROM requests r JOIN referers rf ON rf.id = r.referer_id
+            WHERE r.site_id = @s AND r.is_asset = 1 AND rf.host IS NOT NULL
+            GROUP BY rf.host ORDER BY n DESC LIMIT 5
+            """, ("@s", siteId)))
+        using (var r = cmd.ExecuteReader())
+        {
+            var rows = new List<(string Host, long N)>();
+            while (r.Read()) rows.Add((r.GetString(0), r.GetInt64(1)));
+            long total = rows.Sum(x => x.N);
+            hosts.AddRange(rows.Where(x => total > 0 && x.N * 5 >= total).Select(x => x.Host));
+        }
+        if (hosts.Count == 0) return;
+
+        // Subdomains of the site (preview.example.com) and the owner's own
+        // machine (localhost) are the site too, not somewhere visits came from.
+        var extra = new List<string>();
+        using (var cmd = Cmd("SELECT DISTINCT host FROM referers WHERE host IS NOT NULL"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+            {
+                var h = r.GetString(0);
+                if (hosts.Contains(h)) continue;
+                if (IsLoopback(h) || hosts.Any(o => h.EndsWith("." + o, StringComparison.Ordinal))) extra.Add(h);
+            }
+        hosts.AddRange(extra.OrderBy(h => h, StringComparer.Ordinal));
+        if (hosts.Count > 0)
+            Exec("UPDATE sites SET own_hosts = @h WHERE id = @s", ("@h", string.Join(',', hosts)), ("@s", siteId));
+    }
+
+    internal static bool IsLoopback(string host)
+    {
+        var h = host.Split(':')[0];
+        return h is "localhost" || h.StartsWith("127.", StringComparison.Ordinal)
+            || h.EndsWith(".localhost", StringComparison.Ordinal) || host.StartsWith("[::1]", StringComparison.Ordinal);
+    }
+
+    // ---------- label overrides ----------
+
+    public void SetLabelOverride(long visitorId, VisitorLabel? label) =>
+        Exec("UPDATE visitors SET override_label = @l WHERE id = @id",
+            ("@l", label is null ? DBNull.Value : (int)label), ("@id", visitorId));
+
+    // ---------- raw line ----------
+
+    /// <summary>
+    /// The original text of a request's line, read from its log file. Null if
+    /// the file is no longer where it was imported from.
+    /// </summary>
+    public string? OriginalLine(long requestId)
+    {
+        using var cmd = Cmd("""
+            SELECT s.path, f.name, r.offset, r.length FROM requests r
+            JOIN files f ON f.id = r.file_id JOIN sources s ON s.id = f.source_id WHERE r.id = @id
+            """, ("@id", requestId));
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        var path = System.IO.Path.Combine(r.GetString(0), r.GetString(1));
+        if (!File.Exists(path)) return null;
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        fs.Seek(r.GetInt64(2), SeekOrigin.Begin);
+        var buf = new byte[r.GetInt32(3)];
+        fs.ReadExactly(buf);
+        return System.Text.Encoding.UTF8.GetString(buf);
+    }
+
+    // ---------- helpers ----------
+
+    internal SqliteCommand Cmd(string sql, params (string, object?)[] args) => Cmd(sql, null, args);
+
+    internal SqliteCommand Cmd(string sql, SqliteTransaction? tx, params (string, object?)[] args)
+    {
+        var cmd = _db.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.Transaction = tx;
+        foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+        return cmd;
+    }
+
+    internal int Exec(string sql, params (string, object?)[] args)
+    {
+        using var cmd = Cmd(sql, args);
+        return cmd.ExecuteNonQuery();
+    }
+
+    internal int Exec(string sql, SqliteTransaction tx, params (string, object?)[] args)
+    {
+        using var cmd = Cmd(sql, tx, args);
+        return cmd.ExecuteNonQuery();
+    }
+
+    /// <summary>Caches of the text dictionaries, filled as an import runs.</summary>
+    private sealed class Dictionaries
+    {
+        private readonly LogStore _s;
+        private readonly Dictionary<string, long> _ips, _uris, _queries, _agents, _referers;
+
+        public Dictionaries(LogStore s)
+        {
+            _s = s;
+            _ips = Load("ips"); _uris = Load("uris"); _queries = Load("queries");
+            _agents = Load("agents"); _referers = Load("referers");
+        }
+
+        private Dictionary<string, long> Load(string table)
+        {
+            var d = new Dictionary<string, long>(StringComparer.Ordinal);
+            using var cmd = _s.Cmd($"SELECT text, id FROM {table}");
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) d[r.GetString(0)] = r.GetInt64(1);
+            return d;
+        }
+
+        private long Get(Dictionary<string, long> d, string table, string text, SqliteTransaction tx)
+        {
+            if (d.TryGetValue(text, out var id)) return id;
+            using var cmd = _s.Cmd($"INSERT INTO {table}(text) VALUES (@t) RETURNING id", tx, ("@t", text));
+            id = (long)cmd.ExecuteScalar()!;
+            d[text] = id;
+            return id;
+        }
+
+        public long Ip(string t, SqliteTransaction tx) => Get(_ips, "ips", t, tx);
+        public long Uri(string t, SqliteTransaction tx) => Get(_uris, "uris", t, tx);
+        public long Query(string t, SqliteTransaction tx) => Get(_queries, "queries", t, tx);
+
+        public long Agent(string t, SqliteTransaction tx)
+        {
+            if (_agents.TryGetValue(t, out var id)) return id;
+            var a = UserAgentParser.Parse(t);
+            using var cmd = _s.Cmd("""
+                INSERT INTO agents(text, browser, browser_version, os, device, kind, bot_name)
+                VALUES (@t, @b, @v, @o, @d, @k, @n) RETURNING id
+                """, tx, ("@t", t), ("@b", a.Browser), ("@v", a.BrowserVersion), ("@o", a.Os), ("@d", a.Device),
+                ("@k", (int)a.Kind), ("@n", a.BotName));
+            id = (long)cmd.ExecuteScalar()!;
+            _agents[t] = id;
+            return id;
+        }
+
+        public long Referer(string t, SqliteTransaction tx)
+        {
+            if (_referers.TryGetValue(t, out var id)) return id;
+            var host = RequestKinds.ReferrerHost(t);
+            using var cmd = _s.Cmd("INSERT INTO referers(text, host, category) VALUES (@t, @h, @c) RETURNING id", tx,
+                ("@t", t), ("@h", host), ("@c", RequestKinds.ReferrerCategory(host)));
+            id = (long)cmd.ExecuteScalar()!;
+            _referers[t] = id;
+            return id;
+        }
+    }
+}

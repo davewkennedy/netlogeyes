@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetLogEyes bots</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0F131A}
+a{color:inherit}
+.t-dark{--bg:#0F131A;--panel:#171C25;--line:#2A3240;--row:#222935;--text:#E6EAF0;--muted:#A3ADBB;--nav:#0A0D12;--navOn:#222B39;--navText:#C9D2DE;--warnBg:#3A2A12;--warnFg:#F5C784;--field:#0F131A;--fieldLine:#3A4456;--pB:#10302C;--pF:#7EE2D3;--kB:#3B2416;--kF:#F4B183;--lB:#2F1D38;--lF:#D9A7EA;--uB:#262D38;--uF:#C9D2DE;--pT:#2DD4BF;--kT:#F4A26B;--lT:#C084D6;--uT:#8A94A3}
+.t-light{--bg:#F7F8FA;--panel:#FFFFFF;--line:#DDE2E9;--row:#EEF1F5;--text:#151A23;--muted:#4A5565;--nav:#151A23;--navOn:#263042;--navText:#DCE2EA;--warnBg:#FFF1DC;--warnFg:#8A4A00;--field:#FFFFFF;--fieldLine:#C9D0DA;--pB:#D5F0EC;--pF:#0A4E49;--kB:#FDE7D9;--kF:#8F2F07;--lB:#F1DDF6;--lF:#5E1F70;--uB:#E7EAEE;--uF:#343C4A;--pT:#0F766E;--kT:#C2410C;--lT:#7A2E8E;--uT:#8A94A3}
+</style>
+</helmet>
+<div class="{{ themeClass }}" style="font-family: Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); min-height: 900px; display: flex; flex-wrap: wrap">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; min-width: 180px; background: var(--nav); padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 14c3.5-6 8-9 12-9s8.5 3 12 9c-3.5 6-8 9-12 9S5.5 20 2 14z" fill="none" stroke="#5EEAD4" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#5EEAD4"/></svg>
+      <span style="font-weight: 700; font-size: 17px; color: #FFFFFF">NetLogEyes</span>
+    </div>
+    <a href="Main.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Overview</a>
+    <a href="Audience.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Audience</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Pages &amp; referrers</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Errors</a>
+    <a href="Bots.dc.html" style="color: #FFFFFF; background: var(--navOn); border-radius: 8px; padding: 11px 12px; text-decoration: none; font-weight: 600; font-size: 14px">Bots</a>
+    <a href="RawLog.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Raw log</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Filters.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Filters</a>
+    <a href="Settings.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Sources &amp; settings</a>
+    <button onClick="{{ toggleTheme }}" style="font: inherit; font-size: 13px; text-align: left; color: var(--navText); background: transparent; border: 1px solid #2E3746; border-radius: 8px; min-height: 40px; padding: 0 12px; margin: 6px 0; cursor: pointer">{{ themeLabel }}</button>
+    <div style="font-size: 12px; color: #A9B4C2; padding: 4px 12px">Site: example.com · IIS W3C</div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700; flex-grow: 1">Bots</h1>
+      <span style="font-size: 12px; font-weight: 600; color: var(--warnFg); background: var(--warnBg); border-radius: 999px; padding: 4px 10px">Sample data</span>
+      <a href="Main.dc.html" style="font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; box-sizing: border-box">Export PDF…</a>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+      <div style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 4px solid var(--pT)">
+        <div style="font-size: 12px; color: var(--muted); font-weight: 500">People</div>
+        <div style="font-size: 26px; font-weight: 700">54%</div>
+        <div style="font-size: 12px; color: var(--muted)">browser agent, loads CSS and images</div>
+      </div>
+      <div style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 4px solid var(--kT)">
+        <div style="font-size: 12px; color: var(--muted); font-weight: 500">Known bots</div>
+        <div style="font-size: 26px; font-weight: 700">31%</div>
+        <div style="font-size: 12px; color: var(--muted)">search engines, link previews, monitors</div>
+      </div>
+      <div style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 4px solid var(--lT)">
+        <div style="font-size: 12px; color: var(--muted); font-weight: 500">Likely bots</div>
+        <div style="font-size: 26px; font-weight: 700">11%</div>
+        <div style="font-size: 12px; color: var(--muted)">behavior: probes, no assets, too fast</div>
+      </div>
+      <div style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; border-top: 4px solid var(--uT)">
+        <div style="font-size: 12px; color: var(--muted); font-weight: 500">Unsure</div>
+        <div style="font-size: 26px; font-weight: 700">4%</div>
+        <div style="font-size: 12px; color: var(--muted)">counted as people by default; your call</div>
+      </div>
+    </div>
+
+    <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px">
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 4px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Who's crawling, and why we think so</h2>
+        <button style="font: inherit; font-size: 13px; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Edit bot rules</button>
+      </div>
+      <p style="margin: 0 0 8px; font-size: 12px; color: var(--muted)">Right-click a visitor for Show only / Hide. A label override is saved like an Always On filter.</p>
+      <div style="overflow-x: auto">
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px">
+          <thead><tr style="text-align: left; color: var(--muted); font-size: 12px">
+            <th style="padding: 6px 8px; font-weight: 600">Visitor</th><th style="padding: 6px 8px; font-weight: 600">Label</th><th style="padding: 6px 8px; font-weight: 600">Why</th><th style="padding: 6px 8px; font-weight: 600; text-align: right">Requests</th><th style="padding: 6px 8px; font-weight: 600">Override</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="6">
+              <tr style="border-top: 1px solid var(--row); vertical-align: top">
+                <td style="padding: 9px 8px"><div style="font-weight: 600">{{ r.name }}</div><div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted)">{{ r.ip }}</div></td>
+                <td style="padding: 9px 8px"><span style="font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 9px; background: {{ r.bg }}; color: {{ r.fg }}; white-space: nowrap">{{ r.label }}</span></td>
+                <td style="padding: 9px 8px">{{ r.why }}</td>
+                <td style="padding: 9px 8px; text-align: right; font-variant-numeric: tabular-nums">{{ r.n }}</td>
+                <td style="padding: 9px 8px"><select aria-label="Override label" style="font: inherit; font-size: 12px; padding: 6px 8px; border: 1px solid var(--fieldLine); border-radius: 6px; background: var(--field); color: var(--text); min-height: 32px"><option>Auto</option><option>Person</option><option>Bot</option></select></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { dark: null }; }
+  renderVals() {
+    const dark = this.state.dark === null ? (this.props.theme ?? 'dark') === 'dark' : this.state.dark;
+    const tone = {
+      known: { bg: 'var(--kB)', fg: 'var(--kF)', label: 'Known bot' },
+      likely: { bg: 'var(--lB)', fg: 'var(--lF)', label: 'Likely bot' },
+      unsure: { bg: 'var(--uB)', fg: 'var(--uF)', label: 'Unsure' }
+    };
+    const rows = [
+      ['Googlebot', '198.51.100.17', 'known', 'Agent says Googlebot; fetched robots.txt first', '1,182'],
+      ['Bingbot', '198.51.100.42', 'known', 'Agent says bingbot', '764'],
+      ['LinkedIn link preview', '203.0.113.8', 'known', 'Agent says LinkedInBot; one request per shared link', '58'],
+      ['No name (looks like Chrome)', '203.0.113.120', 'likely', 'Asked for /wp-login.php and /.env; site has neither; 40 requests in 6 s', '212'],
+      ['Python script', '203.0.113.77', 'likely', 'Agent is python-requests; never loads CSS or images', '96'],
+      ['Safari on iPhone', '198.51.100.230', 'unsure', 'Real browser agent, but only fetched one page and nothing else', '3']
+    ].map(x => Object.assign({ name: x[0], ip: x[1], why: x[3], n: x[4] }, tone[x[2]]));
+    return {
+      themeClass: dark ? 't-dark' : 't-light', themeLabel: dark ? 'Theme: Dark' : 'Theme: Light',
+      toggleTheme: () => this.setState({ dark: !dark }), rows
+    };
+  }
+}
+</script>
+</body>
+</html>

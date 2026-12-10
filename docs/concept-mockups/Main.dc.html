@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetLogEyes overview</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0F131A}
+a{color:inherit}
+.t-dark{--bg:#0F131A;--panel:#171C25;--line:#2A3240;--row:#222935;--text:#E6EAF0;--muted:#A3ADBB;--nav:#0A0D12;--navOn:#222B39;--navText:#C9D2DE;--acc:#2DD4BF;--accBtn:#14B8A6;--onAcc:#04221F;--acc2:#7AA2F7;--bot:#F4A26B;--warnBg:#3A2A12;--warnFg:#F5C784;--field:#0F131A;--fieldLine:#3A4456;--hover:#1F2733}
+.t-light{--bg:#F7F8FA;--panel:#FFFFFF;--line:#DDE2E9;--row:#EEF1F5;--text:#151A23;--muted:#4A5565;--nav:#151A23;--navOn:#263042;--navText:#DCE2EA;--acc:#0F766E;--accBtn:#0F766E;--onAcc:#FFFFFF;--acc2:#3B6FD8;--bot:#E58A4E;--warnBg:#FFF1DC;--warnFg:#8A4A00;--field:#FFFFFF;--fieldLine:#C9D0DA;--hover:#EEF6F5}
+</style>
+</helmet>
+<div class="{{ themeClass }}" style="font-family: Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); min-height: 960px; display: flex; flex-wrap: wrap; position: relative">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; min-width: 180px; background: var(--nav); padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 14c3.5-6 8-9 12-9s8.5 3 12 9c-3.5 6-8 9-12 9S5.5 20 2 14z" fill="none" stroke="#5EEAD4" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#5EEAD4"/></svg>
+      <span style="font-weight: 700; font-size: 17px; color: #FFFFFF">NetLogEyes</span>
+    </div>
+    <a href="Main.dc.html" style="color: #FFFFFF; background: var(--navOn); border-radius: 8px; padding: 11px 12px; text-decoration: none; font-weight: 600; font-size: 14px">Overview</a>
+    <a href="Audience.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Audience</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Pages &amp; referrers</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Errors</a>
+    <a href="Bots.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Bots</a>
+    <a href="RawLog.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Raw log</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Filters.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Filters</a>
+    <a href="Settings.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Sources &amp; settings</a>
+    <button onClick="{{ toggleTheme }}" style="font: inherit; font-size: 13px; text-align: left; color: var(--navText); background: transparent; border: 1px solid #2E3746; border-radius: 8px; min-height: 40px; padding: 0 12px; margin: 6px 0; cursor: pointer">{{ themeLabel }}</button>
+    <div style="font-size: 12px; color: #A9B4C2; padding: 4px 12px">Site: example.com · IIS W3C</div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700; flex-grow: 1">Overview</h1>
+      <span style="font-size: 12px; font-weight: 600; color: var(--warnFg); background: var(--warnBg); border-radius: 999px; padding: 4px 10px">Sample data</span>
+      <button onClick="{{ openPdf }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Export PDF…</button>
+    </div>
+
+    <div role="toolbar" aria-label="Filters" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px">
+      <label style="font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px">Range
+        <select style="font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); min-height: 36px"><option>Last 30 days</option><option>Last 7 days</option><option>This year</option><option>All time</option></select>
+      </label>
+      <button onClick="{{ toggleHumans }}" aria-pressed="{{ humansOnly }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid {{ humanBorder }}; background: {{ humanBg }}; color: {{ humanFg }}; cursor: pointer">{{ humanLabel }}</button>
+      <a href="Filters.dc.html" style="font-size: 13px; min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--fieldLine); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; box-sizing: border-box">2 Always On filters · Manage</a>
+      <sc-for list="{{ chips }}" as="c" hint-placeholder-count="0">
+        <span style="display: inline-flex; align-items: center; gap: 2px; font-size: 13px; min-height: 36px; padding: 0 4px 0 14px; border-radius: 999px; background: {{ c.bg }}; color: {{ c.fg }}; font-weight: 600; box-sizing: border-box">{{ c.text }}<button onClick="{{ c.remove }}" aria-label="Remove filter" style="font: inherit; border: 0; background: transparent; color: inherit; min-width: 32px; min-height: 32px; cursor: pointer; font-size: 14px">✕</button></span>
+      </sc-for>
+      <div style="flex-grow: 1"></div>
+      <label style="font-size: 13px"><span style="position: absolute; left: -9999px">Search requests</span>
+        <input type="search" placeholder="Search URL, referrer, agent…" style="font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); width: 230px; min-height: 36px; box-sizing: border-box">
+      </label>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px">
+      <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="5">
+        <div style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px">
+          <div style="font-size: 12px; color: var(--muted); font-weight: 500">{{ k.label }}</div>
+          <div style="font-size: 28px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums">{{ k.value }}</div>
+          <div style="font-size: 12px; color: var(--muted); margin-top: 2px">{{ k.note }}</div>
+        </div>
+      </sc-for>
+    </div>
+
+    <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px">
+      <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; margin-bottom: 12px">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600; flex-grow: 1">Visits per day</h2>
+        <span style="font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; background: var(--acc); border-radius: 2px; display: inline-block"></span>People</span>
+        <sc-if value="{{ showBots }}" hint-placeholder-val="{{ true }}">
+          <span style="font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px"><span style="width: 10px; height: 10px; background: var(--bot); border-radius: 2px; display: inline-block"></span>Bots</span>
+        </sc-if>
+      </div>
+      <div style="display: flex; align-items: flex-end; gap: 4px; height: 170px; border-bottom: 1px solid var(--line)">
+        <sc-for list="{{ days }}" as="d" hint-placeholder-count="30">
+          <div title="{{ d.tip }}" style="flex: 1 1 0; display: flex; flex-direction: column; justify-content: flex-end; height: 100%">
+            <div style="height: {{ d.botH }}; background: var(--bot); opacity: 0.75; border-radius: 2px 2px 0 0"></div>
+            <div style="height: {{ d.humanH }}; background: var(--acc)"></div>
+          </div>
+        </sc-for>
+      </div>
+      <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px"><span>Nov 10</span><span>Nov 24</span><span>Dec 9</span></div>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px">
+      <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px">
+        <h2 style="margin: 0 0 2px; font-size: 15px; font-weight: 600">Top pages</h2>
+        <p style="margin: 0 0 8px; font-size: 12px; color: var(--muted)">Click or right-click a row to filter every panel</p>
+        <sc-for list="{{ pages }}" as="p" hint-placeholder-count="6">
+          <div style="border-top: 1px solid var(--row)">
+            <button onClick="{{ p.open }}" onContextMenu="{{ p.open }}" style="font: inherit; width: 100%; display: flex; gap: 12px; align-items: center; padding: 7px 4px; font-size: 13px; border: 0; background: {{ p.rowBg }}; color: var(--text); cursor: pointer; text-align: left; min-height: 36px">
+              <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ p.url }}</span>
+              <span style="width: 90px; height: 6px; background: var(--row); border-radius: 3px; overflow: hidden"><span style="display: block; height: 100%; width: {{ p.w }}; background: var(--acc)"></span></span>
+              <span style="width: 48px; text-align: right; font-variant-numeric: tabular-nums">{{ p.n }}</span>
+            </button>
+            <sc-if value="{{ p.menuOpen }}" hint-placeholder-val="{{ false }}">
+              <div role="menu" style="display: flex; gap: 8px; padding: 6px 4px 10px; flex-wrap: wrap">
+                <button role="menuitem" onClick="{{ p.only }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Show only this page</button>
+                <button role="menuitem" onClick="{{ p.hide }}" style="font: inherit; font-size: 12px; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Hide this page</button>
+                <button role="menuitem" style="font: inherit; font-size: 12px; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Open raw log lines</button>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </section>
+      <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px">
+        <h2 style="margin: 0 0 2px; font-size: 15px; font-weight: 600">Where visitors came from</h2>
+        <p style="margin: 0 0 8px; font-size: 12px; color: var(--muted)">{{ refNote }}</p>
+        <sc-for list="{{ refs }}" as="r" hint-placeholder-count="5">
+          <div style="border-top: 1px solid var(--row)">
+            <button onClick="{{ r.open }}" onContextMenu="{{ r.open }}" style="font: inherit; width: 100%; display: flex; gap: 12px; align-items: center; padding: 7px 4px; font-size: 13px; border: 0; background: {{ r.rowBg }}; color: var(--text); cursor: pointer; text-align: left; min-height: 36px">
+              <span style="flex-grow: 1">{{ r.name }}</span>
+              <span style="width: 90px; height: 6px; background: var(--row); border-radius: 3px; overflow: hidden"><span style="display: block; height: 100%; width: {{ r.w }}; background: var(--acc2)"></span></span>
+              <span style="width: 48px; text-align: right; font-variant-numeric: tabular-nums">{{ r.n }}</span>
+            </button>
+            <sc-if value="{{ r.menuOpen }}" hint-placeholder-val="{{ false }}">
+              <div role="menu" style="display: flex; gap: 8px; padding: 6px 4px 10px; flex-wrap: wrap">
+                <button role="menuitem" onClick="{{ r.only }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Show only this source</button>
+                <button role="menuitem" onClick="{{ r.hide }}" style="font: inherit; font-size: 12px; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Hide this source</button>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </section>
+    </div>
+  </main>
+
+  <sc-if value="{{ pdfOpen }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(5, 8, 12, 0.6); display: flex; justify-content: center; align-items: flex-start; padding: 56px 16px; box-sizing: border-box">
+      <div role="dialog" aria-label="Export PDF" style="background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: 100%; max-width: 640px; padding: 22px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px">
+        <h2 style="margin: 0; font-size: 18px; font-weight: 700">Export PDF</h2>
+        <p style="margin: 0; font-size: 13px; color: var(--muted)">Uses what's on screen now: last 30 days{{ pdfFilterNote }}. The cover page lists the date range and every active filter.</p>
+        <fieldset style="border: 0; margin: 0; padding: 0">
+          <legend style="font-size: 13px; font-weight: 600; margin-bottom: 8px">Panels to include</legend>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 2px 16px">
+            <sc-for list="{{ pdfPanels }}" as="x" hint-placeholder-count="8">
+              <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px"><input type="checkbox" checked="{{ x.on }}" onChange="{{ x.toggle }}" style="width: 18px; height: 18px; accent-color: #14B8A6">{{ x.name }}</label>
+            </sc-for>
+          </div>
+        </fieldset>
+        <div style="border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: center">
+          <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px; font-weight: 600"><input type="checkbox" checked="{{ pdfTables }}" onChange="{{ toggleTables }}" style="width: 18px; height: 18px; accent-color: #14B8A6">Include data tables under each chart</label>
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted)">Rows per table
+            <select disabled="{{ noTables }}" style="font: inherit; font-size: 13px; padding: 7px 8px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); min-height: 36px"><option>Top 10</option><option>Top 25</option><option>All rows</option></select>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted)">Paper
+            <select style="font: inherit; font-size: 13px; padding: 7px 8px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); min-height: 36px"><option>Letter</option><option>A4</option></select>
+          </label>
+          <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px"><input type="checkbox" checked style="width: 18px; height: 18px; accent-color: #14B8A6">Mask IP addresses</label>
+        </div>
+        <p style="margin: 0; font-size: 12px; color: var(--muted)">{{ pdfSummary }} PDFs always print on a white background, whatever the app theme.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end">
+          <button onClick="{{ closePdf }}" style="font: inherit; font-size: 13px; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 0; background: transparent; color: var(--text); cursor: pointer">Cancel</button>
+          <button onClick="{{ closePdf }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 16px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Save PDF…</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1280,"height":960}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = { dark: null, humansOnly: false, filters: [], menu: null, pdf: false, tables: true,
+      panels: { 'Headline numbers': true, 'Visits per day': true, 'Top pages': true, 'Where visitors came from': true, 'Browser and OS': true, 'Devices': false, 'Bots summary': false, 'Errors': false } };
+  }
+  addFilter(kind, value, mode) {
+    const rest = this.state.filters.filter(f => !(f.kind === kind && f.value === value));
+    this.setState({ filters: rest.concat([{ kind, value, mode }]), menu: null });
+  }
+  renderVals() {
+    const S = this.state, h = S.humansOnly, F = S.filters, menu = S.menu;
+    const dark = S.dark === null ? (this.props.theme ?? 'dark') === 'dark' : S.dark;
+    const fmt = n => Math.round(n).toLocaleString('en-US');
+    const pageData = [['/', 1204], ['/blog/', 733], ['/blog/example-post/', 531], ['/projects/', 362], ['/about/', 268], ['/resume/', 181]];
+    const refData = [['Direct / none', 688], ['Search engines', 402], ['LinkedIn', 214], ['GitHub', 119], ['Other sites', 63]];
+    let factor = 1;
+    F.forEach(f => {
+      const src = f.kind === 'page' ? pageData : refData;
+      const total = src.reduce((a, x) => a + x[1], 0);
+      const share = (src.find(x => x[0] === f.value) || [0, 0])[1] / total;
+      factor *= f.mode === 'only' ? share : 1 - share;
+    });
+    const people = [42,38,51,47,40,29,33,55,61,48,44,39,31,36,58,64,52,49,45,34,37,71,66,57,50,46,35,41,63,59].map(v => v * factor);
+    const bots = [120,131,118,140,126,135,129,122,138,144,119,127,133,141,125,130,137,121,128,139,134,124,132,136,123,129,142,126,131,127].map(v => v * factor);
+    const max = 220 * Math.max(factor, 0.2);
+    const days = people.map((p, i) => ({
+      humanH: Math.round(p / max * 100) + '%',
+      botH: h ? '0%' : Math.round(bots[i] / max * 100) + '%',
+      tip: 'Day ' + (i + 1) + ': ' + Math.round(p) + ' people' + (h ? '' : ', ' + Math.round(bots[i]) + ' bot requests')
+    }));
+    const kpis = h ? [
+      { label: 'Visits', value: fmt(1421 * factor), note: 'people only' },
+      { label: 'Page views', value: fmt(3980 * factor), note: '2.8 per visit' },
+      { label: 'Unique visitors', value: fmt(1037 * factor), note: 'by IP + agent' },
+      { label: 'Bots hidden', value: fmt(3920 * factor), note: 'requests' },
+      { label: 'Errors (4xx/5xx)', value: '1.2%', note: fmt(48 * factor) + ' requests' }
+    ] : [
+      { label: 'Requests', value: fmt(9318 * factor), note: 'all traffic' },
+      { label: 'Page views', value: fmt(5410 * factor), note: 'HTML only' },
+      { label: 'Unique IPs', value: fmt(2644 * factor), note: 'incl. bots' },
+      { label: 'Bot share', value: '42%', note: 'of requests' },
+      { label: 'Errors (4xx/5xx)', value: '6.8%', note: 'mostly scanner 404s' }
+    ];
+    const sel = dark ? '#1F2733' : '#EEF6F5';
+    const rows = (data, kind, top) => {
+      const only = F.filter(f => f.kind === kind && f.mode === 'only').map(f => f.value);
+      const hide = F.filter(f => f.kind === kind && f.mode === 'hide').map(f => f.value);
+      const scale = kind === 'ref' && F.some(f => f.kind === 'page') ? factor : 1;
+      return data.filter(x => (!only.length || only.includes(x[0])) && !hide.includes(x[0])).map(x => {
+        const id = kind + ':' + x[0];
+        return {
+          url: x[0], name: x[0], w: Math.round(x[1] / top * 100) + '%', n: fmt(x[1] * scale),
+          menuOpen: menu === id, rowBg: menu === id ? sel : 'transparent',
+          open: e => { if (e && e.preventDefault) e.preventDefault(); this.setState({ menu: menu === id ? null : id }); },
+          only: () => this.addFilter(kind, x[0], 'only'),
+          hide: () => this.addFilter(kind, x[0], 'hide')
+        };
+      });
+    };
+    const chips = F.map(f => ({
+      text: (f.kind === 'page' ? 'Page' : 'Source') + (f.mode === 'only' ? ' = ' : ' ≠ ') + f.value + ' · session',
+      bg: f.mode === 'only' ? (dark ? '#14B8A6' : '#0F766E') : '#46505F', fg: f.mode === 'only' && dark ? '#04221F' : '#FFFFFF',
+      remove: () => this.setState({ filters: F.filter(g => g !== f) })
+    }));
+    const pf = F.find(f => f.kind === 'page' && f.mode === 'only');
+    const names = Object.keys(S.panels);
+    const pdfPanels = names.map(n => ({ name: n, on: S.panels[n], toggle: () => this.setState({ panels: Object.assign({}, S.panels, { [n]: !S.panels[n] }) }) }));
+    const count = names.filter(n => S.panels[n]).length;
+    const pages = Math.max(1, Math.ceil(count * (S.tables ? 0.9 : 0.4))) + 1;
+    return {
+      themeClass: dark ? 't-dark' : 't-light', themeLabel: dark ? 'Theme: Dark' : 'Theme: Light',
+      toggleTheme: () => this.setState({ dark: !dark }),
+      days, kpis, chips, humansOnly: h, showBots: !h,
+      pages: rows(pageData, 'page', 1204), refs: rows(refData, 'ref', 688),
+      refNote: pf ? 'For visitors who read ' + pf.value : 'Click or right-click a row to filter every panel',
+      toggleHumans: () => this.setState({ humansOnly: !h }),
+      humanLabel: h ? 'People only ✓' : 'Show: everyone',
+      humanBg: h ? (dark ? '#14B8A6' : '#0F766E') : 'transparent', humanFg: h ? (dark ? '#04221F' : '#FFFFFF') : 'inherit', humanBorder: h ? 'transparent' : (dark ? '#3A4456' : '#C9D0DA'),
+      pdfOpen: S.pdf, openPdf: () => this.setState({ pdf: true }), closePdf: () => this.setState({ pdf: false }),
+      pdfPanels, pdfTables: S.tables, noTables: !S.tables, toggleTables: () => this.setState({ tables: !S.tables }),
+      pdfFilterNote: F.length ? ', ' + F.length + ' session filter' + (F.length > 1 ? 's' : '') + ', 2 Always On' : ', 2 Always On filters',
+      pdfSummary: count + ' panel' + (count === 1 ? '' : 's') + (S.tables ? ' with tables' : ', charts only') + ': about ' + pages + ' pages including the cover.'
+    };
+  }
+}
+</script>
+</body>
+</html>

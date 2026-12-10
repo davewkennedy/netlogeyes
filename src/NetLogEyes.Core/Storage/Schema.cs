@@ -1,0 +1,126 @@
+namespace NetLogEyes.Core.Storage;
+
+internal static class Schema
+{
+    public const int Version = 1;
+
+    // Long text values (IPs, URLs, agents, referrers) are stored once in a
+    // dictionary table and referenced by id. That keeps the database small
+    // and makes "search one column" fast: it searches the distinct values,
+    // not every request.
+    public const string Create = """
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+        CREATE TABLE IF NOT EXISTS sites (
+            id INTEGER PRIMARY KEY,
+            name TEXT NOT NULL UNIQUE,
+            own_hosts TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS sources (
+            id INTEGER PRIMARY KEY,
+            site_id INTEGER NOT NULL REFERENCES sites(id),
+            path TEXT NOT NULL,
+            format TEXT NOT NULL,
+            UNIQUE (site_id, path)
+        );
+
+        CREATE TABLE IF NOT EXISTS files (
+            id INTEGER PRIMARY KEY,
+            source_id INTEGER NOT NULL REFERENCES sources(id),
+            name TEXT NOT NULL,
+            offset INTEGER NOT NULL DEFAULT 0,
+            line_no INTEGER NOT NULL DEFAULT 0,
+            state TEXT,
+            fields TEXT,
+            UNIQUE (source_id, name)
+        );
+
+        CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS agents (
+            id INTEGER PRIMARY KEY,
+            text TEXT NOT NULL UNIQUE,
+            browser TEXT NOT NULL,
+            browser_version TEXT NOT NULL,
+            os TEXT NOT NULL,
+            device TEXT NOT NULL,
+            kind INTEGER NOT NULL,
+            bot_name TEXT
+        );
+        CREATE TABLE IF NOT EXISTS referers (
+            id INTEGER PRIMARY KEY,
+            text TEXT NOT NULL UNIQUE,
+            host TEXT,
+            category TEXT NOT NULL
+        );
+
+        -- One visitor = one IP address + one user agent.
+        CREATE TABLE IF NOT EXISTS visitors (
+            id INTEGER PRIMARY KEY,
+            site_id INTEGER NOT NULL,
+            ip_id INTEGER NOT NULL,
+            agent_id INTEGER NOT NULL,
+            label INTEGER NOT NULL DEFAULT 1,
+            reason TEXT,
+            override_label INTEGER,
+            requests INTEGER NOT NULL DEFAULT 0,
+            pages INTEGER NOT NULL DEFAULT 0,
+            assets INTEGER NOT NULL DEFAULT 0,
+            first_ts INTEGER,
+            last_ts INTEGER,
+            UNIQUE (site_id, ip_id, agent_id)
+        );
+
+        -- A visit's id is the id of its first request.
+        CREATE TABLE IF NOT EXISTS visits (
+            id INTEGER PRIMARY KEY,
+            visitor_id INTEGER NOT NULL,
+            start_ts INTEGER NOT NULL,
+            end_ts INTEGER NOT NULL,
+            requests INTEGER NOT NULL,
+            pages INTEGER NOT NULL,
+            entry_uri_id INTEGER,
+            entry_referer_id INTEGER
+        );
+
+        CREATE TABLE IF NOT EXISTS requests (
+            id INTEGER PRIMARY KEY,
+            site_id INTEGER NOT NULL,
+            file_id INTEGER NOT NULL,
+            line_no INTEGER NOT NULL,
+            offset INTEGER NOT NULL,
+            length INTEGER NOT NULL,
+            ts INTEGER NOT NULL,
+            method TEXT NOT NULL,
+            uri_id INTEGER NOT NULL,
+            query_id INTEGER,
+            ip_id INTEGER NOT NULL,
+            agent_id INTEGER NOT NULL,
+            referer_id INTEGER,
+            status INTEGER NOT NULL,
+            substatus INTEGER,
+            win32 INTEGER,
+            time_taken INTEGER,
+            server_ip TEXT,
+            port INTEGER,
+            username TEXT,
+            host TEXT,
+            bytes_sent INTEGER,
+            bytes_received INTEGER,
+            extra TEXT,
+            is_page INTEGER NOT NULL,
+            is_asset INTEGER NOT NULL,
+            is_probe INTEGER NOT NULL,
+            visitor_id INTEGER NOT NULL,
+            visit_id INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS ix_requests_site_ts ON requests(site_id, ts);
+        CREATE INDEX IF NOT EXISTS ix_requests_visitor ON requests(visitor_id, ts);
+        CREATE INDEX IF NOT EXISTS ix_requests_visit ON requests(visit_id);
+        CREATE INDEX IF NOT EXISTS ix_requests_file ON requests(file_id);
+        CREATE INDEX IF NOT EXISTS ix_visits_visitor ON visits(visitor_id);
+        CREATE INDEX IF NOT EXISTS ix_visits_start ON visits(start_ts);
+        """;
+}

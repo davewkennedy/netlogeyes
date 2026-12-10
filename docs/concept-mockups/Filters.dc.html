@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetLogEyes filters</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0F131A}
+a{color:inherit}
+.t-dark{--bg:#0F131A;--panel:#171C25;--line:#2A3240;--row:#222935;--text:#E6EAF0;--muted:#A3ADBB;--nav:#0A0D12;--navOn:#222B39;--navText:#C9D2DE;--acc:#2DD4BF;--accBtn:#14B8A6;--onAcc:#04221F;--warnBg:#3A2A12;--warnFg:#F5C784;--field:#0F131A;--fieldLine:#3A4456;--tagB:#1E2A44;--tagF:#A9C1F5;--hB:#262D38;--hF:#C9D2DE;--oB:#10302C;--oF:#7EE2D3;--cB:#3A2A12;--cF:#F5C784;--cL:#8A6A3A;--dF:#F38B8B;--dL:#6B3A3A}
+.t-light{--bg:#F7F8FA;--panel:#FFFFFF;--line:#DDE2E9;--row:#EEF1F5;--text:#151A23;--muted:#4A5565;--nav:#151A23;--navOn:#263042;--navText:#DCE2EA;--acc:#0F766E;--accBtn:#0F766E;--onAcc:#FFFFFF;--warnBg:#FFF1DC;--warnFg:#8A4A00;--field:#FFFFFF;--fieldLine:#C9D0DA;--tagB:#E3ECFB;--tagF:#1F4A9E;--hB:#E7EAEE;--hF:#343C4A;--oB:#D5F0EC;--oF:#0A4E49;--cB:#FFE2BF;--cF:#7A3B00;--cL:#F3C98B;--dF:#A01818;--dL:#E2A3A3}
+</style>
+</helmet>
+<div class="{{ themeClass }}" style="font-family: Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); min-height: 1000px; display: flex; flex-wrap: wrap; position: relative">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; min-width: 180px; background: var(--nav); padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 14c3.5-6 8-9 12-9s8.5 3 12 9c-3.5 6-8 9-12 9S5.5 20 2 14z" fill="none" stroke="#5EEAD4" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#5EEAD4"/></svg>
+      <span style="font-weight: 700; font-size: 17px; color: #FFFFFF">NetLogEyes</span>
+    </div>
+    <a href="Main.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Overview</a>
+    <a href="Audience.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Audience</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Pages &amp; referrers</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Errors</a>
+    <a href="Bots.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Bots</a>
+    <a href="RawLog.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Raw log</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Filters.dc.html" style="color: #FFFFFF; background: var(--navOn); border-radius: 8px; padding: 11px 12px; text-decoration: none; font-weight: 600; font-size: 14px">Filters</a>
+    <a href="Settings.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Sources &amp; settings</a>
+    <button onClick="{{ toggleTheme }}" style="font: inherit; font-size: 13px; text-align: left; color: var(--navText); background: transparent; border: 1px solid #2E3746; border-radius: 8px; min-height: 40px; padding: 0 12px; margin: 6px 0; cursor: pointer">{{ themeLabel }}</button>
+    <div style="font-size: 12px; color: #A9B4C2; padding: 4px 12px">Site: example.com · IIS W3C</div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; max-width: 1000px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700; flex-grow: 1">Filters</h1>
+      <span style="font-size: 12px; font-weight: 600; color: var(--warnFg); background: var(--warnBg); border-radius: 999px; padding: 4px 10px">Sample data</span>
+      <button onClick="{{ openImport }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Import…</button>
+      <button style="font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Export…</button>
+    </div>
+    <p style="margin: 0; font-size: 13px; color: var(--muted)">Saved in <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">%APPDATA%\NetLogEyes\filters.json</span>. Export writes a copy of that file; session filters are never written.</p>
+
+    <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+      <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px">
+          <h2 style="margin: 0; font-size: 15px; font-weight: 600">{{ g.title }}</h2>
+          <span style="font-size: 12px; color: var(--muted)">{{ g.help }}</span>
+        </div>
+        <sc-for list="{{ g.items }}" as="f" hint-placeholder-count="2">
+          <div style="border-top: 1px solid var(--row); margin-top: 8px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 0 0">
+              <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; flex: 1 1 360px; min-width: 0; font-size: 13px">
+                <input type="checkbox" checked="{{ f.on }}" onChange="{{ f.toggle }}" style="width: 18px; height: 18px; accent-color: #14B8A6">
+                <span style="font-size: 11px; font-weight: 700; border-radius: 5px; padding: 2px 7px; background: {{ f.actBg }}; color: {{ f.actFg }}">{{ f.act }}</span>
+                <span style="color: var(--muted)">{{ f.field }}</span>
+                <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">{{ f.value }}</span>
+                <span style="color: var(--muted)">· {{ f.label }}</span>
+              </label>
+              <button onClick="{{ f.openMenu }}" aria-label="Filter options" aria-expanded="{{ f.menuOpen }}" style="font: inherit; min-width: 40px; min-height: 36px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer; font-size: 16px; line-height: 1">⋯</button>
+            </div>
+            <sc-if value="{{ f.menuOpen }}" hint-placeholder-val="{{ false }}">
+              <div role="menu" style="display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px 26px">
+                <sc-for list="{{ f.actions }}" as="a" hint-placeholder-count="2">
+                  <button role="menuitem" onClick="{{ a.run }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid {{ a.border }}; background: {{ a.bg }}; color: {{ a.fg }}; cursor: pointer">{{ a.text }}</button>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-for>
+        <sc-if value="{{ g.empty }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 8px 0 0; font-size: 13px; color: var(--muted)">None.</p>
+        </sc-if>
+      </section>
+    </sc-for>
+  </main>
+
+  <sc-if value="{{ showImport }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(5, 8, 12, 0.6); display: flex; justify-content: center; align-items: flex-start; padding: 60px 16px; box-sizing: border-box">
+      <div role="dialog" aria-label="Import filters" style="background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; width: 100%; max-width: 760px; padding: 22px 24px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-size: 18px; font-weight: 700">Import filters-laptop.json</h2>
+        <p style="margin: 0; font-size: 13px; color: var(--muted)">2 new filters, 2 conflicts with yours, 1 identical (skipped). Filters only in your file stay as they are.</p>
+
+        <sc-if value="{{ pickMode }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 10px">
+            <sc-for list="{{ review }}" as="r" hint-placeholder-count="4">
+              <div style="border: 1px solid {{ r.border }}; border-radius: 9px; padding: 10px 12px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+                <span style="font-size: 11px; font-weight: 700; border-radius: 5px; padding: 2px 7px; background: {{ r.tagBg }}; color: {{ r.tagFg }}">{{ r.tag }}</span>
+                <div style="flex: 1 1 300px; min-width: 0; font-size: 13px">
+                  <div><span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">{{ r.value }}</span> · {{ r.label }}</div>
+                  <div style="color: var(--muted); font-size: 12px; margin-top: 2px; white-space: pre-line">{{ r.diff }}</div>
+                </div>
+                <button onClick="{{ r.keep }}" aria-pressed="{{ r.isKeep }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: {{ r.keepBg }}; color: {{ r.keepFg }}; cursor: pointer">{{ r.keepText }}</button>
+                <button onClick="{{ r.take }}" aria-pressed="{{ r.isTake }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--accBtn); background: {{ r.takeBg }}; color: {{ r.takeFg }}; cursor: pointer">{{ r.takeText }}</button>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{ notPickMode }}" hint-placeholder-val="{{ true }}">
+          <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px">
+            <div style="background: var(--warnBg); color: var(--warnFg); border: 1px solid #8A6A3A; border-radius: 9px; padding: 10px 12px"><b>Conflict:</b> 203.0.113.0/28 (Office) is <b>Hide</b> in yours, <b>Show only</b> in the import.</div>
+            <div style="background: var(--warnBg); color: var(--warnFg); border: 1px solid #8A6A3A; border-radius: 9px; padding: 10px 12px"><b>Conflict:</b> 198.51.100.99 (Uptime monitor) is <b>On Demand</b> in yours, <b>Always On</b> in the import.</div>
+            <div style="background: var(--row); border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px"><b>New:</b> hide agent "python-requests" (Always On); hide page /wp-login.php (On Demand).</div>
+          </div>
+        </sc-if>
+
+        <p style="margin: 0; font-size: 12px; color: var(--muted)">Your current file is backed up to filters.json.bak before anything is written.</p>
+        <div style="display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end">
+          <button onClick="{{ closeImport }}" style="font: inherit; font-size: 13px; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 0; background: transparent; color: var(--muted); cursor: pointer">Cancel</button>
+          <sc-if value="{{ notPickMode }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-wrap: wrap; gap: 10px">
+              <button onClick="{{ rejectAll }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Reject all</button>
+              <button onClick="{{ startPick }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--accBtn); background: transparent; color: var(--acc); cursor: pointer">Let me decide for each</button>
+              <button onClick="{{ acceptAll }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Accept all</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ pickMode }}" hint-placeholder-val="{{ false }}">
+            <button onClick="{{ applyPicks }}" style="font: inherit; font-size: 13px; font-weight: 600; min-height: 40px; padding: 0 14px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Save my choices</button>
+          </sc-if>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    this.state = {
+      dark: null, menu: null, showImport: false, pick: false, picks: {},
+      filters: [
+        { id: 's1', kind: 'session', act: 'Show only', field: 'Page', value: '/blog/example-post/', label: 'from Overview', on: true },
+        { id: 'a1', kind: 'always', act: 'Hide', field: 'IP', value: '198.51.100.10', label: 'Me (home)', on: true },
+        { id: 'a2', kind: 'always', act: 'Hide', field: 'IP', value: '203.0.113.0/28', label: 'Office', on: true },
+        { id: 'd1', kind: 'demand', act: 'Hide', field: 'IP', value: '198.51.100.99', label: 'Uptime monitor', on: false },
+        { id: 'd2', kind: 'demand', act: 'Show only', field: 'Referrer', value: 'LinkedIn', label: 'LinkedIn readers', on: false }
+      ]
+    };
+    this.incoming = [
+      { id: 'i1', type: 'conflict', target: 'a2', act: 'Show only', field: 'IP', value: '203.0.113.0/28', label: 'Office', kind: 'always', diff: 'Yours: Hide, Always On\nImport: Show only, Always On' },
+      { id: 'i2', type: 'conflict', target: 'd1', act: 'Hide', field: 'IP', value: '198.51.100.99', label: 'Uptime monitor', kind: 'always', diff: 'Yours: Hide, On Demand\nImport: Hide, Always On' },
+      { id: 'i3', type: 'new', act: 'Hide', field: 'Agent', value: 'python-requests', label: 'Scripts', kind: 'always', diff: 'Not in your file. Import: Hide, Always On' },
+      { id: 'i4', type: 'new', act: 'Hide', field: 'Page', value: '/wp-login.php', label: 'WordPress probes', kind: 'demand', diff: 'Not in your file. Import: Hide, On Demand' }
+    ];
+  }
+  setKind(id, kind) {
+    this.setState({ menu: null, filters: this.state.filters.map(f => f.id === id ? Object.assign({}, f, { kind, on: kind === 'demand' ? f.on : true }) : f) });
+  }
+  apply(take) {
+    let fs = this.state.filters.slice();
+    this.incoming.forEach(i => {
+      if (!take(i)) return;
+      const nf = { id: i.id, kind: i.kind, act: i.act, field: i.field, value: i.value, label: i.label, on: i.kind === 'always' };
+      if (i.type === 'conflict') fs = fs.map(f => f.id === i.target ? Object.assign(nf, { id: f.id }) : f);
+      else fs.push(nf);
+    });
+    this.setState({ filters: fs, showImport: false, pick: false, picks: {} });
+  }
+  renderVals() {
+    const S = this.state;
+    const btn = (text, run, kind) => kind === 'danger'
+      ? { text, run, bg: 'transparent', fg: 'var(--dF)', border: 'var(--dL)' }
+      : { text, run, bg: 'transparent', fg: 'var(--text)', border: 'var(--fieldLine)' };
+    const item = f => {
+      const id = f.id, open = S.menu === id;
+      let actions;
+      if (f.kind === 'session') actions = [btn('Save as Always On', () => this.setKind(id, 'always')), btn('Save as On Demand', () => this.setKind(id, 'demand')), btn('Remove', () => this.setState({ menu: null, filters: S.filters.filter(g => g.id !== id) }))];
+      else actions = [
+        f.kind === 'always' ? btn('Make On Demand', () => this.setKind(id, 'demand')) : btn('Make Always On', () => this.setKind(id, 'always')),
+        S.confirm === id
+          ? btn('Really delete from file?', () => this.setState({ menu: null, confirm: null, filters: S.filters.filter(g => g.id !== id) }), 'danger')
+          : btn('Delete…', () => this.setState({ confirm: id }), 'danger')
+      ];
+      return {
+        act: f.act, field: f.field, value: f.value, label: f.label, on: f.on, menuOpen: open, actions,
+        actBg: f.act === 'Hide' ? 'var(--hB)' : 'var(--oB)', actFg: f.act === 'Hide' ? 'var(--hF)' : 'var(--oF)',
+        toggle: () => this.setState({ filters: S.filters.map(g => g.id === id ? Object.assign({}, g, { on: !g.on }) : g) }),
+        openMenu: () => this.setState({ menu: open ? null : id, confirm: null })
+      };
+    };
+    const grp = (kind, title, help) => {
+      const items = S.filters.filter(f => f.kind === kind).map(item);
+      return { title, help, items, empty: items.length === 0 };
+    };
+    const groups = [
+      grp('always', 'Always On', 'Saved. On every time the app starts. Unchecking turns it off for this session only.'),
+      grp('demand', 'On Demand', 'Saved. Off every time the app starts; check it when you want it.'),
+      grp('session', 'This session', 'Not saved. Gone when you close the app.')
+    ];
+    const review = this.incoming.map(i => {
+      const c = S.picks[i.id] || 'take';
+      const isTake = c === 'take', conflict = i.type === 'conflict';
+      return {
+        tag: conflict ? 'Conflict' : 'New', tagBg: conflict ? 'var(--cB)' : 'var(--oB)', tagFg: conflict ? 'var(--cF)' : 'var(--oF)',
+        border: conflict ? 'var(--cL)' : 'var(--line)', value: i.value, label: i.label, diff: i.diff,
+        keepText: conflict ? 'Keep mine' : 'Skip', takeText: conflict ? 'Use imported' : 'Add',
+        isKeep: !isTake, isTake,
+        keepBg: isTake ? 'transparent' : '#46505F', keepFg: isTake ? 'var(--text)' : '#FFFFFF',
+        takeBg: isTake ? 'var(--accBtn)' : 'transparent', takeFg: isTake ? 'var(--onAcc)' : 'var(--acc)',
+        keep: () => this.setState({ picks: Object.assign({}, S.picks, { [i.id]: 'keep' }) }),
+        take: () => this.setState({ picks: Object.assign({}, S.picks, { [i.id]: 'take' }) })
+      };
+    });
+    const dark = S.dark === null ? (this.props.theme ?? 'dark') === 'dark' : S.dark;
+    return {
+      themeClass: dark ? 't-dark' : 't-light', themeLabel: dark ? 'Theme: Dark' : 'Theme: Light', toggleTheme: () => this.setState({ dark: !dark }),
+      groups, review, showImport: S.showImport, pickMode: S.pick, notPickMode: !S.pick,
+      openImport: () => this.setState({ showImport: true, pick: false, picks: {} }),
+      closeImport: () => this.setState({ showImport: false, pick: false }),
+      startPick: () => this.setState({ pick: true }),
+      acceptAll: () => this.apply(() => true),
+      rejectAll: () => this.setState({ showImport: false }),
+      applyPicks: () => this.apply(i => (S.picks[i.id] || 'take') === 'take')
+    };
+  }
+}
+</script>
+</body>
+</html>

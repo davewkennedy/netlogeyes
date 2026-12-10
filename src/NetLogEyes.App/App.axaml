@@ -1,0 +1,103 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="NetLogEyes.App.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <!-- Colours match docs/concept-mockups (t-dark / t-light). -->
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="BgBrush" Color="#0F131A"/>
+          <SolidColorBrush x:Key="PanelBrush" Color="#171C25"/>
+          <SolidColorBrush x:Key="LineBrush" Color="#2A3240"/>
+          <SolidColorBrush x:Key="RowBrush" Color="#222935"/>
+          <SolidColorBrush x:Key="TextBrush" Color="#E6EAF0"/>
+          <SolidColorBrush x:Key="MutedBrush" Color="#A3ADBB"/>
+          <SolidColorBrush x:Key="NavBrush" Color="#0A0D12"/>
+          <SolidColorBrush x:Key="NavOnBrush" Color="#222B39"/>
+          <SolidColorBrush x:Key="NavTextBrush" Color="#C9D2DE"/>
+          <SolidColorBrush x:Key="AccBrush" Color="#2DD4BF"/>
+          <SolidColorBrush x:Key="Acc2Brush" Color="#7AA2F7"/>
+          <SolidColorBrush x:Key="BotBrush" Color="#F4A26B"/>
+          <SolidColorBrush x:Key="WarnBgBrush" Color="#3A2A12"/>
+          <SolidColorBrush x:Key="WarnFgBrush" Color="#F5C784"/>
+          <SolidColorBrush x:Key="HoverBrush" Color="#1F2733"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="BgBrush" Color="#F7F8FA"/>
+          <SolidColorBrush x:Key="PanelBrush" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="LineBrush" Color="#DDE2E9"/>
+          <SolidColorBrush x:Key="RowBrush" Color="#EEF1F5"/>
+          <SolidColorBrush x:Key="TextBrush" Color="#151A23"/>
+          <SolidColorBrush x:Key="MutedBrush" Color="#4A5565"/>
+          <SolidColorBrush x:Key="NavBrush" Color="#151A23"/>
+          <SolidColorBrush x:Key="NavOnBrush" Color="#2A3342"/>
+          <SolidColorBrush x:Key="NavTextBrush" Color="#D5DCE6"/>
+          <SolidColorBrush x:Key="AccBrush" Color="#0F766E"/>
+          <SolidColorBrush x:Key="Acc2Brush" Color="#3B6FD8"/>
+          <SolidColorBrush x:Key="BotBrush" Color="#E58A4E"/>
+          <SolidColorBrush x:Key="WarnBgBrush" Color="#FFF4E0"/>
+          <SolidColorBrush x:Key="WarnFgBrush" Color="#8A5A00"/>
+          <SolidColorBrush x:Key="HoverBrush" Color="#EEF6F5"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme/>
+    <Style Selector="Border.panel">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="14"/>
+    </Style>
+    <Style Selector="TextBlock.h">
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style Selector="TextBlock.kpi">
+      <Setter Property="FontSize" Value="26"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="Button.nav">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource NavTextBrush}"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+    <Style Selector="Button.nav.on">
+      <Setter Property="Background" Value="{DynamicResource NavOnBrush}"/>
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="10,3,4,3"/>
+      <Setter Property="Margin" Value="0,0,6,6"/>
+    </Style>
+    <Style Selector="Border.chip.off">
+      <Setter Property="Opacity" Value="0.5"/>
+    </Style>
+    <Style Selector="Border.chip.hide">
+      <Setter Property="BorderBrush" Value="{DynamicResource BotBrush}"/>
+    </Style>
+    <Style Selector="Border.chip.show">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="Border.row:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+    </Style>
+  </Application.Styles>
+</Application>

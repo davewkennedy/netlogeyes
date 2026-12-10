@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>NetLogEyes raw log</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0F131A}
+a{color:inherit}
+.t-dark{--bg:#0F131A;--panel:#171C25;--line:#2A3240;--row:#222935;--text:#E6EAF0;--muted:#A3ADBB;--nav:#0A0D12;--navOn:#222B39;--navText:#C9D2DE;--acc:#2DD4BF;--accBtn:#14B8A6;--onAcc:#04221F;--warnBg:#3A2A12;--warnFg:#F5C784;--field:#0F131A;--fieldLine:#3A4456;--sel:#1F2733;--ok:#7EE2D3;--redir:#A9C1F5;--c4:#F5C784;--c5:#F38B8B;--botF:#F4B183;--code:#0B0E13}
+.t-light{--bg:#F7F8FA;--panel:#FFFFFF;--line:#DDE2E9;--row:#EEF1F5;--text:#151A23;--muted:#4A5565;--nav:#151A23;--navOn:#263042;--navText:#DCE2EA;--acc:#0F766E;--accBtn:#0F766E;--onAcc:#FFFFFF;--warnBg:#FFF1DC;--warnFg:#8A4A00;--field:#FFFFFF;--fieldLine:#C9D0DA;--sel:#EEF6F5;--ok:#0A4E49;--redir:#1F4A9E;--c4:#8A4A00;--c5:#A01818;--botF:#8F2F07;--code:#F1F3F6}
+</style>
+</helmet>
+<div class="{{ themeClass }}" style="font-family: Inter, system-ui, sans-serif; color: var(--text); background: var(--bg); min-height: 980px; display: flex; flex-wrap: wrap">
+  <nav aria-label="Main" style="flex: 1 1 200px; max-width: 220px; min-width: 180px; background: var(--nav); padding: 20px 14px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px 20px">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M2 14c3.5-6 8-9 12-9s8.5 3 12 9c-3.5 6-8 9-12 9S5.5 20 2 14z" fill="none" stroke="#5EEAD4" stroke-width="2"/><circle cx="14" cy="14" r="4.5" fill="#5EEAD4"/></svg>
+      <span style="font-weight: 700; font-size: 17px; color: #FFFFFF">NetLogEyes</span>
+    </div>
+    <a href="Main.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Overview</a>
+    <a href="Audience.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Audience</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Pages &amp; referrers</a>
+    <a href="#" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Errors</a>
+    <a href="Bots.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Bots</a>
+    <a href="RawLog.dc.html" style="color: #FFFFFF; background: var(--navOn); border-radius: 8px; padding: 11px 12px; text-decoration: none; font-weight: 600; font-size: 14px">Raw log</a>
+    <div style="flex-grow: 1"></div>
+    <a href="Filters.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Filters</a>
+    <a href="Settings.dc.html" style="color: var(--navText); padding: 11px 12px; text-decoration: none; font-size: 14px">Sources &amp; settings</a>
+    <button onClick="{{ toggleTheme }}" style="font: inherit; font-size: 13px; text-align: left; color: var(--navText); background: transparent; border: 1px solid #2E3746; border-radius: 8px; min-height: 40px; padding: 0 12px; margin: 6px 0; cursor: pointer">{{ themeLabel }}</button>
+    <div style="font-size: 12px; color: #A9B4C2; padding: 4px 12px">Site: example.com · IIS W3C</div>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; padding: 24px 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 700; flex-grow: 1">Raw log</h1>
+      <span style="font-size: 12px; font-weight: 600; color: var(--warnFg); background: var(--warnBg); border-radius: 999px; padding: 4px 10px">Sample data</span>
+      <button style="font: inherit; font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Export CSV…</button>
+      <a href="Main.dc.html" style="font-size: 13px; font-weight: 600; min-height: 36px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--fieldLine); color: var(--text); text-decoration: none; display: inline-flex; align-items: center; box-sizing: border-box">Export PDF…</a>
+    </div>
+
+    <div role="toolbar" aria-label="Raw log filters" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px">
+      <label style="font-size: 13px"><span style="position: absolute; left: -9999px">Search lines</span>
+        <input type="search" placeholder="Search any field…" style="font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); width: 220px; min-height: 36px; box-sizing: border-box">
+      </label>
+      <label style="font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px">Show
+        <select style="font: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--fieldLine); border-radius: 7px; background: var(--field); color: var(--text); min-height: 36px"><option>Everything</option><option>People only</option><option>Bots only</option><option>Errors only</option></select>
+      </label>
+      <label style="display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13px"><input type="checkbox" checked="{{ masked }}" onChange="{{ toggleMask }}" style="width: 18px; height: 18px; accent-color: #14B8A6">Mask IP addresses</label>
+      <sc-for list="{{ chips }}" as="c" hint-placeholder-count="0">
+        <span style="display: inline-flex; align-items: center; gap: 2px; font-size: 13px; min-height: 36px; padding: 0 4px 0 14px; border-radius: 999px; background: {{ c.bg }}; color: {{ c.fg }}; font-weight: 600; box-sizing: border-box">{{ c.text }}<button onClick="{{ c.remove }}" aria-label="Remove filter" style="font: inherit; border: 0; background: transparent; color: inherit; min-width: 32px; min-height: 32px; cursor: pointer">✕</button></span>
+      </sc-for>
+      <div style="flex-grow: 1"></div>
+      <span style="font-size: 12px; color: var(--muted)">{{ countText }}</span>
+    </div>
+
+    <section style="background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 0 10px">
+      <p style="margin: 6px 16px 6px; font-size: 12px; color: var(--muted)">Click a row for the full line. Right-click an IP, page, status or agent for Show only / Hide.</p>
+      <div style="overflow-x: auto">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px; min-width: 900px">
+          <thead><tr style="text-align: left; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em">
+            <th style="padding: 8px 8px 8px 16px; font-weight: 600">Time</th><th style="padding: 8px; font-weight: 600">IP</th><th style="padding: 8px; font-weight: 600">Method</th><th style="padding: 8px; font-weight: 600">Page</th><th style="padding: 8px; font-weight: 600">Status</th><th style="padding: 8px; font-weight: 600; text-align: right">ms</th><th style="padding: 8px; font-weight: 600">Agent</th><th style="padding: 8px 16px 8px 8px; font-weight: 600">Label</th>
+          </tr></thead>
+          <tbody>
+            <sc-for list="{{ rows }}" as="r" hint-placeholder-count="12">
+              <tr onClick="{{ r.toggle }}" style="border-top: 1px solid var(--row); background: {{ r.bg }}; cursor: pointer">
+                <td style="padding: 7px 8px 7px 16px; font-family: 'JetBrains Mono', monospace; white-space: nowrap">{{ r.time }}</td>
+                <td onContextMenu="{{ r.ipMenu }}" style="padding: 7px 8px; font-family: 'JetBrains Mono', monospace; white-space: nowrap">{{ r.ipShown }}</td>
+                <td style="padding: 7px 8px; font-family: 'JetBrains Mono', monospace">{{ r.method }}</td>
+                <td onContextMenu="{{ r.pageMenu }}" style="padding: 7px 8px; font-family: 'JetBrains Mono', monospace; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.page }}</td>
+                <td onContextMenu="{{ r.statusMenu }}" style="padding: 7px 8px; font-family: 'JetBrains Mono', monospace; font-weight: 600; color: {{ r.statusColor }}">{{ r.status }}</td>
+                <td style="padding: 7px 8px; text-align: right; font-variant-numeric: tabular-nums">{{ r.ms }}</td>
+                <td onContextMenu="{{ r.agentMenu }}" style="padding: 7px 8px; white-space: nowrap">{{ r.agent }}</td>
+                <td style="padding: 7px 16px 7px 8px; color: {{ r.labelColor }}; white-space: nowrap">{{ r.label }}</td>
+              </tr>
+              <sc-if value="{{ r.menuOpen }}" hint-placeholder-val="{{ false }}">
+                <tr><td colspan="8" style="padding: 4px 16px 10px; background: var(--sel)">
+                  <div role="menu" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center">
+                    <span style="font-size: 12px; color: var(--muted)">{{ r.menuLabel }}</span>
+                    <button role="menuitem" onClick="{{ r.only }}" style="font: inherit; font-size: 12px; font-weight: 600; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 0; background: var(--accBtn); color: var(--onAcc); cursor: pointer">Show only this</button>
+                    <button role="menuitem" onClick="{{ r.hide }}" style="font: inherit; font-size: 12px; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: var(--panel); color: var(--text); cursor: pointer">Hide this</button>
+                  </div>
+                </td></tr>
+              </sc-if>
+              <sc-if value="{{ r.open }}" hint-placeholder-val="{{ false }}">
+                <tr><td colspan="8" style="padding: 6px 16px 14px; background: var(--sel)">
+                  <div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; overflow-x: auto; white-space: pre">{{ r.raw }}</div>
+                  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 18px; margin-top: 10px; font-size: 12px">
+                    <div><span style="color: var(--muted)">File</span> <span style="font-family: 'JetBrains Mono', monospace">u_ex261209.log, line {{ r.line }}</span></div>
+                    <div><span style="color: var(--muted)">Referrer</span> {{ r.ref }}</div>
+                    <div><span style="color: var(--muted)">Browser / OS</span> {{ r.bos }}</div>
+                    <div><span style="color: var(--muted)">Why this label</span> {{ r.why }}</div>
+                  </div>
+                </td></tr>
+              </sc-if>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px 0; font-size: 12px; color: var(--muted)">
+        <span style="flex-grow: 1">Newest first · times in server time (UTC)</span>
+        <button style="font: inherit; font-size: 12px; min-height: 34px; padding: 0 12px; border-radius: 7px; border: 1px solid var(--fieldLine); background: transparent; color: var(--text); cursor: pointer">Older lines</button>
+      </div>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1280,"height":980}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { dark: null, masked: true, open: null, menu: null, filters: [] }; }
+  add(field, value, mode) {
+    const rest = this.state.filters.filter(f => !(f.field === field && f.value === value));
+    this.setState({ filters: rest.concat([{ field, value, mode }]), menu: null });
+  }
+  renderVals() {
+    const S = this.state, F = S.filters;
+    const dark = S.dark === null ? (this.props.theme ?? 'dark') === 'dark' : S.dark;
+    const data = [
+      ['23:58:41', '198.51.100.23', 'GET', '/blog/example-post/', 200, 31, 'Chrome · Windows', 'Person', 'LinkedIn', 'Loads CSS and images; normal pace'],
+      ['23:58:42', '198.51.100.23', 'GET', '/assets/css/site.css', 200, 4, 'Chrome · Windows', 'Person', '/blog/example-post/', 'Same visit as the page above'],
+      ['23:57:10', '203.0.113.120', 'GET', '/wp-login.php', 404, 2, 'Chrome · Windows', 'Likely bot', '(none)', 'Probes for files this site has never had'],
+      ['23:57:10', '203.0.113.120', 'GET', '/.env', 404, 1, 'Chrome · Windows', 'Likely bot', '(none)', 'Same visitor, 40 requests in 6 s'],
+      ['23:55:03', '198.51.100.17', 'GET', '/robots.txt', 200, 2, 'Googlebot', 'Known bot', '(none)', 'Agent says Googlebot'],
+      ['23:52:47', '198.51.100.230', 'GET', '/', 200, 18, 'Safari · iOS', 'Unsure', '(none)', 'One page, nothing else loaded'],
+      ['23:50:12', '198.51.100.88', 'GET', '/resume/', 200, 22, 'Edge · Windows', 'Person', 'Search engines', 'Loads CSS and images; normal pace'],
+      ['23:49:30', '198.51.100.88', 'POST', '/api/chat', 500, 1204, 'Edge · Windows', 'Person', '/resume/', 'Same visit as /resume/'],
+      ['23:47:05', '203.0.113.77', 'GET', '/blog/', 200, 15, 'python-requests', 'Likely bot', '(none)', 'Script agent; never loads assets'],
+      ['23:44:58', '198.51.100.140', 'GET', '/about', 301, 3, 'Firefox · Linux', 'Person', 'GitHub', 'Loads CSS and images; normal pace']
+    ];
+    const keyOf = (field, x) => field === 'IP' ? x[1] : field === 'Page' ? x[3] : field === 'Status' ? String(x[4]) : x[6];
+    const pass = x => F.every(f => (keyOf(f.field, x) === f.value) === (f.mode === 'only'));
+    const mask = ip => S.masked ? ip.replace(/\.\d+$/, '.x') : ip;
+    const sc = s => s >= 500 ? 'var(--c5)' : s >= 400 ? 'var(--c4)' : s >= 300 ? 'var(--redir)' : 'var(--ok)';
+    const lc = l => l === 'Person' ? 'var(--text)' : l === 'Unsure' ? 'var(--muted)' : 'var(--botF)';
+    const shown = data.map((x, i) => [x, i]).filter(p => pass(p[0]));
+    const rows = shown.map(([x, i]) => {
+      const menuFor = field => e => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
+        this.setState({ menu: { i, field } });
+      };
+      const m = S.menu && S.menu.i === i ? S.menu : null;
+      const val = m ? keyOf(m.field, x) : '';
+      return {
+        time: x[0], ipShown: mask(x[1]), method: x[2], page: x[3], status: x[4], ms: x[5].toLocaleString('en-US'), agent: x[6], label: x[7],
+        statusColor: sc(x[4]), labelColor: lc(x[7]), open: S.open === i, menuOpen: !!m,
+        bg: S.open === i || m ? 'var(--sel)' : 'transparent',
+        menuLabel: m ? m.field + ' = ' + (m.field === 'IP' ? mask(val) : val) : '',
+        only: () => this.add(m.field, val, 'only'), hide: () => this.add(m.field, val, 'hide'),
+        ipMenu: menuFor('IP'), pageMenu: menuFor('Page'), statusMenu: menuFor('Status'), agentMenu: menuFor('Agent'),
+        toggle: () => this.setState({ open: S.open === i ? null : i, menu: null }),
+        raw: '2026-12-09 ' + x[0] + ' 192.0.2.10 ' + x[2] + ' ' + x[3] + ' - 443 - ' + mask(x[1]) + ' ' + (x[6].replace(/ · /g, '+').replace(/ /g, '+')) + ' - ' + x[4] + ' 0 0 ' + x[5],
+        line: 1090 - i * 7, ref: x[8], bos: x[6], why: x[9]
+      };
+    });
+    const chips = F.map(f => ({
+      text: f.field + (f.mode === 'only' ? ' = ' : ' ≠ ') + (f.field === 'IP' ? mask(f.value) : f.value) + ' · session',
+      bg: f.mode === 'only' ? (dark ? '#14B8A6' : '#0F766E') : '#46505F', fg: f.mode === 'only' && dark ? '#04221F' : '#FFFFFF',
+      remove: () => this.setState({ filters: F.filter(g => g !== f) })
+    }));
+    return {
+      themeClass: dark ? 't-dark' : 't-light', themeLabel: dark ? 'Theme: Dark' : 'Theme: Light',
+      toggleTheme: () => this.setState({ dark: !dark }),
+      rows, chips, masked: S.masked, toggleMask: () => this.setState({ masked: !S.masked }),
+      countText: 'Showing ' + rows.length + ' of 9,318 lines · Dec 9'
+    };
+  }
+}
+</script>
+</body>
+</html>

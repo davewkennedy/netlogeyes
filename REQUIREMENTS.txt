@@ -1,0 +1,220 @@
+NetLogEyes - Software Requirements
+===================================
+
+Version:  0.1 (draft, 2026-12-09)
+Status:   Captured from discussion with the product owner; in progress
+Mockups:  docs/concept-mockups/ (PNG screenshots in png/)
+
+1. Purpose
+----------
+NetLogEyes is a desktop application that shows website traffic by reading
+the web server's own log files. It lets a site owner understand visitors
+without third-party trackers such as Google Analytics.
+
+2. Scope
+--------
+In scope: reading IIS W3C log files, storing them locally, analysis, bot
+detection, filtering, display, and export.
+Later: Apache log files, IP geolocation (offline database).
+Out of scope: tracking scripts, cookies, any online lookup of visitor data.
+
+3. Definitions
+--------------
+Visit         Requests from the same IP address and user agent with no
+              more than 30 minutes between consecutive requests.
+Page view     A request for a page (not CSS, images, scripts or fonts).
+Filter        A rule that shows only, or hides, requests matching a value.
+Lifetime      How long a filter lasts: This session, Always On, On Demand.
+Scope         Where a filter applies: Everywhere, or Raw log only.
+Session       One run of the application, from start to close.
+
+4. Platform
+-----------
+4.1  The application shall run natively on Windows.
+4.2  The application shall run on Linux.
+4.3  The application shall be published as a public open-source project.
+4.4  The application shall work without an internet connection.
+
+5. Log sources
+--------------
+5.1  The application shall read IIS W3C log files (u_ex*.log), including
+     files with the _x suffix.
+5.2  The application shall take the column layout of each file from its
+     #Fields header line.
+5.3  The application shall let the user add one or more log folders as
+     sources.
+5.4  The application shall import only lines it has not imported before
+     when a source is re-imported.
+5.5  The application shall keep imported data in a local database between
+     sessions.
+5.6  The application shall keep data for more than one website separate.
+5.7  The design shall allow an Apache "combined" log reader to be added
+     without changes to the screens. (Apache support itself: later.)
+
+6. Analysis
+-----------
+6.1  The application shall show requests, page views, visits, unique
+     visitors and error rate for the selected date range.
+6.2  The application shall show visits per day as a chart.
+6.3  The application shall show top pages and top referrers.
+6.4  The application shall show browser, operating system and device type,
+     parsed from the user agent.
+6.5  The application shall show browser versions.
+6.6  The application shall show errors (4xx and 5xx) with the URLs that
+     caused them.
+6.7  The application shall reserve a place for country and city data, to
+     be filled by a future offline geolocation database.
+
+7. Bot detection
+----------------
+7.1  The application shall label each visitor as Person, Known bot, Likely
+     bot or Unsure.
+7.2  The application shall show the reason for each label.
+7.3  The application shall let the user override a visitor's label.
+7.4  The application shall save label overrides between sessions.
+7.5  The application shall let the user hide bots on every screen with
+     one control.
+7.6  The application shall count Unsure visitors as people by default.
+
+8. Filters
+----------
+8.1  Each filter shall either show only, or hide, requests that match a
+     value in one field.
+8.2  The user shall be able to create a filter by right-clicking (or
+     clicking) any row or cell and choosing "Show only this" or
+     "Hide this".
+8.3  Filters shall stack; all active filters apply together.
+8.4  Each active filter shall appear as a chip that removes it when its
+     close button is pressed.
+8.5  Every panel in the filter's scope shall recalculate when a filter is
+     added, changed or removed.
+
+8.6  Lifetime
+8.6.1  A new filter shall have the lifetime "This session".
+8.6.2  A This session filter shall not be written to the filter file.
+8.6.3  An Always On filter shall be saved and shall be on at every start.
+8.6.4  An On Demand filter shall be saved and shall be off at every start.
+8.6.5  Unchecking an Always On filter shall turn it off for the current
+       session only and shall not change the file.
+8.6.6  The user shall be able to save a This session filter as Always On
+       or as On Demand.
+8.6.7  The user shall be able to change a saved filter between Always On
+       and On Demand.
+8.6.8  The user shall be able to delete a saved filter.
+8.6.9  The application shall ask for confirmation before deleting a saved
+       filter.
+
+8.7  Scope
+8.7.1  Each filter shall have a scope of Everywhere or Raw log only.
+8.7.2  New filters shall default to Everywhere.
+8.7.3  The user shall be able to change the default scope in settings.
+8.7.4  The user shall be able to change the scope of any filter.
+8.7.5  A chip shall show when its filter is Raw log only.
+
+8.8  Excluded addresses
+8.8.1  Excluding an IP address or range shall be done with a Hide filter.
+8.8.2  The application shall offer a one-click "Hide my current IP" that
+       creates an Always On filter.
+8.8.3  IP filters shall accept single addresses, prefixes and CIDR
+       ranges.
+
+9. Filter file
+--------------
+9.1  Saved filters shall be stored in one flat JSON file.
+9.2  The file shall be readable and editable by hand.
+9.3  The file shall store each filter's field, value, action, label,
+     lifetime and scope.
+9.4  If the file cannot be read, the application shall report the line of
+     the error, start with no saved filters, and not overwrite the file.
+9.5  The user shall be able to export the filter file.
+9.6  The user shall be able to import a filter file.
+9.7  On import, a filter with the same field and value as an existing one
+     but a different action, lifetime, label or scope shall be flagged as
+     a conflict.
+9.8  On import, filters not in the current file shall be listed as new.
+9.9  On import, identical filters shall be skipped and counted.
+9.10 On import, the user shall choose Accept all, Reject all, or decide
+     for each item.
+9.11 When deciding for each item, the user shall see the current and the
+     imported version of each conflict side by side.
+9.12 Filters that exist only in the current file shall be kept.
+9.13 The accepted result shall become the new filter file.
+9.14 The application shall back up the current file before writing an
+     import.
+
+10. Raw log
+-----------
+10.1  The application shall show the imported log lines, newest first.
+10.2  The user shall be able to show any field present in the log as a
+      column.
+10.3  The user shall be able to hide and reorder columns.
+10.4  The column layout shall be saved between sessions.
+10.5  The default columns shall be date and time, IP, method, page, query
+      string, status, time taken, referrer, browser and OS, and label.
+10.6  The user agent column shall switch between parsed and raw text.
+10.7  Expanding a line shall show every field with its name, the original
+      line exactly as written, its file and line number, and the reason
+      for its label.
+10.8  Status codes shall be coloured by class (2xx, 3xx, 4xx, 5xx).
+
+10.9  Autofilter
+10.9.1  Each column heading shall offer sort ascending and sort
+        descending.
+10.9.2  A column with about 50 distinct values or fewer shall offer a
+        checkbox list of its values, with a count for each.
+10.9.3  A column with more distinct values shall offer a search box that
+        searches only that column.
+10.9.4  Column search results shall update as the user types.
+10.9.5  Column search shall offer one checkbox that selects all matching
+        values.
+10.9.6  The time column shall offer a from/to range and quick choices.
+10.9.7  A column with an active filter shall show a filter icon.
+10.9.8  A search, selection or sort shall count as a filter with the
+        lifetime This session.
+10.9.9  A sort shall apply to the raw log only.
+
+11. Display
+-----------
+11.1  The application shall have a dark theme and a light theme.
+11.2  The dark theme shall be the default.
+11.3  The user shall be able to choose Dark, Light or Match Windows.
+11.4  The application shall have a global time zone setting: Local, UTC,
+      or a chosen time zone.
+11.5  The time zone setting shall default to Local.
+11.6  The time zone setting shall apply to every timestamp and to day and
+      hour groupings in charts.
+11.7  Time zone offsets shall follow daylight saving per timestamp.
+11.8  The user shall be able to mask the last part of IP addresses on
+      screen.
+
+12. Export
+----------
+12.1  The user shall be able to export the current view to PDF.
+12.2  The PDF export shall let the user choose which panels to include.
+12.3  The PDF export shall let the user choose whether to include data
+      tables, and how many rows per table.
+12.4  The PDF export shall let the user choose the paper size.
+12.5  The PDF export shall offer to mask IP addresses.
+12.6  The PDF cover page shall list the date range, the time zone and
+      every active filter.
+12.7  PDFs shall print on a light background regardless of theme.
+12.8  The user shall be able to export the raw log view to CSV.
+12.9  Exports shall offer a time zone choice, defaulting to the
+      application's setting.
+12.10 All exported timestamps shall be in ISO 8601 format with offset
+      (for example 2026-12-09T17:58:41-06:00 or 2026-12-09T23:58:41Z).
+
+13. Privacy and the public project
+----------------------------------
+13.1  Real log files shall never be stored in the project repository.
+13.2  The project shall include a generator of fake logs that uses only
+      reserved test addresses (192.0.2.0/24, 198.51.100.0/24,
+      203.0.113.0/24).
+13.3  Tests, screenshots and documentation shall use only generated logs.
+13.4  The repository shall refuse to accept real log files.
+13.5  The application shall make no network requests about visitors.
+
+14. Future
+----------
+- Apache "combined" log support.
+- Country and city from an offline geolocation database.

@@ -1,0 +1,42 @@
+using System.Text.Json;
+
+namespace NetLogEyes.App.Services;
+
+/// <summary>Display settings that persist between runs (REQUIREMENTS 11).</summary>
+public sealed class AppSettings
+{
+    public string Theme { get; set; } = "Dark";
+    public bool UseUtc { get; set; }
+    public bool PeopleOnly { get; set; } = true;
+    public int RangeDays { get; set; } = 30;
+    public string? Site { get; set; }
+
+    private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    public static AppSettings Load(string path)
+    {
+        try
+        {
+            return File.Exists(path)
+                ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new()
+                : new();
+        }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new();
+        }
+    }
+
+    public void Save(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Settings are a convenience; never crash on the way out.
+        }
+    }
+}

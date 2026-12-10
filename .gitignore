@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+# Real server logs and databases must never be committed (REQUIREMENTS 13).
+*.log
+*.db
+*.db-wal
+*.db-shm
+# Generated sample logs are allowed only under samples/ (fake, reserved IPs).
+!samples/**/*.log

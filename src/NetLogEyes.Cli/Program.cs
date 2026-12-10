@@ -1,0 +1,140 @@
+using System.Globalization;
+using NetLogEyes.Core;
+using NetLogEyes.Core.Analysis;
+using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Storage;
+using NetLogEyes.Core.Testing;
+
+// netlogeyes: command-line companion to the app. Same database, same filters.
+return Cli.Run(args);
+
+static class Cli
+{
+    const string Usage = """
+        netlogeyes generate <folder> [--days 30] [--seed 1] [--start yyyy-mm-dd]
+            Write invented IIS logs (reserved test addresses only).
+        netlogeyes import <folder> [--site name] [--db path]
+            Import new lines from a folder of IIS logs.
+        netlogeyes stats [--site name] [--days 30] [--people] [--hide-ip x] [--mask] [--db path]
+            Print headline numbers, top pages and sources.
+        """;
+
+    public static int Run(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help") { Console.WriteLine(Usage); return 0; }
+        var opts = Options(args.Skip(1).ToArray(), out var positional);
+        try
+        {
+            return args[0] switch
+            {
+                "generate" => Generate(positional, opts),
+                "import" => Import(positional, opts),
+                "stats" => Stats(opts),
+                _ => Fail($"Unknown command '{args[0]}'.\n{Usage}"),
+            };
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            return Fail(e.Message);
+        }
+    }
+
+    static int Generate(List<string> pos, Dictionary<string, List<string>> o)
+    {
+        if (pos.Count < 1) return Fail("generate needs a folder.");
+        int days = int.Parse(Get(o, "days") ?? "30", CultureInfo.InvariantCulture);
+        int seed = int.Parse(Get(o, "seed") ?? "1", CultureInfo.InvariantCulture);
+        var start = Get(o, "start") is { } s
+            ? DateOnly.ParseExact(s, "yyyy-MM-dd", CultureInfo.InvariantCulture)
+            : DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-days + 1);
+        var files = FakeLogGenerator.Generate(pos[0], start, days, seed);
+        Console.WriteLine($"Wrote {files.Count} files to {Path.GetFullPath(pos[0])}");
+        return 0;
+    }
+
+    static int Import(List<string> pos, Dictionary<string, List<string>> o)
+    {
+        if (pos.Count < 1) return Fail("import needs a folder.");
+        using var store = new LogStore(Get(o, "db") ?? AppPaths.Database);
+        var site = store.GetOrCreateSite(Get(o, "site") ?? "default");
+        var source = store.AddSource(site.Id, pos[0]);
+        var progress = new Progress<ImportProgress>(p =>
+            Console.Error.Write($"\r{p.FileIndex}/{p.FileCount} {p.File,-24} {p.NewLines,10:N0} lines"));
+        var result = store.Import(source.Id, new SyncProgress(progress));
+        Console.Error.WriteLine();
+        Console.WriteLine($"Files read: {result.FilesRead}, unchanged: {result.FilesSkipped}");
+        Console.WriteLine($"New lines: {result.NewLines:N0}, unreadable lines: {result.SkippedLines:N0}");
+        Console.WriteLine($"Visitors updated: {result.VisitorsUpdated:N0}");
+        Console.WriteLine($"Time: {result.Elapsed.TotalSeconds:N1} s");
+        foreach (var w in result.Warnings.Take(10)) Console.WriteLine("  warning: " + w);
+        if (result.Warnings.Count > 10) Console.WriteLine($"  ...and {result.Warnings.Count - 10} more warnings");
+        return 0;
+    }
+
+    static int Stats(Dictionary<string, List<string>> o)
+    {
+        using var store = new LogStore(Get(o, "db") ?? AppPaths.Database);
+        var site = store.Sites().FirstOrDefault(s => s.Name == (Get(o, "site") ?? "default")) ?? store.Sites().FirstOrDefault();
+        if (site is null) return Fail("No data yet. Run import first.");
+        var a = new Analytics(store);
+        var range = a.DataRange(site.Id);
+        if (range is null) return Fail("No data yet.");
+        int days = int.Parse(Get(o, "days") ?? "30", CultureInfo.InvariantCulture);
+        var to = range.Value.Last.AddSeconds(1);
+        var from = days > 0 ? to.AddDays(-days) : range.Value.First;
+        var filters = new List<FilterDefinition>();
+        foreach (var ip in o.GetValueOrDefault("hide-ip") ?? new())
+            filters.Add(new FilterDefinition { Field = FilterField.Ip, Value = ip, Action = FilterAction.Hide });
+        bool people = o.ContainsKey("people");
+        var q = new QueryScope { SiteId = site.Id, FromUtc = from, ToUtc = to, PeopleOnly = people, Filters = filters };
+
+        var t = a.Totals(q);
+        Console.WriteLine($"{site.Name}: {from:yyyy-MM-dd} to {to:yyyy-MM-dd} (UTC){(people ? ", people only" : "")}");
+        Console.WriteLine($"  Requests     {t.Requests,10:N0}");
+        Console.WriteLine($"  Page views   {t.PageViews,10:N0}");
+        Console.WriteLine($"  Visits       {t.Visits,10:N0}   (people: {t.PeopleVisits:N0})");
+        Console.WriteLine($"  Visitors     {t.Visitors,10:N0}   unique IPs: {t.UniqueIps:N0}");
+        Console.WriteLine($"  Bot requests {t.BotRequests,10:N0}   ({t.BotShare:P0})");
+        Console.WriteLine($"  Errors       {t.Errors,10:N0}   ({t.ErrorRate:P1}; from bots/probes: {t.ProbeErrors:N0})");
+        Console.WriteLine("Top pages:");
+        foreach (var p in a.TopPages(q, 10)) Console.WriteLine($"  {p.Count,8:N0}  {p.Name}");
+        Console.WriteLine("Sources (visits):");
+        foreach (var s in a.Sources(q, 10)) Console.WriteLine($"  {s.Count,8:N0}  {s.Name}");
+        Console.WriteLine("Browsers (visits):");
+        foreach (var b in a.AgentBreakdown(q, "browser", 8)) Console.WriteLine($"  {b.Count,8:N0}  {b.Name}");
+        return 0;
+    }
+
+    static Dictionary<string, List<string>> Options(string[] args, out List<string> positional)
+    {
+        var d = new Dictionary<string, List<string>>();
+        positional = new List<string>();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i].StartsWith("--"))
+            {
+                var key = args[i][2..];
+                var hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--") && key is not ("people" or "mask");
+                if (!d.TryGetValue(key, out var list)) d[key] = list = new List<string>();
+                if (hasValue) list.Add(args[++i]);
+            }
+            else positional.Add(args[i]);
+        }
+        return d;
+    }
+
+    static string? Get(Dictionary<string, List<string>> o, string key) =>
+        o.TryGetValue(key, out var l) && l.Count > 0 ? l[^1] : null;
+
+    static int Fail(string message)
+    {
+        Console.Error.WriteLine(message);
+        return 1;
+    }
+
+    // Progress<T> posts to the thread pool; this reports inline instead.
+    sealed class SyncProgress(IProgress<ImportProgress> inner) : IProgress<ImportProgress>
+    {
+        public void Report(ImportProgress value) => inner.Report(value);
+    }
+}
