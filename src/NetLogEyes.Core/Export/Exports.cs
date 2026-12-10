@@ -56,15 +56,24 @@ public static class CsvExport
     /// and holds it until done; memory stays flat in time order (see
     /// RawLog.AllRows for other orders).
     /// <para>
-    /// Text that came from visitors (page, query, referrer, agent, user,
-    /// host, method) and starts with = + - @ or a tab gets a leading
-    /// apostrophe. Anyone can send such text to a web server, and a
-    /// spreadsheet opening the CSV would otherwise run it as a formula.
+    /// The output starts with a byte-order mark (U+FEFF), which Excel needs
+    /// to read the file as UTF-8 rather than the local code page. Give it
+    /// a writer that adds no preamble of its own, e.g. a StreamWriter with
+    /// new UTF8Encoding(false), or the file gets two.
+    /// </para>
+    /// <para>
+    /// Every text cell that starts with = + - @, a tab or a carriage return
+    /// gets a leading apostrophe. Almost all of it came from visitors
+    /// (anyone can send such an agent or URL to a web server, and parsed
+    /// columns like Browser are cut from the agent), and a spreadsheet
+    /// opening the CSV would otherwise run it as a formula. Numbers and
+    /// times are left alone.
     /// </para>
     /// </remarks>
     public static long WriteRawLog(RawLog log, RawLogQuery query, IReadOnlyList<RawColumn> columns,
         TimeZoneInfo zone, bool maskIps, TextWriter output, CancellationToken ct = default)
     {
+        output.Write('﻿');
         var line = new StringBuilder(512);
         for (int i = 0; i < columns.Count; i++)
         {
@@ -75,7 +84,7 @@ public static class CsvExport
 
         var inv = CultureInfo.InvariantCulture;
         string? N(long? v) => v?.ToString(inv);
-        string? Ip(string? ip) => ip is null ? null : maskIps ? IpRange.Mask(ip) : ip;
+        string? Ip(string? ip) => ip is null ? null : Safe(maskIps ? IpRange.Mask(ip) : ip);
         long count = 0;
         foreach (var row in log.AllRows(query, ct))
         {
@@ -97,11 +106,12 @@ public static class CsvExport
                     RawColumn.TimeTaken => N(row.TimeTakenMs),
                     RawColumn.Referrer => Safe(row.Referrer),
                     RawColumn.Agent => Safe(row.Agent),
-                    RawColumn.Browser => row.Browser,
-                    RawColumn.BrowserVersion => row.BrowserVersion,
-                    RawColumn.Os => row.Os,
-                    RawColumn.Device => row.Device,
-                    RawColumn.Label => VisitorLabels.Display(row.Label),
+                    // Parsed from the agent, so just as untrusted.
+                    RawColumn.Browser => Safe(row.Browser),
+                    RawColumn.BrowserVersion => Safe(row.BrowserVersion),
+                    RawColumn.Os => Safe(row.Os),
+                    RawColumn.Device => Safe(row.Device),
+                    RawColumn.Label => Safe(VisitorLabels.Display(row.Label)),
                     RawColumn.ServerIp => Ip(row.ServerIp),
                     RawColumn.Port => N(row.Port),
                     RawColumn.UserName => Safe(row.UserName),
@@ -237,7 +247,7 @@ public static class PdfExport
 
     private const double BodyPt = 9;
 
-    private static Document Build(PdfReport report)
+    internal static Document Build(PdfReport report)
     {
         var doc = new Document();
         doc.Info.Title = report.Title;
@@ -388,6 +398,13 @@ public static class PdfExport
             for (int i = 0; i < headers.Count; i++)
                 Cell(row.Cells[i], i < r.Count ? r[i] : "", widths[i], numeric[i]);
         }
+        if (rows.Count == 0)
+        {
+            // A bare header row reads like a rendering fault; say so.
+            var none = t.AddRow();
+            none.Cells[0].MergeRight = headers.Count - 1;
+            Quiet(none.Cells[0].AddParagraph("None"));
+        }
     }
 
     private static void Cell(Cell cell, string text, double width, bool right)
@@ -406,8 +423,10 @@ public static class PdfExport
         return string.Join(' ', text.Split(' ').Select(w => w.Length <= max ? w : w[..(max - 1)] + "…"));
     }
 
-    private static bool LooksNumeric(string s) =>
-        s.Length > 0 && s.All(c => char.IsDigit(c) || c is ',' or '.' or '%' or ' ' or '-' or '+');
+    // A count, size or percentage ("1,234", "-5", "12.5 %"): a sign only at
+    // the front, so dates ("2026-12-10") and times ("14:05") stay text.
+    internal static bool LooksNumeric(string s) =>
+        System.Text.RegularExpressions.Regex.IsMatch(s, @"^[+-]?\d[\d,. ]*%?$");
 
     // Numbers get what they need; text columns share the rest, the first
     // (usually the name) getting the most.

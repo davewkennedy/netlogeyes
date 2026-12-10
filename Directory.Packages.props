@@ -3,8 +3,11 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <!-- PDF export (Core): the cross-platform build, no GDI/WPF. Held at
-         6.2.4, the last MIT release: 6.5.0 and later are AGPL-3.0. -->
-    <PackageVersion Include="PDFsharp-MigraDoc" Version="6.2.4" />
+         6.2.4, the last MIT release: 6.5.0 and later are AGPL-3.0. The
+         brackets make it exact, so no floating or "update all" can move
+         it. -->
+
+    <PackageVersion Include="PDFsharp-MigraDoc" Version="[6.2.4]" />
     <!-- PDFsharp asks for 8.0.1, which has known vulnerabilities. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />

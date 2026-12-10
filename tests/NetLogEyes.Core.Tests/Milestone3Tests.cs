@@ -202,6 +202,7 @@ public class CsvExportTests
     /// <summary>RFC 4180 reader, for checking what was written.</summary>
     internal static List<List<string>> Parse(string csv)
     {
+        if (csv.StartsWith('﻿')) csv = csv[1..]; // the BOM is not part of the first field
         var rows = new List<List<string>>();
         var row = new List<string>();
         var field = new StringBuilder();
