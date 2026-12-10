@@ -15,7 +15,7 @@ public sealed record DayCount(DateOnly Day, long People, long Bots);
 public sealed record Ranked(string Name, long Count);
 
 /// <summary>The numbers behind each panel. All of them honour the same scope.</summary>
-public sealed class Analytics
+public sealed partial class Analytics
 {
     private readonly LogStore _store;
 

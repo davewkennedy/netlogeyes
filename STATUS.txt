@@ -38,3 +38,14 @@ Most "Unsure" visitors turned out to be scripts with browser-like agents:
   - subdomains of the site and localhost are the site, not referrers.
 
 Next: milestone 2 (raw log + autofilter, Bots and Audience screens).
+
+Milestone 2 - Raw log, Bots, Audience                          IN PROGRESS
+-----------------------------------------------------------------------------
+
+Contract (Hank): src/NetLogEyes.Core/Analysis/RawLog.cs and Insights.cs
+hold the agreed signatures, stubbed with NotImplementedException.
+[wip ] Dale (data): implement RawLog + Insights in Core, with tests.
+[wip ] Bobby (UI): Raw log screen with autofilter + column chooser, Bots
+       screen, Audience screen in the App, against the contract.
+[todo] Hank: merge, headless screenshots, real-log check.
+[todo] Peggy: review the milestone.
