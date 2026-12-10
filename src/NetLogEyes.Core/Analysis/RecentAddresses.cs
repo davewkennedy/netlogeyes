@@ -27,7 +27,7 @@ public sealed partial class Analytics
                 WHERE v.site_id = @s AND {EffectiveLabel} <= 1 AND v.last_ts IS NOT NULL AND v.requests > 0
             ) g JOIN ips i ON i.id = g.ip_id JOIN agents a ON a.id = g.agent_id
             WHERE g.rn = 1
-            ORDER BY g.last_ts DESC, i.text LIMIT @limit
+            ORDER BY g.last_ts DESC, i.sort_key LIMIT @limit
             """, ("@s", siteId), ("@limit", Math.Max(0, limit)));
         var list = new List<RecentAddress>();
         using var r = cmd.ExecuteReader();

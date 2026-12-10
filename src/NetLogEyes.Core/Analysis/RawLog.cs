@@ -23,7 +23,15 @@ public sealed record RawRow(
     int Status, int? SubStatus, int? Win32Status, int? TimeTakenMs, string? Referrer,
     string Agent, string Browser, string BrowserVersion, string Os, string Device,
     VisitorLabel Label, bool LabelOverridden, string Reason, long VisitorId,
-    string? ServerIp, int? Port, string? UserName, string? Host, long? BytesSent, long? BytesReceived);
+    string? ServerIp, int? Port, string? UserName, string? Host, long? BytesSent, long? BytesReceived)
+{
+    /// <summary>
+    /// The line's fields outside the standard set (RawLog.ExtraFields lists
+    /// their names), by name as in the #Fields line. Null when it has none;
+    /// a field logged as "-" is left out.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? Extra { get; init; }
+}
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
 public sealed record RawDetail(
@@ -46,6 +54,69 @@ public sealed class RawLogQuery
     public bool Descending { get; init; } = true;
     public int Offset { get; init; }
     public int Limit { get; init; } = 200;
+
+    /// <summary>
+    /// The raw log's own time range (10.9.6), inside the scope's: lines at
+    /// or after FromUtc and before ToUtc. Null = no limit from the raw log.
+    /// See RawLogRange for quick choices.
+    /// </summary>
+    public DateTime? FromUtc { get; init; }
+    /// <inheritdoc cref="FromUtc"/>
+    public DateTime? ToUtc { get; init; }
+
+    /// <summary>
+    /// Scope narrowed to the time range, with ForRawLog set: pass it to
+    /// DistinctValues and Search so their lists match the rows.
+    /// </summary>
+    public QueryScope ScopeInRange
+    {
+        get
+        {
+            static DateTime Utc(DateTime t) => DateTime.SpecifyKind(t, DateTimeKind.Utc);
+            var from = FromUtc is { } f && Utc(f) > Scope.FromUtc ? Utc(f) : Scope.FromUtc;
+            var to = ToUtc is { } t && Utc(t) < Scope.ToUtc ? Utc(t) : Scope.ToUtc;
+            return Scope.With(forRawLog: true, fromUtc: from, toUtc: to);
+        }
+    }
+}
+
+/// <summary>Quick choices for the raw log's time range: (FromUtc, ToUtc), end excluded.</summary>
+public static class RawLogRange
+{
+    /// <summary>The hour before <paramref name="nowUtc"/>.</summary>
+    public static (DateTime FromUtc, DateTime ToUtc) LastHour(DateTime nowUtc) => LastHours(nowUtc, 1);
+
+    /// <summary>The last <paramref name="hours"/> hours up to and including <paramref name="nowUtc"/>'s second.</summary>
+    public static (DateTime FromUtc, DateTime ToUtc) LastHours(DateTime nowUtc, int hours)
+    {
+        var now = DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc);
+        return (now.AddHours(-hours), now.AddSeconds(1));
+    }
+
+    /// <summary>Today's calendar day in <paramref name="zone"/>, midnight to midnight.</summary>
+    public static (DateTime FromUtc, DateTime ToUtc) Today(TimeZoneInfo zone, DateTime nowUtc) => Day(zone, nowUtc, 0);
+
+    /// <summary>Yesterday's calendar day in <paramref name="zone"/>.</summary>
+    public static (DateTime FromUtc, DateTime ToUtc) Yesterday(TimeZoneInfo zone, DateTime nowUtc) => Day(zone, nowUtc, -1);
+
+    /// <summary>A calendar day in <paramref name="zone"/> (DST days are 23 or 25 hours long).</summary>
+    public static (DateTime FromUtc, DateTime ToUtc) Day(TimeZoneInfo zone, DateOnly day) =>
+        (Midnight(zone, day), Midnight(zone, day.AddDays(1)));
+
+    private static (DateTime, DateTime) Day(TimeZoneInfo zone, DateTime nowUtc, int offset)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc), zone);
+        return Day(zone, DateOnly.FromDateTime(local).AddDays(offset));
+    }
+
+    // Local midnight as UTC. Where the clocks jump at midnight (some zones
+    // do) midnight doesn't exist; the day starts at the first real minute.
+    private static DateTime Midnight(TimeZoneInfo zone, DateOnly day)
+    {
+        var t = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        while (zone.IsInvalidTime(t)) t = t.AddMinutes(1);
+        return TimeZoneInfo.ConvertTimeToUtc(t, zone);
+    }
 }
 
 /// <summary>Raw log queries. Same filters as every other screen.</summary>
@@ -60,7 +131,7 @@ public sealed class RawLog
     /// <summary>One page of lines, sorted.</summary>
     public IReadOnlyList<RawRow> Rows(RawLogQuery q)
     {
-        var (where, args) = new FilterSql(_store).Where(q.Scope.With(forRawLog: true));
+        var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
         var (sortExpr, sortJoin) = SortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         var dir = q.Descending ? "DESC" : "ASC";
@@ -82,6 +153,9 @@ public sealed class RawLog
         while (r.Read()) list.Add(ReadRow(r));
         return list;
     }
+
+    /// <summary>How many lines the query covers, within its time range (paging ignored).</summary>
+    public long Count(RawLogQuery q) => Count(q.ScopeInRange);
 
     /// <summary>How many lines match (for the scroll bar / "N lines").</summary>
     public long Count(QueryScope scope)
@@ -149,6 +223,29 @@ public sealed class RawLog
             .Take(Math.Max(0, limit)).ToList();
     }
 
+    /// <summary>
+    /// Names of the fields the site's logs have beyond the standard set
+    /// (10.2), e.g. "cs-version" or "x-forwarded-for", in the order the
+    /// #Fields lines give them. Each can be shown as a column from
+    /// RawRow.Extra. Read from each file's latest #Fields line, so a field
+    /// a file stopped logging part-way through is not listed (its values
+    /// are still in Extra and Detail).
+    /// </summary>
+    public IReadOnlyList<string> ExtraFields(long siteId)
+    {
+        var names = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = _store.Cmd("""
+            SELECT f.fields FROM files f JOIN sources s ON s.id = f.source_id
+            WHERE s.site_id = @s AND f.fields IS NOT NULL ORDER BY f.id
+            """, ("@s", siteId));
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            foreach (var n in r.GetString(0).Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                if (!IisW3cReader.KnownFields.Contains(n) && seen.Add(n)) names.Add(n);
+        return names;
+    }
+
     // ---------- every row, for export ----------
 
     /// <summary>
@@ -161,7 +258,7 @@ public sealed class RawLog
     /// </summary>
     internal IEnumerable<RawRow> AllRows(RawLogQuery q, CancellationToken ct = default)
     {
-        var (where, args) = new FilterSql(_store).Where(q.Scope.With(forRawLog: true));
+        var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
         var dir = q.Descending ? "DESC" : "ASC";
         if (q.SortBy == RawColumn.Time)
         {
@@ -228,11 +325,28 @@ public sealed class RawLog
         };
         if (dict is not { } d) return SortKey(c);
 
-        var values = new List<(long Id, string Key)>();
-        using (var cmd = _store.Cmd($"SELECT id, {d.Text} FROM {d.Table}"))
-        using (var r = cmd.ExecuteReader())
-            while (r.Read()) values.Add((r.GetInt64(0), NoCase(r.GetString(1))));
-        values.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+        // Addresses rank by value (ips.sort_key), everything else by text.
+        var ranked = new List<(long Id, bool SameAsLast)>();
+        if (c == RawColumn.Ip)
+        {
+            var keys = new List<(long Id, byte[] Key)>();
+            using (var cmd = _store.Cmd("SELECT id, sort_key FROM ips"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) keys.Add((r.GetInt64(0), r.IsDBNull(1) ? [] : (byte[])r.GetValue(1)));
+            keys.Sort((a, b) => IpRange.CompareKeys(a.Key, b.Key));
+            for (int i = 0; i < keys.Count; i++)
+                ranked.Add((keys[i].Id, i > 0 && IpRange.CompareKeys(keys[i].Key, keys[i - 1].Key) == 0));
+        }
+        else
+        {
+            var values = new List<(long Id, string Key)>();
+            using (var cmd = _store.Cmd($"SELECT id, {d.Text} FROM {d.Table}"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) values.Add((r.GetInt64(0), NoCase(r.GetString(1))));
+            values.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            for (int i = 0; i < values.Count; i++)
+                ranked.Add((values[i].Id, i > 0 && values[i].Key == values[i - 1].Key));
+        }
 
         _store.Exec("CREATE TEMP TABLE IF NOT EXISTS sort_rank(id INTEGER PRIMARY KEY, rk INTEGER NOT NULL)");
         _store.Exec("DELETE FROM sort_rank");
@@ -241,11 +355,10 @@ public sealed class RawLog
         {
             ins.Prepare();
             long rank = 0;
-            string? last = null;
-            foreach (var (id, key) in values)
+            foreach (var (id, same) in ranked)
             {
-                // Equal text, equal rank, so ties fall back to the id.
-                if (key != last) { rank++; last = key; }
+                // Equal keys, equal rank, so ties fall back to the id.
+                if (!same) rank++;
                 ins.Parameters["@id"].Value = id;
                 ins.Parameters["@rk"].Value = rank;
                 ins.ExecuteNonQuery();
@@ -271,9 +384,9 @@ public sealed class RawLog
         r.id, r.ts, i.text, r.method, u.text, q.text, r.status, r.substatus, r.win32, r.time_taken, rf.text,
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
-        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received
+        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra
         """;
-    private const int RowColumnCount = 26;
+    private const int RowColumnCount = 27;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -294,15 +407,19 @@ public sealed class RawLog
             r.GetString(3), r.GetString(4), S(5), r.GetInt32(6), I(7), I(8), I(9), S(10),
             r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15),
             (VisitorLabel)r.GetInt32(16), r.GetInt64(17) == 1, S(18) ?? "", r.GetInt64(19),
-            S(20), I(21), S(22), S(23), L(24), L(25));
+            S(20), I(21), S(22), S(23), L(24), L(25)) { Extra = ExtraOf(S(26)) };
     }
+
+    private static IReadOnlyDictionary<string, string>? ExtraOf(string? json) =>
+        json is null ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json);
 
     // The sort key and the join it needs. Text sorts ignore case, so "about"
     // and "About" sit together.
     private static (string Expr, string? Join) SortKey(RawColumn c) => c switch
     {
         RawColumn.Time => ("r.ts", null),
-        RawColumn.Ip => ("si.text", "JOIN ips si ON si.id = r.ip_id"),
+        // Addresses by value (IPv4 then IPv6), not as text: see IpRange.SortKey.
+        RawColumn.Ip => ("si.sort_key", "JOIN ips si ON si.id = r.ip_id"),
         RawColumn.Method => ("r.method COLLATE NOCASE", null),
         RawColumn.Page => ("su.text COLLATE NOCASE", "JOIN uris su ON su.id = r.uri_id"),
         RawColumn.Query => ("sq.text COLLATE NOCASE", "LEFT JOIN queries sq ON sq.id = r.query_id"),
@@ -317,7 +434,7 @@ public sealed class RawLog
         RawColumn.Os => ("sa.os COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
         RawColumn.Device => ("sa.device COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
         RawColumn.Label => ("COALESCE(v.override_label, v.label)", null),
-        RawColumn.ServerIp => ("r.server_ip", null),
+        RawColumn.ServerIp => ("ip_key(r.server_ip)", null), // a few distinct values; worked out per line
         RawColumn.Port => ("r.port", null),
         RawColumn.UserName => ("r.username COLLATE NOCASE", null),
         RawColumn.Host => ("r.host COLLATE NOCASE", null),

@@ -9,3 +9,5 @@ obj/
 *.db-shm
 # Generated sample logs are allowed only under samples/ (fake, reserved IPs).
 !samples/**/*.log
+# Local builds from tools/publish.sh.
+dist/

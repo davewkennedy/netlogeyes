@@ -24,9 +24,9 @@ public sealed class QueryScope
 
     /// <summary>The same scope with some settings changed.</summary>
     internal QueryScope With(bool? peopleOnly = null, bool? forRawLog = null,
-        IReadOnlyList<FilterDefinition>? filters = null) => new()
+        IReadOnlyList<FilterDefinition>? filters = null, DateTime? fromUtc = null, DateTime? toUtc = null) => new()
     {
-        SiteId = SiteId, FromUtc = FromUtc, ToUtc = ToUtc,
+        SiteId = SiteId, FromUtc = fromUtc ?? FromUtc, ToUtc = toUtc ?? ToUtc,
         PeopleOnly = peopleOnly ?? PeopleOnly,
         ForRawLog = forRawLog ?? ForRawLog,
         Filters = filters ?? Filters,

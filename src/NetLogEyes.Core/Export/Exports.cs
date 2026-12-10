@@ -47,7 +47,10 @@ public static class CsvExport
     /// Writes every raw-log line in the query's scope and sort (not just
     /// one page) as RFC 4180 CSV with a header row of column names.
     /// Time column = ISO 8601 in <paramref name="zone"/>. IPs masked with
-    /// IpRange.Mask in IP-valued columns when <paramref name="maskIps"/>.
+    /// IpRange.Mask in IP-valued columns, and with IpRange.MaskText inside
+    /// page, query, referrer, agent and host, when <paramref name="maskIps"/>.
+    /// <paramref name="extraFields"/> (names from RawLog.ExtraFields) add
+    /// columns after the others, headed by the name as logged.
     /// Returns the number of lines written.
     /// </summary>
     /// <remarks>
@@ -71,20 +74,30 @@ public static class CsvExport
     /// </para>
     /// </remarks>
     public static long WriteRawLog(RawLog log, RawLogQuery query, IReadOnlyList<RawColumn> columns,
-        TimeZoneInfo zone, bool maskIps, TextWriter output, CancellationToken ct = default)
+        TimeZoneInfo zone, bool maskIps, TextWriter output, CancellationToken ct = default,
+        IReadOnlyList<string>? extraFields = null)
     {
-        output.Write('﻿');
+        extraFields ??= Array.Empty<string>();
+        output.Write('\uFEFF');
         var line = new StringBuilder(512);
         for (int i = 0; i < columns.Count; i++)
         {
             if (i > 0) line.Append(',');
             AppendField(line, ColumnName(columns[i]));
         }
+        foreach (var name in extraFields)
+        {
+            if (line.Length > 0) line.Append(',');
+            AppendField(line, Safe(name));
+        }
         output.Write(line.Append("\r\n"));
 
         var inv = CultureInfo.InvariantCulture;
         string? N(long? v) => v?.ToString(inv);
         string? Ip(string? ip) => ip is null ? null : Safe(maskIps ? IpRange.Mask(ip) : ip);
+        // Addresses written inside text (an agent naming its host, a
+        // referrer or page with an address in it) are masked by the same rule.
+        string? T(string? s) => s is null || !maskIps ? s : IpRange.MaskText(s);
         long count = 0;
         foreach (var row in log.AllRows(query, ct))
         {
@@ -98,14 +111,14 @@ public static class CsvExport
                     RawColumn.Time => Iso8601.Format(row.TimestampUtc, zone),
                     RawColumn.Ip => Ip(row.Ip),
                     RawColumn.Method => Safe(row.Method),
-                    RawColumn.Page => Safe(row.Page),
-                    RawColumn.Query => Safe(row.Query),
+                    RawColumn.Page => Safe(T(row.Page)),
+                    RawColumn.Query => Safe(T(row.Query)),
                     RawColumn.Status => N(row.Status),
                     RawColumn.SubStatus => N(row.SubStatus),
                     RawColumn.Win32Status => N(row.Win32Status),
                     RawColumn.TimeTaken => N(row.TimeTakenMs),
-                    RawColumn.Referrer => Safe(row.Referrer),
-                    RawColumn.Agent => Safe(row.Agent),
+                    RawColumn.Referrer => Safe(T(row.Referrer)),
+                    RawColumn.Agent => Safe(T(row.Agent)),
                     // Parsed from the agent, so just as untrusted.
                     RawColumn.Browser => Safe(row.Browser),
                     RawColumn.BrowserVersion => Safe(row.BrowserVersion),
@@ -115,12 +128,18 @@ public static class CsvExport
                     RawColumn.ServerIp => Ip(row.ServerIp),
                     RawColumn.Port => N(row.Port),
                     RawColumn.UserName => Safe(row.UserName),
-                    RawColumn.Host => Safe(row.Host),
+                    RawColumn.Host => Safe(T(row.Host)),
                     RawColumn.BytesSent => N(row.BytesSent),
                     RawColumn.BytesReceived => N(row.BytesReceived),
                     _ => null,
                 };
                 AppendField(line, value);
+            }
+            // Unknown fields are free text from the log: guarded and masked like the rest.
+            for (int i = 0; i < extraFields.Count; i++)
+            {
+                if (columns.Count + i > 0) line.Append(',');
+                AppendField(line, Safe(T(row.Extra?.GetValueOrDefault(extraFields[i]))));
             }
             output.Write(line.Append("\r\n"));
             count++;

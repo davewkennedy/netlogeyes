@@ -30,8 +30,61 @@ public sealed partial class LogStore : IDisposable
         _db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         _db.Open();
         Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;");
+        // ip_key(text): IpRange.SortKey, for sorting address columns that
+        // have no stored key (server_ip). NULL stays NULL, so it sorts first.
+        _db.CreateFunction<string?, byte[]?>("ip_key", s => s is null ? null : IpRange.SortKey(s), isDeterministic: true);
         Exec(Schema.Create);
         Exec($"INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '{Schema.Version}');");
+        Migrate();
+    }
+
+    /// <summary>The schema version this database is at (meta "schema").</summary>
+    internal int SchemaVersion
+    {
+        get
+        {
+            using var cmd = Cmd("SELECT value FROM meta WHERE key = 'schema'");
+            return int.TryParse(cmd.ExecuteScalar() as string, out var v) ? v : 0;
+        }
+    }
+
+    // Brings a database made by an older version up to Schema.Version.
+    // CREATE TABLE IF NOT EXISTS leaves old tables as they were, so each
+    // step adds what its version added. Each step is quick: it touches
+    // dictionary tables, not requests.
+    private void Migrate()
+    {
+        bool hasKey = Columns("ips").Contains("sort_key");
+        if (SchemaVersion >= Schema.Version && hasKey) return;
+        using var tx = _db.BeginTransaction();
+        if (!hasKey) Exec("ALTER TABLE ips ADD COLUMN sort_key BLOB", tx);
+        FillIpSortKeys(tx);
+        Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
+        tx.Commit();
+    }
+
+    private HashSet<string> Columns(string table)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using var cmd = Cmd($"PRAGMA table_info({table})");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) set.Add(r.GetString(1));
+        return set;
+    }
+
+    private void FillIpSortKeys(SqliteTransaction tx)
+    {
+        var missing = new List<(long Id, string Text)>();
+        using (var cmd = Cmd("SELECT id, text FROM ips WHERE sort_key IS NULL", tx))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) missing.Add((r.GetInt64(0), r.GetString(1)));
+        using var set = Cmd("UPDATE ips SET sort_key = @k WHERE id = @id", tx, ("@k", Array.Empty<byte>()), ("@id", 0L));
+        foreach (var (id, text) in missing)
+        {
+            set.Parameters["@k"].Value = IpRange.SortKey(text);
+            set.Parameters["@id"].Value = id;
+            set.ExecuteNonQuery();
+        }
     }
 
     internal SqliteConnection Connection => _db;
@@ -452,7 +505,15 @@ public sealed partial class LogStore : IDisposable
             return id;
         }
 
-        public long Ip(string t, SqliteTransaction tx) => Get(_ips, "ips", t, tx);
+        public long Ip(string t, SqliteTransaction tx)
+        {
+            if (_ips.TryGetValue(t, out var id)) return id;
+            using var cmd = _s.Cmd("INSERT INTO ips(text, sort_key) VALUES (@t, @k) RETURNING id", tx,
+                ("@t", t), ("@k", IpRange.SortKey(t)));
+            id = (long)cmd.ExecuteScalar()!;
+            _ips[t] = id;
+            return id;
+        }
         public long Uri(string t, SqliteTransaction tx) => Get(_uris, "uris", t, tx);
         public long Query(string t, SqliteTransaction tx) => Get(_queries, "queries", t, tx);
 

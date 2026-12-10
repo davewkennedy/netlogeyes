@@ -2,7 +2,8 @@ namespace NetLogEyes.Core.Storage;
 
 internal static class Schema
 {
-    public const int Version = 1;
+    // 2: ips.sort_key (IpRange.SortKey), so addresses sort by value.
+    public const int Version = 2;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -36,7 +37,7 @@ internal static class Schema
             UNIQUE (source_id, name)
         );
 
-        CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, sort_key BLOB);
         CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
         CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
         CREATE TABLE IF NOT EXISTS agents (
