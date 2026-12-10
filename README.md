@@ -78,3 +78,12 @@ dotnet test
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
+
+Third-party pieces:
+
+- [Avalonia](https://avaloniaui.net/) (MIT): the user interface.
+- [PDFsharp and MigraDoc](https://www.pdfsharp.com/) 6.2.4 (MIT): PDF export.
+  Kept at 6.2.4 on purpose: later releases are AGPL.
+- [Inter](https://rsms.me/inter/) 3.19 font (SIL Open Font License 1.1),
+  embedded in PDF exports. Licence text:
+  [src/NetLogEyes.Core/Export/Fonts/LICENSE-Inter.txt](src/NetLogEyes.Core/Export/Fonts/LICENSE-Inter.txt).
