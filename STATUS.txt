@@ -103,4 +103,9 @@ Judgement calls so far (for David's review):
   default. Old sidebar toggles replaced by a Settings button. Job messages
   are toasts (20 s). Paths shown as %LOCALAPPDATA% etc. with full-path
   tooltip. Two light-theme colours darkened for contrast.
-[wip ] Peggy: final review of the whole app (main 1fcf4e0).
+[done] Peggy final review: PASS WITH NOTES, "ready for David to use daily".
+       Bugs: Mask IPs leaks in menus, autofilter lists and import dialog;
+       one bad IP drops all saved filters; 8.7.3 default filter scope
+       missing; settings saved only at shutdown. Plus doc gaps and nits.
+       Single-instance guard needs one hand test by David.
+[wip ] Dale + Bobby: final-review fixes.
