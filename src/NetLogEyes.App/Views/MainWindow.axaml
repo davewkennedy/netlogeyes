@@ -59,6 +59,8 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
           <Button Content="Refresh" Command="{Binding RefreshCommand}"/>
+          <Button Content="Export PDF..." Command="{Binding OpenPdfCommand}" IsVisible="{Binding CanExportPdf}"
+                  ToolTip.Tip="A PDF of this screen's panels (or any others), printed light"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
           <TextBlock Classes="title" Text="{Binding Page}" VerticalAlignment="Center" MinWidth="96"/>
@@ -299,13 +301,115 @@
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBox Text="{Binding NewExcludedAddress}" Watermark="198.51.100.7, 198.51.100.0/24 or 2001:db8::/32" Width="340"/>
               <Button Content="Exclude" Command="{Binding AddExcludedAddressCommand}"/>
+              <!-- 8.8.2: your own address without any network lookup. -->
+              <Button x:Name="RecentButton" Content="Pick from recent visitors..." Command="{Binding LoadRecentCommand}"
+                      ToolTip.Tip="The addresses that most recently browsed your site like a person, newest first">
+                <Button.Flyout>
+                  <Flyout Placement="BottomEdgeAlignedRight">
+                    <StackPanel Width="420" Spacing="6">
+                      <TextBlock Classes="h" Text="Recent visitors"/>
+                      <TextBlock Classes="muted" Text="{Binding RecentText}" TextWrapping="Wrap"/>
+                      <ScrollViewer MaxHeight="420">
+                        <ItemsControl ItemsSource="{Binding RecentAddresses}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:RecentAddressItem">
+                              <Button Classes="recent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                      Background="Transparent" Padding="6,4" Click="Recent_Click"
+                                      ToolTip.Tip="Put this address in the box; edit it to a prefix or range if you like, then Exclude">
+                                <Grid ColumnDefinitions="128,72,*,Auto">
+                                  <TextBlock Classes="mono" Text="{Binding Ip}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                  <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
+                                  <TextBlock Grid.Column="2" Text="{Binding Agent}" Foreground="{DynamicResource TextBrush}"
+                                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                  <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Requests}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </Grid>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </ScrollViewer>
+                    </StackPanel>
+                  </Flyout>
+                </Button.Flyout>
+              </Button>
             </StackPanel>
             <TextBlock Text="{Binding ExcludedError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
                        IsVisible="{Binding ExcludedError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
           </StackPanel>
         </Border>
+
+        <!-- Saved filters: list, delete, export and import (REQUIREMENTS 9.5-9.14) -->
+        <Border Classes="panel">
+          <StackPanel Spacing="10">
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button Content="Import..." Command="{Binding Import.ImportCommand}"
+                        ToolTip.Tip="Bring in filters from another computer; you see what would change first"/>
+                <Button Content="Export..." Command="{Binding Import.ExportCommand}"
+                        ToolTip.Tip="Copy your saved filters to a file"/>
+              </StackPanel>
+              <TextBlock Classes="h" Text="Saved filters" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Always On filters apply every time the app starts; On Demand ones are kept but start off. Session filters aren't saved."/>
+            <TextBlock Classes="muted" Text="None yet. Right-click a chip in the filter bar to save it."
+                       IsVisible="{Binding !HasSavedFilters}"/>
+            <ItemsControl ItemsSource="{Binding SavedFilters}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:FilterChip">
+                  <Border Classes="row" Padding="6,3" CornerRadius="4">
+                    <Grid ColumnDefinitions="*,Auto,Auto">
+                      <TextBlock Text="{Binding Text}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
+                                 TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding LifetimeText}" VerticalAlignment="Center" Margin="12,0"/>
+                      <Button Grid.Column="2" Content="Delete" Command="{Binding RemoveCommand}"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Text="{Binding Import.Message}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                       IsVisible="{Binding Import.Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
+
+    <!-- Off-screen light rendering for PDF pictures (MainWindow.axaml.cs RenderLightAsync): never seen. -->
+    <Canvas x:Name="RenderHost" Grid.ColumnSpan="2" Opacity="0" IsHitTestVisible="False" ClipToBounds="True"/>
+
+    <!-- Dialogs -->
+    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Pdf.IsOpen}">
+      <v:PdfExportView DataContext="{Binding Pdf}"/>
+    </Border>
+    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Import.IsOpen}">
+      <v:FilterImportView DataContext="{Binding Import}"/>
+    </Border>
+    <!-- Raw log CSV export (REQUIREMENTS 12.8-12.10) -->
+    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding RawLog.CsvOpen}">
+      <Border Classes="panel" Width="560" Padding="24,18" Background="{DynamicResource PanelBrush}"
+              HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Export the raw log as CSV" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock Classes="muted" Text="{Binding RawLog.CsvIntro}" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Spacing="14" IsEnabled="{Binding !RawLog.CsvBusy}">
+            <TextBlock Classes="muted" Text="Time zone" VerticalAlignment="Center"/>
+            <RadioButton GroupName="csvzone" Content="{Binding RawLog.CsvZoneApp}" IsChecked="{Binding !RawLog.CsvUtc}"/>
+            <RadioButton GroupName="csvzone" Content="UTC" IsChecked="{Binding RawLog.CsvUtc}"/>
+          </StackPanel>
+          <CheckBox Content="Mask IP addresses" IsChecked="{Binding RawLog.CsvMask}" IsEnabled="{Binding !RawLog.CsvBusy}"/>
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding RawLog.CsvText, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <ProgressBar IsIndeterminate="True" Width="80" IsVisible="{Binding RawLog.CsvBusy}" VerticalAlignment="Center"/>
+            <TextBlock Text="{Binding RawLog.CsvText}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{Binding RawLog.CsvBusy, Converter={x:Static vm:Converters.CancelOrClose}}"
+                    Command="{Binding RawLog.CloseCsvCommand}" IsCancel="True"/>
+            <Button Classes="primary" Content="Save CSV..." Command="{Binding RawLog.SaveCsvCommand}" IsEnabled="{Binding !RawLog.CsvBusy}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
 
     <!-- Are you sure? (deleting a saved filter, REQUIREMENTS 8.6.9; adding sub-folders, 5.3) -->
     <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Confirm, Converter={x:Static ObjectConverters.IsNotNull}}">

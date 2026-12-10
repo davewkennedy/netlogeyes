@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.Core.Analysis;
+using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;
 
 namespace NetLogEyes.App.ViewModels;
@@ -30,6 +31,9 @@ public sealed class RowFilter
 
     /// <summary>Left-click; <paramref name="add"/> = Ctrl held (add to the field instead of replacing).</summary>
     public void Click(bool add) => _click?.Invoke(add);
+
+    /// <summary>The same, with one more menu entry at the end.</summary>
+    public RowFilter With(MenuChoice extra) => new(Menu.Append(extra).ToList(), IsSelected, _click);
 }
 
 /// <summary>A row that filters when clicked (see Controls.RowClick).</summary>
@@ -42,7 +46,7 @@ public interface IFilterableRow
 public sealed partial class RankedRow : ObservableObject, IFilterableRow
 {
     public RankedRow(string name, long count, long max, FilterField? field,
-        MainViewModel main, long total = 0, int index = 0)
+        MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null)
     {
         Name = name;
         Count = count;
@@ -51,6 +55,7 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
         Index = index;
         Field = field;
         Filter = field is { } f ? main.Row((f, name)) : RowFilter.None;
+        if (extra is not null) Filter = Filter.With(extra);
     }
 
     public RowFilter Filter { get; }
@@ -108,7 +113,25 @@ public sealed partial class RankedPanel : ObservableObject
         items ??= Array.Empty<Ranked>();
         long max = items.Count == 0 ? 0 : items.Max(i => i.Count);
         if (Percent && total <= 0) total = items.Sum(i => i.Count);
-        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n)).ToList();
+        var all = items;
+        var copy = new MenuChoice("Copy this table as CSV", new AsyncRelayCommand(() => CopyCsvAsync(all, main)));
+        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n, copy)).ToList();
+    }
+
+    /// <summary>The panel as CSV (Name,Count) on the clipboard (12.8).</summary>
+    public async Task CopyCsvAsync(IReadOnlyList<Ranked> items, MainViewModel main)
+    {
+        try
+        {
+            var w = new StringWriter();
+            CsvExport.WriteRanked(items, Title, char.ToUpperInvariant(Unit[0]) + Unit[1..], w);
+            if (main.CopyText is { } copy) await copy(w.ToString());
+            main.Status = $"Copied {Title.ToLowerInvariant()} ({items.Count} rows) as CSV.";
+        }
+        catch (NotImplementedException)
+        {
+            main.Status = "CSV export is " + Panel.NotAvailable.ToLowerInvariant();
+        }
     }
 }
 
@@ -195,3 +218,6 @@ public sealed partial class FilterChip : ObservableObject
 
 /// <summary>A headline number.</summary>
 public sealed record Kpi(string Title, string Value, string Note);
+
+/// <summary>A recent visitor's address in the Exclude picker (8.8.2).</summary>
+public sealed record RecentAddressItem(string Ip, string Ago, string Agent, string Requests);

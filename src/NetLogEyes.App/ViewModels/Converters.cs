@@ -12,4 +12,7 @@ public static class Converters
 
     public static readonly IValueConverter RightTextIfTrue =
         new FuncValueConverter<bool, TextAlignment>(b => b ? TextAlignment.Right : TextAlignment.Left);
+
+    /// <summary>A dialog button: "Cancel" while working (stops it), "Close" otherwise.</summary>
+    public static readonly IValueConverter CancelOrClose = new FuncValueConverter<bool, string>(busy => busy ? "Stop" : "Close");
 }

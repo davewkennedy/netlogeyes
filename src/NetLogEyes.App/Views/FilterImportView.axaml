@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.FilterImportView"
+             x:DataType="vm:FilterImportViewModel">
+  <UserControl.Styles>
+    <Style Selector="Border.item">
+      <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="12,8"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+    </Style>
+    <Style Selector="Border.item.conflict">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarnFgBrush}"/>
+    </Style>
+    <Style Selector="Border.tag">
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="Padding" Value="6,1"/>
+      <Setter Property="VerticalAlignment" Value="Top"/>
+      <Setter Property="Margin" Value="0,1,10,0"/>
+    </Style>
+  </UserControl.Styles>
+
+  <!-- Import saved filters (REQUIREMENTS 9.6-9.14; mockups 05b, 05c) -->
+  <Border Classes="panel" Width="760" Padding="24,18" Background="{DynamicResource PanelBrush}"
+          HorizontalAlignment="Center" VerticalAlignment="Center">
+    <StackPanel Spacing="12">
+      <TextBlock Text="{Binding Title}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+      <TextBlock Classes="muted" Text="{Binding Summary}" TextWrapping="Wrap"/>
+
+      <ScrollViewer MaxHeight="420">
+        <StackPanel Spacing="8">
+          <!-- Conflicts: yours and the import side by side; the parts that differ stand out. -->
+          <ItemsControl ItemsSource="{Binding Conflicts}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:ImportConflictItem">
+                <Border Classes="item conflict" Margin="0,0,0,8">
+                  <DockPanel>
+                    <Border Classes="tag" DockPanel.Dock="Left" Background="{DynamicResource WarnBgBrush}">
+                      <TextBlock Text="Conflict" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource WarnFgBrush}"/>
+                    </Border>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                IsVisible="{Binding $parent[UserControl].((vm:FilterImportViewModel)DataContext).IsDeciding}">
+                      <RadioButton Content="Keep mine" IsChecked="{Binding !UseImported}" GroupName="{Binding Name}"/>
+                      <RadioButton Content="Use imported" IsChecked="{Binding UseImported}" GroupName="{Binding Name}"/>
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                      <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,4,Auto">
+                        <TextBlock Classes="muted" Text="Yours" VerticalAlignment="Center"/>
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Yours}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:DescPart">
+                              <Border Classes.diff="{Binding IsDiff}" CornerRadius="3" Padding="4,0" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding Text}" Foreground="{DynamicResource TextBrush}"/>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Grid.Row="2" Classes="muted" Text="Import" VerticalAlignment="Center"/>
+                        <ItemsControl Grid.Row="2" Grid.Column="1" ItemsSource="{Binding Imported}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:DescPart">
+                              <Border Classes.diff="{Binding IsDiff}" CornerRadius="3" Padding="4,0" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding Text}" Foreground="{DynamicResource TextBrush}"/>
+                              </Border>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Grid>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <!-- New: only in the import. -->
+          <ItemsControl ItemsSource="{Binding NewItems}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:ImportNewItem">
+                <Border Classes="item" Margin="0,0,0,8">
+                  <DockPanel>
+                    <Border Classes="tag" DockPanel.Dock="Left" Background="{DynamicResource PersonBgBrush}">
+                      <TextBlock Text="New" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccBrush}"/>
+                    </Border>
+                    <CheckBox DockPanel.Dock="Right" Content="Add" IsChecked="{Binding Add}" VerticalAlignment="Center"
+                              IsVisible="{Binding $parent[UserControl].((vm:FilterImportViewModel)DataContext).IsDeciding}"/>
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Classes="muted">
+                        <Run Text="Not in your file. Import: "/><Run Text="{Binding Text}"/>
+                      </TextBlock>
+                    </StackPanel>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
+
+      <TextBlock Classes="muted" Text="{Binding BackupText}" TextWrapping="Wrap"/>
+      <!-- Summary: Accept all / Reject all / Let me decide. Deciding: Save my choices. -->
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" IsVisible="{Binding !IsDeciding}">
+        <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True"/>
+        <Button Content="Reject all" Command="{Binding RejectAllCommand}"/>
+        <Button Content="Let me decide for each" Command="{Binding DecideCommand}" IsVisible="{Binding HasChanges}"/>
+        <Button Classes="primary" Content="Accept all" Command="{Binding AcceptAllCommand}" IsVisible="{Binding HasChanges}"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" IsVisible="{Binding IsDeciding}">
+        <Button Content="Cancel" Command="{Binding CancelCommand}"/>
+        <Button Classes="primary" Content="Save my choices" Command="{Binding SaveChoicesCommand}"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

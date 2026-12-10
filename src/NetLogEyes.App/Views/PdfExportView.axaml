@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.PdfExportView"
+             x:DataType="vm:PdfExportViewModel">
+  <!-- Export PDF (REQUIREMENTS 12.1-12.7, 12.9; mockup 01c-overview-pdf-export.png) -->
+  <Border Classes="panel" Width="720" Padding="24,18" Background="{DynamicResource PanelBrush}"
+          HorizontalAlignment="Center" VerticalAlignment="Center">
+    <StackPanel Spacing="12">
+      <TextBlock Text="Export PDF" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+      <TextBlock Classes="muted" Text="{Binding IntroText}" TextWrapping="Wrap"/>
+      <TextBlock Classes="h" Text="Panels to include"/>
+      <ScrollViewer MaxHeight="330">
+        <ItemsControl ItemsSource="{Binding Groups}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate DataType="vm:PdfPanelGroup">
+              <StackPanel Margin="0,0,0,6">
+                <TextBlock Classes="muted" Text="{Binding Screen}" FontSize="11.5" Margin="0,2,0,2"/>
+                <ItemsControl ItemsSource="{Binding Panels}">
+                  <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                  </ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:PdfPanelChoice">
+                      <CheckBox Width="320" Content="{Binding Title}" IsChecked="{Binding Selected}"/>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <Border Height="1" Background="{DynamicResource LineBrush}"/>
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <CheckBox Content="Include data tables under each chart" IsChecked="{Binding IncludeTables}"/>
+        <TextBlock Classes="muted" Text="Rows per table" VerticalAlignment="Center"/>
+        <ComboBox ItemsSource="{x:Static vm:PdfExportViewModel.RowChoices}" SelectedItem="{Binding RowsPerTable}"
+                  MinWidth="80"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <TextBlock Classes="muted" Text="Paper" VerticalAlignment="Center"/>
+        <ComboBox ItemsSource="{x:Static vm:PdfExportViewModel.Papers}" SelectedItem="{Binding Paper}" MinWidth="100">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="vm:PaperOption"><TextBlock Text="{Binding Text}"/></DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+        <CheckBox Content="Mask IP addresses" IsChecked="{Binding MaskIps}"/>
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="14">
+        <TextBlock Classes="muted" Text="Time zone" VerticalAlignment="Center"/>
+        <RadioButton GroupName="pdfzone" Content="{Binding ZoneChoiceApp}" IsChecked="{Binding !UseUtc}"/>
+        <RadioButton GroupName="pdfzone" Content="UTC" IsChecked="{Binding UseUtc}"/>
+      </StackPanel>
+      <TextBlock Classes="muted" Text="{Binding EstimateText}" TextWrapping="Wrap"/>
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+        <Button Content="Cancel" Command="{Binding CancelCommand}" IsCancel="True"/>
+        <Button Classes="primary" Content="Save PDF..." Command="{Binding SaveCommand}"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</UserControl>
