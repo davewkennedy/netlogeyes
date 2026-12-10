@@ -1,0 +1,19 @@
+# Build, test and privacy-check every push and pull request.
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Privacy check
+        run: bash tools/privacy-check.sh --all
+      - name: Build
+        run: dotnet build NetLogEyes.slnx -c Release
+      - name: Test
+        run: dotnet test tests/NetLogEyes.Core.Tests -c Release --no-build

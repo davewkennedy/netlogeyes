@@ -137,7 +137,7 @@ public class ParsingTests
     [InlineData("198.51.100.10", "198.51.100.10", true)]
     [InlineData("198.51.100.10", "198.51.100.100", false)]
     [InlineData("2001:db8::/32", "2001:db8:1::5", true)]
-    [InlineData("2001:db8::/32", "2001:db9::5", false)]
+    [InlineData("2001:db8::/48", "2001:db8:1::5", false)]
     public void Matches_ip_ranges(string pattern, string ip, bool expected)
     {
         Assert.True(IpRange.TryParse(pattern, out var r));
