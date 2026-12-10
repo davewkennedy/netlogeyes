@@ -56,6 +56,21 @@ public sealed class IpRange
         return false;
     }
 
+    /// <summary>
+    /// Null if <paramref name="text"/> is a pattern TryParse accepts;
+    /// otherwise what to type instead, worded like the Exclude box's hint.
+    /// </summary>
+    public static string? Problem(string text)
+    {
+        text = text.Trim();
+        if (TryParse(text, out _)) return null;
+        // "198.51.100" is ambiguous: offer both readings.
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^\d{1,3}(\.\d{1,3}){1,2}$"))
+            return $"\"{text}\" isn't a whole address. For every address that starts with it, use \"{text}.\""
+                + (text.Count(ch => ch == '.') == 2 ? $" (or the range \"{text}.0/24\")." : ".");
+        return $"\"{text}\" isn't an address (198.51.100.7), a range (198.51.100.0/24) or a prefix (198.51.100.).";
+    }
+
     // Exactly four numbers 0-255, each 1-3 digits.
     private static bool TryParseV4(string text, out IPAddress? address)
     {

@@ -85,6 +85,8 @@ public static class FakeLogGenerator
             }
             if (rng.NextDouble() < 0.7) Scanner(rng, start, lines);
             if (rng.NextDouble() < 0.5) Script(rng, start, lines);
+            // Own generator, so adding these left every other line as it was.
+            Hostile(new Random(unchecked(seed * 7919 + d)), start, d == 0, siteHost, lines);
 
             var name = $"u_ex{day:yyMMdd}.log";
             var path = Path.Combine(folder, name);
@@ -147,6 +149,36 @@ public static class FakeLogGenerator
         {
             lines.Add((t, Line(t, "GET", Pick(rng, Pages, PageWeights), null, ip, "python-requests/2.32.3", null, 200, 12)));
             t = t.AddSeconds(rng.Next(1, 30));
+        }
+    }
+
+    // Text anyone can send a web server and that has caught exports out:
+    // formula starts (= + - @) in the agent, query and referrer, a quote
+    // and a comma, address-like text outside the address column, and
+    // non-ASCII. (Agents are written with '+' for spaces, as IIS does, so
+    // an agent can't start with a real '+'; the query and referrer do.)
+    private static readonly (string Agent, string? Query, string? Referrer)[] HostileLines =
+    {
+        ("=cmd|'/c calc'!A1", null, null),
+        ("Mozilla/5.0 (compatible; Plus/1.0)", "=1+1", "+SUM(1,2)"),
+        ("-2+3 (compatible; Fetch/1.0)", null, "=HYPERLINK(\"http://203.0.113.9/\")"),
+        ("@SUM(A1) Bot/2.0", "@x=1", "-https://news.example.org/"),
+        ("Mozilla/5.0 (compatible; \"Quoted, Bot\"/1.0)", "a=\"b,c\"", "https://example.org/?a=\"1,2\""),
+        ("Fetcher/1.0 (from 203.0.113.7; +http://203.0.113.8/bot)", "ip=198.51.100.77", "http://203.0.113.9/links"),
+        ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Firefox/133.0", "q=café+日本語+über", "https://example.org/résumé/"),
+    };
+
+    private static void Hostile(Random rng, DateTime dayStart, bool all, string host, List<(DateTime, string)> lines)
+    {
+        // The first day has every kind, so even a one-day sample does;
+        // after that each kind turns up now and then.
+        for (int i = 0; i < HostileLines.Length; i++)
+        {
+            if (!all && rng.NextDouble() >= 0.3) continue;
+            var (agent, query, referrer) = HostileLines[i];
+            var t = dayStart.AddSeconds(rng.Next(0, 86_000));
+            lines.Add((t, Line(t, "GET", "/", query, "203.0.113." + (30 + i), agent,
+                referrer ?? $"https://{host}/", 200, rng.Next(5, 40))));
         }
     }
 

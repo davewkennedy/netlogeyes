@@ -15,7 +15,18 @@ public sealed record FilterImportPlan(
     IReadOnlyList<FilterDefinition> Current,
     IReadOnlyList<FilterConflict> Conflicts,
     IReadOnlyList<FilterDefinition> New,
-    int IdenticalSkipped);
+    int IdenticalSkipped)
+{
+    /// <summary>Imported items left out on purpose: session filters, and repeats of a filter earlier in the file.</summary>
+    public int Ignored { get; init; }
+
+    /// <summary>
+    /// Imported items left out because they can't be used (an IP value
+    /// that isn't an address, range or prefix, a missing value...). A file
+    /// read with FilterFile.Load never has any: Load refuses such a file.
+    /// </summary>
+    public IReadOnlyList<string> Invalid { get; init; } = Array.Empty<string>();
+}
 
 public static class FilterImport
 {
@@ -37,11 +48,24 @@ public static class FilterImport
 
         var conflicts = new List<FilterConflict>();
         var fresh = new List<FilterDefinition>();
+        var invalid = new List<string>();
         var seen = new HashSet<(FilterField, string)>();
-        int identical = 0;
-        foreach (var f in imported)
+        int identical = 0, ignored = 0;
+        for (int i = 0; i < imported.Count; i++)
         {
-            if (f.Lifetime == FilterLifetime.Session || !seen.Add(Key(f))) continue;
+            var f = imported[i];
+            // The same checks as loading a file, so a filter that would
+            // match nothing (or break a query) can't come in this way either.
+            if (FilterFile.Problem(f) is { } problem)
+            {
+                invalid.Add($"Filter {i + 1} {problem}");
+                continue;
+            }
+            if (f.Lifetime == FilterLifetime.Session || !seen.Add(Key(f)))
+            {
+                ignored++;
+                continue;
+            }
             if (!byKey.TryGetValue(Key(f), out var mine))
             {
                 fresh.Add(f);
@@ -51,7 +75,7 @@ public static class FilterImport
             if (diff.Count == 0) identical++;
             else conflicts.Add(new FilterConflict(mine, f) { Differences = diff });
         }
-        return new FilterImportPlan(saved, conflicts, fresh, identical);
+        return new FilterImportPlan(saved, conflicts, fresh, identical) { Ignored = ignored, Invalid = invalid };
     }
 
     private static (FilterField, string) Key(FilterDefinition f) =>

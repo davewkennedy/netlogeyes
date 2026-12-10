@@ -84,7 +84,8 @@ public static class FilterFile
     private static FilterFileLoad Broken(string what) => new(Array.Empty<FilterDefinition>(),
         $"The filter file can't be used: {what}. Starting with no saved filters; the file was not changed.");
 
-    private static string? Problem(FilterDefinition? f)
+    /// <summary>Why a filter can't be used as written, or null. Also checks imports (FilterImport.Plan).</summary>
+    internal static string? Problem(FilterDefinition? f)
     {
         if (f is null) return "is null; it should be an object like { \"field\": \"Ip\", \"value\": \"192.0.2.1\", ... }";
         if (!Enum.IsDefined(f.Field)) return $"has an unknown field ({(int)f.Field})";
@@ -97,6 +98,12 @@ public static class FilterFile
         // would match nothing (or, hidden, nothing would change).
         if (f.Value.Trim().Length == 0 && f.Field is not (FilterField.Query or FilterField.Referrer))
             return "has an empty value";
+        // An IP value that isn't an address, range or prefix would quietly
+        // fall back to matching its exact text, i.e. nothing: "Exclude
+        // 198.51.100" would hide no one. A '*' pattern (the raw log's "all
+        // matches" box, "*113*") is text matching on purpose and is fine.
+        if (f.Field == FilterField.Ip && !f.Value.Contains('*') && Analysis.IpRange.Problem(f.Value) is { } ip)
+            return "has an IP value that can't be used: " + ip.TrimEnd('.');
         return null;
     }
 
