@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Storage;
 using NetLogEyes.App;
 using NetLogEyes.App.Services;
 using NetLogEyes.App.ViewModels;
@@ -147,7 +148,93 @@ if (line?.DataContext is RawRowVM rawRow)
 }
 else Check(false, "raw log lines (the data methods may be stubs)");
 vm.ClearAllFiltersCommand.Execute(null);
-foreach (var c in vm.Filters.Where(c => c.Filter.Value == "203.0.113.250").ToList()) vm.RemoveFilter(c);
+
+// Review fixes (Peggy, milestone 1-2).
+FilterChip Saved() => vm.Filters.First(c => c.Filter.Value == "203.0.113.250");
+Page(() => vm.ShowOverviewCommand.Execute(null));
+vm.AddFilter(FilterField.Ip, "203.0.113.250", FilterAction.ShowOnly);
+Check(vm.Filters.Contains(Saved()) && Saved().IsSaved && !Saved().Enabled
+      && Saved().LifetimeText.Contains("off for this session") && vm.IsShownOnly(FilterField.Ip, "203.0.113.250"),
+    "the opposite action on a saved filter turns it off, never deletes it: " + Chips());
+vm.ClearAllFiltersCommand.Execute(null);
+Saved().Enabled = true;
+vm.SetFieldFilters(FilterField.Ip, new[] { ("198.51.100.*", FilterAction.ShowOnly) }, FilterScope.Everywhere);
+Check(Saved().Enabled, "the autofilter leaves a saved Hide alone: " + Chips());
+vm.ClearAllFiltersCommand.Execute(null);
+vm.RemoveFilter(Saved());
+Check(vm.Confirm is not null && vm.Filters.Any(c => c.Filter.Value == "203.0.113.250"), "deleting a saved filter asks first");
+Shot("17-confirm-delete-saved");
+vm.ConfirmNoCommand.Execute(null);
+Check(vm.Confirm is null && vm.Filters.Any(c => c.Filter.Value == "203.0.113.250"), "Cancel keeps it");
+vm.AddFilter(FilterField.Ip, "203.0.113.77", FilterAction.Hide);
+vm.RemoveFilter(vm.Filters.First(c => c.Filter.Value == "203.0.113.77"));
+Check(vm.Confirm is null && !vm.Filters.Any(c => c.Filter.Value == "203.0.113.77"), "a session filter goes without asking");
+vm.AddFilter(FilterField.Ip, "203.0.113.77", FilterAction.Hide);
+vm.NewExcludedAddress = "203.0.113.77";
+vm.AddExcludedAddressCommand.Execute(null);
+var promoted = vm.Filters.Where(c => c.Filter.Value == "203.0.113.77").ToList();
+Check(promoted.Count == 1 && promoted[0].Filter.Lifetime == FilterLifetime.AlwaysOn && promoted[0].Enabled,
+    "Exclude promotes a session filter on that address to Always On: " + Chips());
+vm.RemoveFilter(promoted[0]);
+vm.ConfirmYesCommand.Execute(null);
+Check(!vm.Filters.Any(c => c.Filter.Value == "203.0.113.77"), "Delete after Yes");
+
+Page(() => vm.ShowBotsCommand.Execute(null));
+var group = vm.Bots.TopBots.FirstOrDefault(b => b.Row.Label == VisitorLabel.LikelyBot);
+if (group is not null)
+{
+    int rows = vm.Bots.TopBots.Count;
+    group.Filter.Click(false);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(vm.IsShownOnly(FilterField.Label, "Likely bot") && vm.IsShownOnly(FilterField.Browser, group.Name == "No user agent" ? "None" : group.Name)
+          && vm.Bots.TopBots.Count == rows && vm.Bots.TopBots.Any(b => b.Filter.IsSelected),
+        $"a likely-bot group filters on label AND browser, the list stays whole ({rows} rows): " + Chips());
+    Shot("18-bots-group-filtered");
+    vm.ClearAllFiltersCommand.Execute(null);
+}
+else Check(false, "a likely-bot row in top bots");
+vm.Bots.ListFilter = vm.Bots.ListOptions[0];
+Pump(vm.RefreshNowAsync(), 300);
+Check(vm.Bots.Visitors.Count > 0 && vm.Bots.Visitors.All(v => v.Row.Label != VisitorLabel.Person)
+      && vm.Bots.Visitors.Zip(vm.Bots.Visitors.Skip(1)).All(p => p.First.Row.Requests >= p.Second.Row.Requests),
+    $"Bots and unsure: {vm.Bots.Visitors.Count} visitors, no people, busiest first");
+vm.MaskIps = true;
+Pump(ms: 900);
+Check(vm.Bots.Visitors.Count > 0 && vm.Bots.Visitors.All(v => v.Ip.EndsWith("x")) && settings.MaskIps && vm.RawLog.MaskIps,
+    "Mask IP addresses: one saved setting, Bots list masked");
+Shot("19-bots-masked");
+vm.MaskIps = false;
+
+vm.PeopleOnly = true;
+Page(() => vm.ShowRawLogCommand.Execute(null));
+Check(vm.RawLog.HiddenText is { } hiddenText && hiddenText.EndsWith("hidden by People only"),
+    "raw log says how many lines People only hides: " + vm.RawLog.HiddenText);
+Shot("20-raw-log-people-only-hidden");
+vm.RawLog.ShowHiddenCommand.Execute(null);
+Pump(vm.RefreshNowAsync(), 300);
+Check(!vm.PeopleOnly && vm.RawLog.HiddenText is null, "Show them turns People only off");
+vm.PeopleOnly = true;
+
+var brazilLike = TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromHours(-3), "Test", "Test standard", "Test daylight",
+    new[] { TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2000, 1, 1), new DateTime(2030, 12, 31), TimeSpan.FromHours(1),
+        TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 0, 0, 0), 11, 4),
+        TimeZoneInfo.TransitionTime.CreateFixedDateRule(new DateTime(1, 1, 1, 0, 0, 0), 2, 17)) });
+DateTime? dstStart = null;
+try { dstStart = ScopeInfo.MidnightUtc(new DateOnly(2018, 11, 4), brazilLike); } catch (ArgumentException) { }
+Check(dstStart == new DateTime(2018, 11, 4, 3, 0, 0), $"a day whose local midnight doesn't exist starts at 01:00 ({dstStart:u})");
+
+var scratch = Path.Combine(Path.GetTempPath(), "nle-shots-" + Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(Path.Combine(scratch, "W3SVC1"));
+File.WriteAllText(Path.Combine(scratch, "W3SVC1", "u_ex260101.log"), "#Remark: NetLogEyes generated sample\n");
+Pump(vm.AddFolderAsync(scratch), 300);
+Check(vm.Confirm?.Text.Contains("W3SVC1") == true, "a folder with logs only in sub-folders offers them: " + vm.Confirm?.Text);
+vm.ShowSourcesCommand.Execute(null);
+Shot("21-sources-subfolders");
+vm.ConfirmNoCommand.Execute(null);
+Directory.Delete(scratch, recursive: true);
+Shot("22-sources");
+
+foreach (var c in vm.Filters.Where(c => c.Filter.Value == "203.0.113.250").ToList()) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 
 // Milestone 2 screens, dark then light.

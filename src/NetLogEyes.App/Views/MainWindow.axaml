@@ -223,10 +223,17 @@
         <Border Classes="panel">
           <StackPanel Spacing="10">
             <TextBlock Classes="h" Text="Folders"/>
-            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedSite, Converter={x:Static ObjectConverters.IsNull}}">
-              <TextBlock Classes="muted" VerticalAlignment="Center" Text="Site name"/>
-              <TextBox Text="{Binding NewSiteName}" Watermark="example.com" Width="220"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding SelectedSite, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Classes="muted" VerticalAlignment="Center" Text="Site"/>
+              <ComboBox ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite}" MinWidth="180">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate DataType="core:SiteInfo">
+                    <TextBlock Text="{Binding Name}"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
             </StackPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding SiteHint}"/>
             <ItemsControl ItemsSource="{Binding LogSources}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="core:SourceInfo">
@@ -250,6 +257,10 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
             <StackPanel Orientation="Horizontal" Spacing="8">
+              <!-- Empty: the folder joins the current site. A name: that site, made if new (REQUIREMENTS 5.6). -->
+              <TextBlock Classes="muted" VerticalAlignment="Center" Text="Add to site"/>
+              <TextBox Text="{Binding NewSiteName}" Watermark="{Binding SiteWatermark}" Width="200"
+                       ToolTip.Tip="Leave empty to add to the current site. Type a name to add to another site, or start a new one."/>
               <Button Content="Add folder..." Click="AddFolder_Click" IsEnabled="{Binding !Busy}"/>
               <Button Content="Import new lines" Command="{Binding ImportAllCommand}" IsEnabled="{Binding !Busy}"/>
               <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding Busy}" VerticalAlignment="Center"/>
@@ -285,5 +296,19 @@
         </Border>
       </StackPanel>
     </ScrollViewer>
+
+    <!-- Are you sure? (deleting a saved filter, REQUIREMENTS 8.6.9; adding sub-folders, 5.3) -->
+    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Confirm, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <Border Classes="panel" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Background="{DynamicResource PanelBrush}" Padding="20,16">
+        <StackPanel Spacing="14">
+          <TextBlock Text="{Binding Confirm.Text}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{Binding Confirm.YesText}" Command="{Binding ConfirmYesCommand}"/>
+            <Button Content="Cancel" Command="{Binding ConfirmNoCommand}" IsCancel="True"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </Window>

@@ -183,6 +183,16 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="0,0,0,6"
                    Text="Click a line for the full detail. Right-click a cell to show only, hide or clear. Click a heading to sort or filter. Click empty space to clear filters."/>
+        <!-- People only hides bot lines: say so, with a one-click way out. -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,3,4,3"
+                Margin="0,0,0,6" HorizontalAlignment="Left"
+                IsVisible="{Binding HiddenText, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="{Binding HiddenText}" VerticalAlignment="Center" Foreground="{DynamicResource WarnFgBrush}"/>
+            <Button Content="Show them" Padding="8,2" Command="{Binding ShowHiddenCommand}"
+                    ToolTip.Tip="Turn People only off (on every screen)"/>
+          </StackPanel>
+        </Border>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
           <TextBlock Classes="muted" VerticalAlignment="Center">

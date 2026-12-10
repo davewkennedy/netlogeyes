@@ -154,6 +154,8 @@ public sealed partial class FilterChip : ObservableObject
     partial void OnEnabledChanged(bool value)
     {
         Filter.Enabled = value;
+        OnPropertyChanged(nameof(LifetimeText));
+        OnPropertyChanged(nameof(ToolTip));
         _owner.FiltersChanged(saveFile: false);
     }
 
@@ -161,9 +163,14 @@ public sealed partial class FilterChip : ObservableObject
         + FilterDefinition.FieldName(Filter.Field).ToLowerInvariant() + ": "
         + (Filter.Label is { Length: > 0 } l ? l : Filter.Value);
 
+    /// <summary>
+    /// Includes "off for this session" when an Always On filter is turned off
+    /// (by hand, a click elsewhere or the autofilter): it is still saved and
+    /// comes back next time.
+    /// </summary>
     public string LifetimeText => Filter.Lifetime switch
     {
-        FilterLifetime.AlwaysOn => "Always on",
+        FilterLifetime.AlwaysOn => Enabled ? "Always on" : "Always on · off for this session",
         FilterLifetime.OnDemand => "On demand",
         _ => "This session",
     } + (Filter.Scope == FilterScope.RawLogOnly ? " · raw log only" : "");

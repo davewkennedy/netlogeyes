@@ -8,6 +8,7 @@ using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Parsing;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -30,6 +31,7 @@ public sealed partial class MainViewModel : ObservableObject
         _peopleOnly = settings.PeopleOnly;
         _useUtc = settings.UseUtc;
         _isLight = settings.Theme == "Light";
+        _maskIps = settings.MaskIps;
         _selectedRange = Ranges.FirstOrDefault(r => r.Days == settings.RangeDays) ?? Ranges[1];
         Audience = new AudienceViewModel(this, data);
         Bots = new BotsViewModel(this, data);
@@ -91,21 +93,33 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnUseUtcChanged(bool value) { _settings.UseUtc = value; Refresh(); }
     partial void OnIsLightChanged(bool value) { _settings.Theme = value ? "Light" : "Dark"; ApplyTheme(); }
 
+    /// <summary>Mask the last part of addresses on screen: saved, used by the Bots and Raw log screens (REQUIREMENTS 11.8).</summary>
+    [ObservableProperty] private bool _maskIps;
+    partial void OnMaskIpsChanged(bool value) { _settings.MaskIps = value; RawLog?.MaskChanged(); Bots?.MaskChanged(); }
+    public string ShowIp(string ip) => MaskIps ? IpRange.Mask(ip) : ip;
+
     private void ApplyTheme()
     {
         if (Application.Current is { } app)
             app.RequestedThemeVariant = IsLight ? ThemeVariant.Light : ThemeVariant.Dark;
     }
 
-    public string ZoneText => UseUtc ? "Times in UTC" : $"Times in {TimeZoneInfo.Local.StandardName}";
+    public string ZoneText => "Times in " + ScopeInfo.ZoneName(Zone);
     public TimeZoneInfo Zone => UseUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
 
     // ---------------------------------------------------------------- sites
 
     public ObservableCollection<SiteInfo> Sites { get; } = new();
     [ObservableProperty] private SiteInfo? _selectedSite;
+    public string SiteWatermark => SelectedSite?.Name ?? "example.com";
+    public string SiteHint => SelectedSite is { } s
+        ? $"The folders of {s.Name}. To add another site, type its name next to Add folder."
+        : "Type your site's name (example.com) and add the folder with its logs.";
+
     partial void OnSelectedSiteChanged(SiteInfo? value)
     {
+        OnPropertyChanged(nameof(SiteWatermark));
+        OnPropertyChanged(nameof(SiteHint));
         _settings.Site = value?.Name;
         _ = LoadSourcesAsync();
         Refresh();
@@ -154,26 +168,43 @@ public sealed partial class MainViewModel : ObservableObject
     public void AddFilter(FilterField field, string value, FilterAction action) =>
         AddFilter(field, value, action, FilterScope.Everywhere);
 
-    /// <summary>Adds a This session filter with the given scope (REQUIREMENTS 8.6.1, 8.7).</summary>
+    /// <summary>
+    /// Adds a This session filter with the given scope (REQUIREMENTS 8.6.1,
+    /// 8.7). An identical chip is turned back on instead. Other chips on the
+    /// same value (the opposite action, or another scope) are removed when
+    /// they are session filters and turned off when saved: a click never
+    /// removes or replaces a saved filter, and the file is not changed.
+    /// </summary>
     public void AddFilter(FilterField field, string value, FilterAction action, FilterScope scope)
     {
         var f = new FilterDefinition { Field = field, Value = value, Action = action, Scope = scope };
-        var same = Filters.FirstOrDefault(c => c.Filter.SameTarget(f));
-        if (same is not null)
+        BeginBatch();
+        try
         {
-            // The opposite action on the same value replaces it.
-            if (same.Filter.Action == action && same.Filter.Scope == scope) { same.Enabled = true; return; }
-            Filters.Remove(same);
+            FilterChip? match = null;
+            foreach (var chip in Filters.Where(c => c.Filter.SameTarget(f)).ToList())
+            {
+                if (match is null && chip.Filter.Action == action && chip.Filter.Scope == scope) match = chip;
+                else if (chip.IsSession) Filters.Remove(chip);
+                else chip.Enabled = false;
+            }
+            if (match is not null) match.Enabled = true;
+            else Filters.Add(new FilterChip(f, this));
+            FiltersChanged(saveFile: false);
         }
-        Filters.Add(new FilterChip(f, this));
-        FiltersChanged(saveFile: same?.IsSaved == true);
+        finally
+        {
+            EndBatch();
+        }
     }
 
     /// <summary>
     /// Sets one field's filters to exactly <paramref name="wanted"/> (the raw
     /// log's autofilter). Matching filters are kept, other session filters on
-    /// the field are removed, and saved ones are turned off for this session
-    /// (the file isn't changed, REQUIREMENTS 8.6.5). New ones are This session.
+    /// the field are removed, and saved Show-only ones are turned off for this
+    /// session (the file isn't changed, REQUIREMENTS 8.6.5; the chip says
+    /// "off for this session"). Saved Hide filters are left alone: the
+    /// autofilter never undoes a saved exclusion. New ones are This session.
     /// </summary>
     public void SetFieldFilters(FilterField field, IReadOnlyCollection<(string Value, FilterAction Action)> wanted,
         FilterScope scope)
@@ -192,7 +223,7 @@ public sealed partial class MainViewModel : ObservableObject
                     todo.RemoveAt(i);
                 }
                 else if (chip.IsSession) Filters.Remove(chip);
-                else chip.Enabled = false;
+                else if (chip.IsShowOnly) chip.Enabled = false;
             }
             foreach (var (value, action) in todo)
                 Filters.Add(new FilterChip(new FilterDefinition { Field = field, Value = value, Action = action, Scope = scope }, this));
@@ -204,11 +235,43 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Deletes a filter. A saved one is removed from the filter file, so the
+    /// user confirms first (REQUIREMENTS 8.6.9); a session one goes at once.
+    /// </summary>
     public void RemoveFilter(FilterChip chip)
     {
-        Filters.Remove(chip);
+        if (chip.IsSaved)
+            Ask($"Delete the saved filter \"{chip.Text}\"? It is removed from your filter file "
+                + "and won't come back next time.", "Delete", () => DeleteFilter(chip));
+        else DeleteFilter(chip);
+    }
+
+    private void DeleteFilter(FilterChip chip)
+    {
+        if (!Filters.Remove(chip)) return;
         FiltersChanged(saveFile: chip.IsSaved);
     }
+
+    // --------------------------------------------------------- are you sure?
+
+    /// <summary>A question waiting for Yes or Cancel (one at a time).</summary>
+    public sealed record ConfirmRequest(string Text, string YesText, Action Yes);
+
+    [ObservableProperty] private ConfirmRequest? _confirm;
+
+    public void Ask(string text, string yesText, Action yes) => Confirm = new ConfirmRequest(text, yesText, yes);
+
+    [RelayCommand]
+    public void ConfirmYes()
+    {
+        var c = Confirm;
+        Confirm = null;
+        c?.Yes();
+    }
+
+    [RelayCommand]
+    public void ConfirmNo() => Confirm = null;
 
     public void SetLifetime(FilterChip chip, FilterLifetime lifetime)
     {
@@ -266,6 +329,49 @@ public sealed partial class MainViewModel : ObservableObject
         }
         var (field, value) = values[0];
         return new RowFilter(menu, IsShownOnly(field, value), add => ClickFilter(field, value, add));
+    }
+
+    /// <summary>
+    /// A row that stands for two values together, broad first: a likely-bot
+    /// group is (Label "Likely bot", Browser "Chrome"), since Browser alone
+    /// would show every Chrome visitor. A click shows only both (two chips,
+    /// which AND); Ctrl+click adds another group (the shared label stays,
+    /// the browsers OR). Clicking a selected group turns its specific value
+    /// off, and the broad one too once no other group needs it.
+    /// </summary>
+    public RowFilter RowGroup(string what, (FilterField Field, string Value) broad, (FilterField Field, string Value) specific)
+    {
+        var plain = Row(broad, specific);
+        var menu = plain.Menu.ToList();
+        int at = menu.FindIndex(m => m.Header == "Clear all filters") + 1;
+        menu.Insert(at, new MenuChoice($"Show only {what}", new RelayCommand(() => ClickGroup(broad, specific, add: false, toggle: false))));
+        bool selected = IsShownOnly(broad.Field, broad.Value) && IsShownOnly(specific.Field, specific.Value);
+        return new RowFilter(menu, selected, add => ClickGroup(broad, specific, add, toggle: true));
+    }
+
+    private void ClickGroup((FilterField Field, string Value) broad, (FilterField Field, string Value) specific,
+        bool add, bool toggle)
+    {
+        BeginBatch();
+        try
+        {
+            if (toggle && IsShownOnly(broad.Field, broad.Value) && IsShownOnly(specific.Field, specific.Value))
+            {
+                ClickFilter(specific.Field, specific.Value, add);
+                bool othersNeedBroad = Filters.Any(c => c.Enabled && c.Filter.Field == specific.Field
+                    && c.Filter.Action == FilterAction.ShowOnly);
+                if (!othersNeedBroad) ClickFilter(broad.Field, broad.Value, add);
+            }
+            else
+            {
+                if (!IsShownOnly(broad.Field, broad.Value)) ClickFilter(broad.Field, broad.Value, add);
+                if (!IsShownOnly(specific.Field, specific.Value)) ClickFilter(specific.Field, specific.Value, add);
+            }
+        }
+        finally
+        {
+            EndBatch();
+        }
     }
 
     /// <summary>
@@ -446,10 +552,33 @@ public sealed partial class MainViewModel : ObservableObject
             Field = FilterField.Ip, Value = text, Action = FilterAction.Hide,
             Lifetime = FilterLifetime.AlwaysOn, Label = text,
         };
-        if (Filters.Any(c => c.Filter.SameTarget(f))) return;
-        Filters.Add(new FilterChip(f, this));
-        NewExcludedAddress = "";
-        FiltersChanged(saveFile: true);
+        // Any filter already on this address gives way: a Hide one is promoted
+        // to Always On (and turned on), session ones of another kind go, and
+        // other saved ones are turned off. Exclude always ends with an
+        // Always On exclusion, never silently does nothing.
+        BeginBatch();
+        try
+        {
+            FilterChip? keep = null;
+            foreach (var chip in Filters.Where(c => c.Filter.SameTarget(f)).ToList())
+            {
+                if (keep is null && chip.IsHide && !chip.IsRawLogOnly) keep = chip;
+                else if (chip.IsSession) Filters.Remove(chip);
+                else chip.Enabled = false;
+            }
+            if (keep is null) Filters.Add(new FilterChip(f, this));
+            else
+            {
+                keep.Enabled = true;
+                if (keep.Filter.Lifetime != FilterLifetime.AlwaysOn) SetLifetime(keep, FilterLifetime.AlwaysOn);
+            }
+            NewExcludedAddress = "";
+            FiltersChanged(saveFile: true);
+        }
+        finally
+        {
+            EndBatch();
+        }
     }
 
     // --------------------------------------------------------- log sources
@@ -469,14 +598,80 @@ public sealed partial class MainViewModel : ObservableObject
         });
     }
 
-    /// <summary>Adds a folder of logs to the current site (creating the site if needed) and imports it.</summary>
+    /// <summary>
+    /// Adds a folder of logs and imports it (REQUIREMENTS 5.3, 5.6). It goes
+    /// to the site named in the site box when one is typed (a new site, or
+    /// another existing one), otherwise to the current site ("My site" if
+    /// there is none yet). A folder with no log files of its own but with
+    /// sub-folders that have some (IIS keeps W3SVC1, W3SVC2 ... under
+    /// LogFiles) asks whether to add those instead.
+    /// </summary>
     public async Task AddFolderAsync(string folder)
     {
-        var siteName = SelectedSite?.Name ?? (string.IsNullOrWhiteSpace(NewSiteName) ? "My site" : NewSiteName.Trim());
-        var site = await _data.RunAsync(d => d.Store.GetOrCreateSite(siteName));
-        var source = await _data.RunAsync(d => d.Store.AddSource(site.Id, folder));
-        await ReloadSitesAsync(site.Name);
-        await ImportAsync(source.Id);
+        var siteName = !string.IsNullOrWhiteSpace(NewSiteName) ? NewSiteName.Trim() : SelectedSite?.Name ?? "My site";
+        if (!HasLogFiles(folder))
+        {
+            var subs = LogSubFolders(folder);
+            if (subs.Count > 0)
+            {
+                var names = string.Join(", ", subs.Take(6).Select(s => Path.GetRelativePath(folder, s)))
+                            + (subs.Count > 6 ? $" and {subs.Count - 6} more" : "");
+                Ask($"There are no log files directly in {folder}, but {subs.Count} sub-folder"
+                    + (subs.Count == 1 ? " has" : "s have") + $" some: {names}. Add "
+                    + (subs.Count == 1 ? "it" : "them") + $" to {siteName}?",
+                    subs.Count == 1 ? "Add the sub-folder" : $"Add {subs.Count} sub-folders",
+                    () => _ = AddFoldersAsync(siteName, subs));
+                return;
+            }
+            ImportText = $"No log files (u_ex*.log) found in {folder} or its sub-folders. Added anyway; "
+                         + "new files there are read on the next import.";
+        }
+        await AddFoldersAsync(siteName, new[] { folder });
+    }
+
+    private async Task AddFoldersAsync(string siteName, IReadOnlyList<string> folders)
+    {
+        try
+        {
+            var site = await _data.RunAsync(d => d.Store.GetOrCreateSite(siteName));
+            var ids = new List<long>();
+            foreach (var f in folders) ids.Add((await _data.RunAsync(d => d.Store.AddSource(site.Id, f))).Id);
+            NewSiteName = "";
+            await ReloadSitesAsync(site.Name);
+            foreach (var id in ids) await ImportAsync(id);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or Microsoft.Data.Sqlite.SqliteException)
+        {
+            ImportText = "Couldn't add the folder: " + e.Message;
+        }
+    }
+
+    private static readonly IisW3cReader LogReader = new();
+
+    private static bool HasLogFiles(string folder)
+    {
+        try { return Directory.EnumerateFiles(folder).Any(LogReader.Matches); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Sub-folders (two levels down at most) that hold log files.</summary>
+    private static List<string> LogSubFolders(string folder)
+    {
+        var found = new List<string>();
+        void Walk(string dir, int depth)
+        {
+            IEnumerable<string> subs;
+            try { subs = Directory.EnumerateDirectories(dir).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+            foreach (var s in subs)
+            {
+                if (HasLogFiles(s)) found.Add(s);
+                else if (depth < 2) Walk(s, depth + 1);
+            }
+        }
+        Walk(folder, 1);
+        return found;
     }
 
     [RelayCommand]
@@ -505,9 +700,11 @@ public sealed partial class MainViewModel : ObservableObject
                          $"({r.FilesSkipped} unchanged) in {r.Elapsed.TotalSeconds:N1} s" +
                          (r.SkippedLines > 0 ? $"; {r.SkippedLines:N0} lines couldn't be read" : "") + ".";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or Microsoft.Data.Sqlite.SqliteException)
         {
             ImportText = "Import stopped: " + e.Message;
+            Status = "Import stopped (see Log sources)";
         }
         finally
         {
@@ -571,24 +768,35 @@ public sealed partial class MainViewModel : ObservableObject
         var inputs = CaptureScope();
         if (inputs is null) { HasData = false; return; }
         Status = "Working...";
-        var info = await _data.RunAsync(d => ScopeInfo.Resolve(d, inputs));
-        await Dispatcher.UIThread.InvokeAsync(() =>
+        string done = "";
+        try
         {
-            if (version != _refreshVersion) return;
-            HasData = info is not null;
-            if (info is not null) RangeText = info.RangeText;
-        });
-        if (info is not null)
-        {
-            switch (page)
+            var info = await _data.RunAsync(d => ScopeInfo.Resolve(d, inputs));
+            await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                case OverviewPage: await RefreshOverviewAsync(info, version); break;
-                case AudiencePage: await Audience.RefreshAsync(info); break;
-                case BotsPage: await Bots.RefreshAsync(info); break;
-                case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
+                if (version != _refreshVersion) return;
+                HasData = info is not null;
+                if (info is not null) RangeText = info.RangeText;
+            });
+            if (info is not null)
+            {
+                switch (page)
+                {
+                    case OverviewPage: await RefreshOverviewAsync(info, version); break;
+                    case AudiencePage: await Audience.RefreshAsync(info); break;
+                    case BotsPage: await Bots.RefreshAsync(info); break;
+                    case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
+                }
             }
         }
-        await Dispatcher.UIThread.InvokeAsync(() => { if (version == _refreshVersion) Status = ""; });
+        catch (Exception e)
+        {
+            // A failed query must not leave "Working..." up forever, nor
+            // escape a fire-and-forget task: say what happened instead.
+            done = "Couldn't update this screen: " + e.Message;
+            _stale.Add(page);
+        }
+        await Dispatcher.UIThread.InvokeAsync(() => { if (version == _refreshVersion) Status = done; });
     }
 
     private sealed record Snapshot(IReadOnlyList<Kpi> Kpis, IReadOnlyList<DayCount> Days,

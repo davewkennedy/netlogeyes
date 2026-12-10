@@ -93,14 +93,16 @@ public sealed record RawFieldItem(string Name, string Value);
 /// <summary>The expanded part of a line: every field, the original line, file and reason.</summary>
 public sealed class RawDetailVM
 {
-    public RawDetailVM(RawDetail d, TimeZoneInfo zone)
+    public RawDetailVM(RawDetail d, TimeZoneInfo zone, Func<string, string> showIp)
     {
         var t = DateTime.SpecifyKind(d.Row.TimestampUtc, DateTimeKind.Utc);
         var local = TimeZoneInfo.ConvertTimeFromUtc(t, zone);
         var offset = zone.GetUtcOffset(t);
-        Fields = d.Fields.Select(f => new RawFieldItem(f.Key, f.Value)).ToList();
+        string ip = d.Row.Ip, shown = showIp(ip);
+        string Masked(string s) => shown == ip || ip.Length == 0 ? s : s.Replace(ip, shown);
+        Fields = d.Fields.Select(f => new RawFieldItem(f.Key, Masked(f.Value))).ToList();
         HasOriginal = d.OriginalLine is not null;
-        OriginalLine = d.OriginalLine ?? "The log file has moved or changed since it was imported, so the original line can't be shown.";
+        OriginalLine = d.OriginalLine is { } line ? Masked(line) : "The log file has moved or changed since it was imported, so the original line can't be shown.";
         FileText = $"{Path.GetFileName(d.FilePath)}, line {d.LineNumber:N0}";
         FilePath = d.FilePath;
         TimeText = new DateTimeOffset(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), offset)
@@ -197,7 +199,7 @@ public static class RawColumns
     {
         RawColumn.Time => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(r.TimestampUtc, DateTimeKind.Utc), zone)
             .ToString("MMM d HH:mm:ss", CultureInfo.CurrentCulture),
-        RawColumn.Ip => IpMask.Show(r.Ip, maskIp),
+        RawColumn.Ip => maskIp ? IpRange.Mask(r.Ip) : r.Ip,
         RawColumn.Method => r.Method,
         RawColumn.Page => r.Page,
         RawColumn.Query => r.Query ?? "",
@@ -339,9 +341,21 @@ public sealed partial class RawLogViewModel : ObservableObject
         ColumnsChanged(save: false);
     }
 
-    /// <summary>Mask the last part of addresses on screen (REQUIREMENTS 11.8).</summary>
-    [ObservableProperty] private bool _maskIps;
-    partial void OnMaskIpsChanged(bool value) => RebuildCells();
+    /// <summary>Mask the last part of addresses on screen (REQUIREMENTS 11.8): the one saved setting.</summary>
+    public bool MaskIps
+    {
+        get => _main.MaskIps;
+        set => _main.MaskIps = value;
+    }
+
+    /// <summary>The mask setting changed (here or on the Bots screen).</summary>
+    public void MaskChanged()
+    {
+        OnPropertyChanged(nameof(MaskIps));
+        RebuildCells();
+        // Open lines were built with the old setting: close them and read again when opened.
+        foreach (var r in Rows) { r.IsExpanded = false; r.Detail = null; }
+    }
 
     /// <summary>Called when filters change: funnel icons on filtered columns (REQUIREMENTS 10.9.7).</summary>
     public void FiltersChanged()
@@ -387,6 +401,13 @@ public sealed partial class RawLogViewModel : ObservableObject
     public bool HasMessage => Message is not null;
     partial void OnMessageChanged(string? value) => OnPropertyChanged(nameof(HasMessage));
 
+    /// <summary>"N lines hidden by People only", or null.</summary>
+    [ObservableProperty] private string? _hiddenText;
+
+    /// <summary>One click: turn People only off to see the hidden lines.</summary>
+    [RelayCommand]
+    private void ShowHidden() => _main.PeopleOnly = false;
+
     public async Task RefreshAsync(ScopeInfo info, bool resetPage)
     {
         _info = info;
@@ -396,13 +417,18 @@ public sealed partial class RawLogViewModel : ObservableObject
         {
             Scope = info.RawLog, SortBy = SortBy, Descending = SortDescending, Offset = Offset, Limit = PageSize,
         };
-        var (rows, total) = await _data.RunAsync(d => (
+        bool people = q.Scope.PeopleOnly;
+        var (rows, total, all) = await _data.RunAsync(d => (
             Panel.Try(() => d.RawLog.Rows(q)),
-            Panel.TryValue(() => d.RawLog.Count(q.Scope))));
+            Panel.TryValue(() => d.RawLog.Count(q.Scope)),
+            // People only hides bot lines here too: say how many (same scope, bots in).
+            people ? Panel.TryValue(() => d.RawLog.Count(info.RawLogWithBots)) : null));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
             Total = total;
+            long hidden = total is { } shown && all is { } every ? every - shown : 0;
+            HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by People only" : null;
             Message = rows is null ? "The raw log is " + Panel.NotAvailable.ToLowerInvariant()
                 : rows.Count == 0 ? "No lines match the range and filters." : null;
             Rows = (rows ?? Array.Empty<RawRow>()).Select(r => new RawRowVM(r)).ToList();
@@ -418,7 +444,7 @@ public sealed partial class RawLogViewModel : ObservableObject
     }
 
     private static string UseUtcText(TimeZoneInfo zone) =>
-        zone == TimeZoneInfo.Utc ? "times in UTC" : $"times in {zone.StandardName}";
+        "times in " + ScopeInfo.ZoneName(zone);
 
     [RelayCommand]
     private void Older()
@@ -465,7 +491,7 @@ public sealed partial class RawLogViewModel : ObservableObject
             });
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                row.Detail = detail is null ? null : new RawDetailVM(detail, zone);
+                row.Detail = detail is null ? null : new RawDetailVM(detail, zone, _main.ShowIp);
                 row.DetailMessage = detail is not null ? null
                     : available ? "This line is no longer in the database; try Refresh."
                     : "The full line is " + Panel.NotAvailable.ToLowerInvariant();

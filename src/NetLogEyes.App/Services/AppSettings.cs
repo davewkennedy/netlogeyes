@@ -17,6 +17,9 @@ public sealed class AppSettings
     /// <summary>Raw log agent column shows the agent text as written instead of "Browser · OS" (10.6).</summary>
     public bool RawAgentText { get; set; }
 
+    /// <summary>Show addresses with the last part masked, on every screen (REQUIREMENTS 11.8).</summary>
+    public bool MaskIps { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)

@@ -197,7 +197,7 @@ public sealed partial class BotsViewModel : ObservableObject
         var q = info.WithBots;
         var (labels, bots, reasons) = await _data.RunAsync(d => (
             Panel.Try(() => d.Analytics.LabelBreakdown(q)),
-            Panel.Try(() => d.Analytics.TopBots(info.Facet(FilterField.Browser, people: false), 12)),
+            Panel.Try(() => d.Analytics.TopBots(info.Facet(false, FilterField.Browser, FilterField.Label), 12)),
             Panel.Try(() => BotReasons(d.Analytics, q, 12))));
 
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -208,10 +208,34 @@ public sealed partial class BotsViewModel : ObservableObject
             Tiles = MakeTiles(labels ?? Array.Empty<LabelCount>());
             TopBotsUnavailable = bots is null;
             TopBots = (bots ?? Array.Empty<BotRow>()).Select(b => new BotItem(b, When(b.LastSeenUtc, info.Zone),
-                main.Row((FilterField.Browser, b.Name)))).ToList();
+                TopBotFilter(b))).ToList();
             Reasons.Set(reasons, null, main);
         });
         await LoadVisitorsAsync(info, append: false, version);
+    }
+
+    /// <summary>
+    /// What a top-bots row filters on: its label AND its name as a browser
+    /// (two chips). A row is a (name, label) group: a named bot's name is its
+    /// own "browser" (Googlebot), others are the browser family the agents
+    /// claim ("Chrome" likely bots), where Browser alone would show every
+    /// Chrome visitor. Known bots get the label too, because a label set by
+    /// hand can make any agent a known bot. "No user agent" is browser "None".
+    /// </summary>
+    private RowFilter TopBotFilter(BotRow b)
+    {
+        string browser = b.Name == "No user agent" ? "None" : b.Name;
+        string label = VisitorLabels.Display(b.Label);
+        return _main.RowGroup($"{label.ToLowerInvariant()}s: {b.Name}",
+            (FilterField.Label, label), (FilterField.Browser, browser));
+    }
+
+    public MainViewModel Main => _main;
+
+    /// <summary>The mask setting changed: re-show the addresses in the list.</summary>
+    public void MaskChanged()
+    {
+        if (_info is { } i) _ = LoadVisitorsAsync(i, append: false);
     }
 
     private IReadOnlyList<LabelTile> MakeTiles(IReadOnlyList<LabelCount> counts)
@@ -241,6 +265,12 @@ public sealed partial class BotsViewModel : ObservableObject
     [RelayCommand]
     private Task LoadMore() => _info is { } i ? LoadVisitorsAsync(i, append: true) : Task.CompletedTask;
 
+    // "Bots and unsure" is three labels; the query takes one. Each label is
+    // read in its own pages and merged in the query's own order (busiest
+    // first, then visitor id), so every page is full and none is skipped.
+    private static readonly VisitorLabel[] NotPeople = { VisitorLabel.KnownBot, VisitorLabel.LikelyBot, VisitorLabel.Unsure };
+    private readonly Dictionary<VisitorLabel, int> _labelOffsets = new();
+
     private async Task LoadVisitorsAsync(ScopeInfo info, bool append, int? version = null)
     {
         int v = version ?? _version;
@@ -248,21 +278,40 @@ public sealed partial class BotsViewModel : ObservableObject
         var option = ListFilter;
         bool botsOnly = option == ListOptions[0];
         int offset = append ? _loaded : 0;
-        // "Bots and unsure" = everyone but people; the query takes one label,
-        // so it asks for everyone and leaves out people here.
-        var rows = await _data.RunAsync(d => Panel.Try(() => d.Analytics.Visitors(q, option.Label, offset, PageSize)));
+        var offsets = append ? new Dictionary<VisitorLabel, int>(_labelOffsets) : NotPeople.ToDictionary(l => l, _ => 0);
+        var (rows, more) = await _data.RunAsync(d =>
+        {
+            if (!botsOnly)
+            {
+                var one = Panel.Try(() => d.Analytics.Visitors(q, option.Label, offset, PageSize));
+                return (one, one is { Count: PageSize });
+            }
+            var parts = new Dictionary<VisitorLabel, IReadOnlyList<VisitorRow>>();
+            foreach (var l in NotPeople)
+            {
+                var part = Panel.Try(() => d.Analytics.Visitors(q, l, offsets[l], PageSize));
+                if (part is null) return ((IReadOnlyList<VisitorRow>?)null, false);
+                parts[l] = part;
+            }
+            var page = parts.Values.SelectMany(p => p)
+                .OrderByDescending(r => r.Requests).ThenBy(r => r.VisitorId).Take(PageSize).ToList();
+            foreach (var r in page) offsets[r.Label] = offsets[r.Label] + 1;
+            // More if a label filled its page, or rows were left over.
+            bool left = parts.Values.Any(p => p.Count == PageSize) || parts.Values.Sum(p => p.Count) > page.Count;
+            return ((IReadOnlyList<VisitorRow>?)page, left);
+        });
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (v != _version) return;
             VisitorsUnavailable = rows is null;
             _loaded = offset + (rows?.Count ?? 0);
+            foreach (var (l, n) in offsets) _labelOffsets[l] = n;
             var items = (rows ?? Array.Empty<VisitorRow>())
-                .Where(r => !botsOnly || r.Label != VisitorLabel.Person)
-                .Select(r => new VisitorItem(this, r, IpMask.Show(r.Ip, false), When(r.LastUtc, info.Zone),
+                .Select(r => new VisitorItem(this, r, _main.ShowIp(r.Ip), When(r.LastUtc, info.Zone),
                     _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent))))
                 .ToList();
             Visitors = append ? Visitors.Concat(items).ToList() : items;
-            CanLoadMore = rows is { Count: PageSize };
+            CanLoadMore = more;
             VisitorsNote = botsOnly ? "People are left out of this list; choose Everyone to see them." : "";
         });
     }
@@ -277,17 +326,4 @@ public sealed partial class BotsViewModel : ObservableObject
 
     private static string When(DateTime utc, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).ToString("MMM d, HH:mm");
-}
-
-/// <summary>Masks the last part of an address for the screen (REQUIREMENTS 11.8).</summary>
-public static class IpMask
-{
-    public static string Show(string ip, bool mask)
-    {
-        if (!mask) return ip;
-        int dot = ip.LastIndexOf('.');
-        if (dot > 0 && ip.IndexOf(':') < 0) return ip[..(dot + 1)] + "x";
-        int colon = ip.LastIndexOf(':');
-        return colon > 0 ? ip[..(colon + 1)] + "x" : ip;
-    }
 }

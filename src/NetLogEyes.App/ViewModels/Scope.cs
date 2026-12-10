@@ -19,6 +19,9 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
     /// <summary>The same scope as the raw log asks it (Raw-log-only filters apply).</summary>
     public QueryScope RawLog => With(forRawLog: true);
 
+    /// <summary>The raw log scope with People only off: to count the lines People only hides.</summary>
+    public QueryScope RawLogWithBots => With(forRawLog: true, people: false);
+
     /// <summary>The same scope with people-only switched off (bot screens).</summary>
     public QueryScope WithBots => With(people: false);
 
@@ -28,9 +31,12 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
     /// the other values (to click instead, or Ctrl+click to add) with the
     /// shown-only ones marked selected. Hide filters still apply.
     /// </summary>
-    public QueryScope Facet(FilterField field, bool? people = null) =>
+    public QueryScope Facet(FilterField field, bool? people = null) => Facet(people, field);
+
+    /// <summary>The same, for a panel whose rows filter on several fields.</summary>
+    public QueryScope Facet(bool? people, params FilterField[] fields) =>
         With(people: people, filters: Scope.Filters
-            .Where(f => !(f.Field == field && f.Action == FilterAction.ShowOnly)).ToList());
+            .Where(f => !(fields.Contains(f.Field) && f.Action == FilterAction.ShowOnly)).ToList());
 
     private QueryScope With(bool? forRawLog = null, bool? people = null,
         IReadOnlyList<FilterDefinition>? filters = null) => new()
@@ -43,6 +49,26 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         ForRawLog = forRawLog ?? Scope.ForRawLog,
     };
 
+    /// <summary>
+    /// "UTC", or the local zone's name as it is now: "Pacific Daylight Time"
+    /// in summer, not the standard name all year.
+    /// </summary>
+    public static string ZoneName(TimeZoneInfo zone) =>
+        zone == TimeZoneInfo.Utc ? "UTC"
+        : zone.IsDaylightSavingTime(DateTime.UtcNow) ? zone.DaylightName : zone.StandardName;
+
+    /// <summary>
+    /// The start of a local day in UTC. Where the clocks jump forward at
+    /// midnight (some zones do), local midnight doesn't exist: the day starts
+    /// at the first local time that does.
+    /// </summary>
+    public static DateTime MidnightUtc(DateOnly day, TimeZoneInfo zone)
+    {
+        var t = day.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified);
+        for (int i = 0; i < 24 * 4 && zone.IsInvalidTime(t); i++) t = t.AddMinutes(15);
+        return TimeZoneInfo.ConvertTimeToUtc(t, zone);
+    }
+
     /// <summary>Turns the inputs into a query. Null if the site has no data. Data thread only.</summary>
     public static ScopeInfo? Resolve(DataService d, ScopeInputs i)
     {
@@ -53,8 +79,8 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         var firstDay = i.RangeDays > 0
             ? lastDay.AddDays(-(i.RangeDays - 1))
             : DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(range.Value.First, zone));
-        var fromUtc = TimeZoneInfo.ConvertTimeToUtc(firstDay.ToDateTime(TimeOnly.MinValue), zone);
-        var toUtc = TimeZoneInfo.ConvertTimeToUtc(lastDay.AddDays(1).ToDateTime(TimeOnly.MinValue), zone);
+        var fromUtc = MidnightUtc(firstDay, zone);
+        var toUtc = MidnightUtc(lastDay.AddDays(1), zone);
         var q = new QueryScope
         {
             SiteId = i.Site.Id, FromUtc = fromUtc, ToUtc = toUtc, PeopleOnly = i.PeopleOnly, Filters = i.Filters,

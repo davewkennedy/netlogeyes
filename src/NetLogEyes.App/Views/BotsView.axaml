@@ -95,6 +95,8 @@
                 </DataTemplate>
               </ComboBox.ItemTemplate>
             </ComboBox>
+            <CheckBox DockPanel.Dock="Right" Margin="0,0,14,0" Content="Mask IP addresses" IsChecked="{Binding Main.MaskIps}"
+                      ToolTip.Tip="Show 198.51.100.x instead of the full address, here and in the raw log. Saved."/>
             <StackPanel>
               <TextBlock Classes="h" Margin="0" Text="Who's visiting, and why we think so"/>
               <TextBlock Classes="muted" TextWrapping="Wrap"
