@@ -62,6 +62,17 @@ public sealed class IisW3cReader : ILogReader
     internal static List<string> ParseFieldsLine(string line) =>
         line.Substring("#Fields:".Length).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
 
+    /// <summary>
+    /// The W3C fields that have a column of their own (see BuildMap). Any
+    /// other field is kept with its line in requests.extra.
+    /// </summary>
+    internal static readonly HashSet<string> KnownFields = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "date", "time", "cs-method", "cs-uri-stem", "cs-uri-query", "c-ip", "cs(user-agent)", "cs(referer)",
+        "sc-status", "sc-substatus", "sc-win32-status", "time-taken", "s-ip", "s-port", "cs-username",
+        "cs-host", "sc-bytes", "cs-bytes",
+    };
+
     private sealed class FieldMap
     {
         public int Date = -1, Time = -1, Method = -1, Stem = -1, Query = -1, ClientIp = -1,

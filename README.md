@@ -52,6 +52,21 @@ dotnet run --project src/NetLogEyes.Cli -- generate <folder> --days 30
 
 `generate` writes realistic invented logs for trying the app out.
 
+### A build for a machine without .NET
+
+```
+tools/publish.sh                 # win-x64 and linux-x64
+tools/publish.sh linux-x64       # or name the platforms
+```
+
+This makes self-contained folders in `dist/` (about 110 MB each; never
+committed): `NetLogEyes-<platform>/` for the app and
+`netlogeyes-cli-<platform>/` for the command-line tool. Copy one anywhere
+and run `NetLogEyes` or `netlogeyes` in it. The script runs in bash on
+Linux or WSL and in Git Bash on Windows, and uploads nothing. A Linux
+folder built on Windows loses the execute bit on the way: run
+`chmod +x NetLogEyes` (or `netlogeyes`) after copying it over.
+
 ## Where things are kept
 
 | What | Windows | Linux |
