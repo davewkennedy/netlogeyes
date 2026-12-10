@@ -15,7 +15,7 @@ public sealed record ImportResult(int FilesRead, int FilesSkipped, long NewLines
 /// The local database of imported requests. One file, SQLite.
 /// Not thread-safe: use one instance per thread.
 /// </summary>
-public sealed class LogStore : IDisposable
+public sealed partial class LogStore : IDisposable
 {
     private readonly SqliteConnection _db;
     public static readonly IReadOnlyList<ILogReader> Readers = new ILogReader[] { new IisW3cReader() };
@@ -148,6 +148,13 @@ public sealed class LogStore : IDisposable
     {
         var started = DateTime.UtcNow;
         var (siteId, folder, format) = SourceRow(sourceId);
+        // The site is marked unchecked while the import runs and marked
+        // current again only at the end, so an import that is cancelled or
+        // fails before its visitors are reclassified gets a Recheck next
+        // time. A site already behind on the rules stays behind: this
+        // import only reclassifies the visitors it touches.
+        bool current = !NeedsRecheck(siteId);
+        if (current) SetRulesVersion(siteId, 0);
         var reader = Readers.First(r => r.Format == format);
         var warnings = new List<string>();
         var files = Directory.Exists(folder)
@@ -268,6 +275,7 @@ public sealed class LogStore : IDisposable
             DropEmptyVisitors(emptied);
             DetectOwnHosts(siteId);
         }
+        if (current) SetRulesVersion(siteId, RulesVersion);
         return new ImportResult(read, skipped, newLines, skippedLines, updated, warnings, DateTime.UtcNow - started);
     }
 

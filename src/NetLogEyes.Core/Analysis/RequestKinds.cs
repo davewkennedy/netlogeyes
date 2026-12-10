@@ -68,7 +68,15 @@ public static class RequestKinds
     /// API call, a probe or robots.txt.
     /// </summary>
     public static bool IsPageView(string method, string uriStem, int status) =>
-        method == "GET" && status < 400 && !IsAsset(uriStem) && !IsProbe(uriStem)
+        method == "GET" && status < 400 && IsPageUri(uriStem);
+
+    /// <summary>
+    /// The URL part of <see cref="IsPageView"/>. LogStore.Recheck applies it
+    /// per distinct URL and adds the method and status test in SQL
+    /// (method = 'GET' AND status &lt; 400), so keep the two in step.
+    /// </summary>
+    internal static bool IsPageUri(string uriStem) =>
+        !IsAsset(uriStem) && !IsProbe(uriStem)
         && !uriStem.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
         && !uriStem.Equals("/robots.txt", StringComparison.OrdinalIgnoreCase);
 
