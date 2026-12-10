@@ -34,10 +34,15 @@ public sealed partial class Analytics
             {where}
             """);
         FilterSql.Bind(cmd, args);
-        using var r = cmd.ExecuteReader();
-        r.Read();
-        var t = new Totals(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5),
-            r.GetInt64(6), r.GetInt64(7), r.GetInt64(8));
+        Totals t;
+        // The reader must be closed before the call below: its filters reuse
+        // the same temp table names, and SQLite won't drop a table in use.
+        using (var r = cmd.ExecuteReader())
+        {
+            r.Read();
+            t = new Totals(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5),
+                r.GetInt64(6), r.GetInt64(7), r.GetInt64(8));
+        }
         if (q.PeopleOnly)
         {
             // In people-only view, report how much bot traffic was hidden.

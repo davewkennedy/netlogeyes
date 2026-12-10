@@ -21,6 +21,16 @@ public sealed class QueryScope
 
     /// <summary>True when the raw log is asking, so Raw-log-only filters apply.</summary>
     public bool ForRawLog { get; init; }
+
+    /// <summary>The same scope with some settings changed.</summary>
+    internal QueryScope With(bool? peopleOnly = null, bool? forRawLog = null,
+        IReadOnlyList<FilterDefinition>? filters = null) => new()
+    {
+        SiteId = SiteId, FromUtc = FromUtc, ToUtc = ToUtc,
+        PeopleOnly = peopleOnly ?? PeopleOnly,
+        ForRawLog = forRawLog ?? ForRawLog,
+        Filters = filters ?? Filters,
+    };
 }
 
 /// <summary>
@@ -91,9 +101,9 @@ internal sealed class FilterSql
             case FilterField.Page:
                 return $"r.uri_id IN (SELECT id FROM {IdTable("uris", Matcher(f))})";
             case FilterField.Query:
-                return $"r.query_id IN (SELECT id FROM {IdTable("queries", Matcher(f))})";
+                return Nullable("r.query_id", "queries", Matcher(f));
             case FilterField.Referrer:
-                return $"r.referer_id IN (SELECT id FROM {IdTable("referers", Matcher(f))})";
+                return Nullable("r.referer_id", "referers", Matcher(f));
             case FilterField.Agent:
                 return $"r.agent_id IN (SELECT id FROM {IdTable("agents", Matcher(f))})";
             // Source and referrer site describe how a VISIT arrived (its first
@@ -117,6 +127,23 @@ internal sealed class FilterSql
             default:
                 return "1";
         }
+    }
+
+    // A line with no query or referrer stores NULL, which "x IN (...)" turns
+    // into NULL rather than false, so "Hide referrer X" also hid every line
+    // with no referrer. A missing value is matched as empty text instead,
+    // which is also how the raw log's value lists show it.
+    private string Nullable(string column, string table, Func<string, bool> match) =>
+        match("")
+            ? $"({column} IS NULL OR {column} IN (SELECT id FROM {IdTable(table, match)}))"
+            : $"({column} IS NOT NULL AND {column} IN (SELECT id FROM {IdTable(table, match)}))";
+
+    /// <summary>Adds joins to a clause from <see cref="Where"/>, before its WHERE.</summary>
+    internal static string InsertJoins(string where, string joins)
+    {
+        const string anchor = " WHERE r.site_id";
+        int at = where.IndexOf(anchor, StringComparison.Ordinal);
+        return where[..at] + " " + joins + where[at..];
     }
 
     internal static Func<string, bool> Matcher(FilterDefinition f)

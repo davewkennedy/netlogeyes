@@ -1,4 +1,6 @@
+using System.Text;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Parsing;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.Core.Analysis;
@@ -56,12 +58,77 @@ public sealed class RawLog
     public RawLog(LogStore store) => _store = store;
 
     /// <summary>One page of lines, sorted.</summary>
-    public IReadOnlyList<RawRow> Rows(RawLogQuery q) => throw new NotImplementedException();
+    public IReadOnlyList<RawRow> Rows(RawLogQuery q)
+    {
+        var (where, args) = new FilterSql(_store).Where(q.Scope.With(forRawLog: true));
+        var (sortExpr, sortJoin) = SortKey(q.SortBy);
+        if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
+        var dir = q.Descending ? "DESC" : "ASC";
+        // Page through ids first, then fetch the text of just those lines.
+        // Sorting by time walks the (site_id, ts) index backwards and stops
+        // after one page, whatever the size of the database.
+        using var cmd = _store.Cmd($"""
+            SELECT {RowColumns} FROM (
+                SELECT r.id AS rid, {sortExpr} AS sk {where}
+                ORDER BY sk {dir}, r.id {dir} LIMIT @lim OFFSET @off
+            ) g JOIN requests r ON r.id = g.rid {RowJoins}
+            ORDER BY g.sk {dir}, g.rid {dir}
+            """);
+        FilterSql.Bind(cmd, args);
+        cmd.Parameters.AddWithValue("@lim", Math.Max(0, q.Limit));
+        cmd.Parameters.AddWithValue("@off", Math.Max(0, q.Offset));
+        var list = new List<RawRow>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(ReadRow(r));
+        return list;
+    }
 
     /// <summary>How many lines match (for the scroll bar / "N lines").</summary>
-    public long Count(QueryScope scope) => throw new NotImplementedException();
+    public long Count(QueryScope scope)
+    {
+        var (where, args) = new FilterSql(_store).Where(scope.With(forRawLog: true));
+        using var cmd = _store.Cmd($"SELECT COUNT(*) {where}");
+        FilterSql.Bind(cmd, args);
+        return (long)cmd.ExecuteScalar()!;
+    }
 
-    public RawDetail? Detail(long requestId) => throw new NotImplementedException();
+    public RawDetail? Detail(long requestId)
+    {
+        RawRow row;
+        string folder, name, format;
+        string? storedFields, extra;
+        long offset, lineNo;
+        int length;
+        using (var cmd = _store.Cmd($"""
+            SELECT {RowColumns}, s.path, f.name, s.format, f.fields, r.offset, r.length, r.line_no, r.extra
+            FROM requests r {RowJoins}
+            JOIN files f ON f.id = r.file_id JOIN sources s ON s.id = f.source_id
+            WHERE r.id = @id
+            """, ("@id", requestId)))
+        using (var r = cmd.ExecuteReader())
+        {
+            if (!r.Read()) return null;
+            row = ReadRow(r);
+            int c = RowColumnCount;
+            folder = r.GetString(c);
+            name = r.GetString(c + 1);
+            format = r.GetString(c + 2);
+            storedFields = r.IsDBNull(c + 3) ? null : r.GetString(c + 3);
+            offset = r.GetInt64(c + 4);
+            length = r.GetInt32(c + 5);
+            lineNo = r.GetInt64(c + 6);
+            extra = r.IsDBNull(c + 7) ? null : r.GetString(c + 7);
+        }
+        var path = Path.Combine(folder, name);
+
+        // The line as it is on disk now, split by the #Fields line in force
+        // where it sits. If the file is gone or no longer holds the same
+        // line there, the fields come from what was stored at import.
+        if (format == "iis-w3c" && ReadOriginal(path, offset, length) is { } original
+            && Split(original.Line, original.Header, row) is { } fields)
+            return new RawDetail(row, fields, original.Line, path, lineNo);
+        return new RawDetail(row, FromStored(row, storedFields, extra), null, path, lineNo);
+    }
 
     /// <summary>
     /// The column's distinct values with counts, most common first, at most
@@ -69,11 +136,258 @@ public sealed class RawLog
     /// The column's own filters are ignored so unticked values still show.
     /// </summary>
     public IReadOnlyList<ValueCount> DistinctValues(QueryScope scope, RawColumn column) =>
-        throw new NotImplementedException();
+        Values(scope, column, CheckboxListMax + 1);
 
     /// <summary>Values of one column containing <paramref name="text"/> (case-insensitive), with counts.</summary>
-    public IReadOnlyList<ValueCount> Search(QueryScope scope, RawColumn column, string text, int limit = 200) =>
-        throw new NotImplementedException();
+    public IReadOnlyList<ValueCount> Search(QueryScope scope, RawColumn column, string text, int limit = 200)
+    {
+        // Matched in C# rather than with LIKE, which only folds ASCII case.
+        // The values are grouped by id first, so this is over the distinct
+        // values in scope, not over every line.
+        var all = Values(scope, column, null);
+        return all.Where(v => v.Value.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .Take(Math.Max(0, limit)).ToList();
+    }
+
+    // ---------- rows ----------
+
+    private const string RowColumns = """
+        r.id, r.ts, i.text, r.method, u.text, q.text, r.status, r.substatus, r.win32, r.time_taken, rf.text,
+        a.text, a.browser, a.browser_version, a.os, a.device,
+        COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
+        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received
+        """;
+    private const int RowColumnCount = 26;
+
+    private const string RowJoins = """
+        JOIN visitors v ON v.id = r.visitor_id JOIN ips i ON i.id = r.ip_id JOIN uris u ON u.id = r.uri_id
+        JOIN agents a ON a.id = r.agent_id LEFT JOIN queries q ON q.id = r.query_id
+        LEFT JOIN referers rf ON rf.id = r.referer_id
+        """;
+
+    private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r)
+    {
+        string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
+        int? I(int i) => r.IsDBNull(i) ? null : r.GetInt32(i);
+        long? L(int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
+        return new RawRow(
+            r.GetInt64(0), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)).UtcDateTime, r.GetString(2),
+            r.GetString(3), r.GetString(4), S(5), r.GetInt32(6), I(7), I(8), I(9), S(10),
+            r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15),
+            (VisitorLabel)r.GetInt32(16), r.GetInt64(17) == 1, S(18) ?? "", r.GetInt64(19),
+            S(20), I(21), S(22), S(23), L(24), L(25));
+    }
+
+    // The sort key and the join it needs. Text sorts ignore case, so "about"
+    // and "About" sit together.
+    private static (string Expr, string? Join) SortKey(RawColumn c) => c switch
+    {
+        RawColumn.Time => ("r.ts", null),
+        RawColumn.Ip => ("si.text", "JOIN ips si ON si.id = r.ip_id"),
+        RawColumn.Method => ("r.method COLLATE NOCASE", null),
+        RawColumn.Page => ("su.text COLLATE NOCASE", "JOIN uris su ON su.id = r.uri_id"),
+        RawColumn.Query => ("sq.text COLLATE NOCASE", "LEFT JOIN queries sq ON sq.id = r.query_id"),
+        RawColumn.Status => ("r.status", null),
+        RawColumn.SubStatus => ("r.substatus", null),
+        RawColumn.Win32Status => ("r.win32", null),
+        RawColumn.TimeTaken => ("r.time_taken", null),
+        RawColumn.Referrer => ("srf.text COLLATE NOCASE", "LEFT JOIN referers srf ON srf.id = r.referer_id"),
+        RawColumn.Agent => ("sa.text COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
+        RawColumn.Browser => ("sa.browser COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
+        RawColumn.BrowserVersion => ("sa.browser_version COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
+        RawColumn.Os => ("sa.os COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
+        RawColumn.Device => ("sa.device COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
+        RawColumn.Label => ("COALESCE(v.override_label, v.label)", null),
+        RawColumn.ServerIp => ("r.server_ip", null),
+        RawColumn.Port => ("r.port", null),
+        RawColumn.UserName => ("r.username COLLATE NOCASE", null),
+        RawColumn.Host => ("r.host COLLATE NOCASE", null),
+        RawColumn.BytesSent => ("r.bytes_sent", null),
+        RawColumn.BytesReceived => ("r.bytes_received", null),
+        _ => throw new ArgumentOutOfRangeException(nameof(c)),
+    };
+
+    // ---------- distinct values ----------
+
+    // How to list a column's values: group the lines by a cheap key (an id
+    // or a number), then turn each key into its text. Grouping by id first
+    // keeps the expensive text joins to one per distinct value.
+    private static (string Key, string Value, string? Join) ValueKey(RawColumn c) => c switch
+    {
+        RawColumn.Time => ("r.ts", "strftime('%Y-%m-%d %H:%M:%S', g.k, 'unixepoch')", null),
+        RawColumn.Ip => ("r.ip_id", "x.text", "JOIN ips x ON x.id = g.k"),
+        RawColumn.Method => ("r.method", "g.k", null),
+        RawColumn.Page => ("r.uri_id", "x.text", "JOIN uris x ON x.id = g.k"),
+        RawColumn.Query => ("r.query_id", "x.text", "LEFT JOIN queries x ON x.id = g.k"),
+        RawColumn.Status => ("r.status", "g.k", null),
+        RawColumn.SubStatus => ("r.substatus", "g.k", null),
+        RawColumn.Win32Status => ("r.win32", "g.k", null),
+        RawColumn.TimeTaken => ("r.time_taken", "g.k", null),
+        RawColumn.Referrer => ("r.referer_id", "x.text", "LEFT JOIN referers x ON x.id = g.k"),
+        RawColumn.Agent => ("r.agent_id", "x.text", "JOIN agents x ON x.id = g.k"),
+        RawColumn.Browser => ("r.agent_id", "x.browser", "JOIN agents x ON x.id = g.k"),
+        RawColumn.BrowserVersion => ("r.agent_id", "x.browser_version", "JOIN agents x ON x.id = g.k"),
+        RawColumn.Os => ("r.agent_id", "x.os", "JOIN agents x ON x.id = g.k"),
+        RawColumn.Device => ("r.agent_id", "x.device", "JOIN agents x ON x.id = g.k"),
+        RawColumn.Label => ("COALESCE(v.override_label, v.label)", "g.k", null),
+        RawColumn.ServerIp => ("r.server_ip", "g.k", null),
+        RawColumn.Port => ("r.port", "g.k", null),
+        RawColumn.UserName => ("r.username", "g.k", null),
+        RawColumn.Host => ("r.host", "g.k", null),
+        RawColumn.BytesSent => ("r.bytes_sent", "g.k", null),
+        RawColumn.BytesReceived => ("r.bytes_received", "g.k", null),
+        _ => throw new ArgumentOutOfRangeException(nameof(c)),
+    };
+
+    private List<ValueCount> Values(QueryScope scope, RawColumn column, int? limit)
+    {
+        // Ignore this column's own filters, so values the user has unticked
+        // are still listed and can be ticked again.
+        var field = FilterFieldFor(column);
+        var filters = field is null ? scope.Filters : scope.Filters.Where(f => f.Field != field).ToList();
+        var (where, args) = new FilterSql(_store).Where(scope.With(forRawLog: true, filters: filters));
+        var (key, value, join) = ValueKey(column);
+        using var cmd = _store.Cmd($"""
+            SELECT {value} AS val, SUM(g.n) AS n FROM (
+                SELECT {key} AS k, COUNT(*) AS n {where} GROUP BY k
+            ) g {join ?? ""}
+            GROUP BY val ORDER BY n DESC, val {(limit is null ? "" : $"LIMIT {limit}")}
+            """);
+        FilterSql.Bind(cmd, args);
+        var list = new List<ValueCount>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+        {
+            // A missing value (no query, no referrer) is listed as empty
+            // text; a filter on "" matches it (see FilterSql).
+            string text = r.IsDBNull(0) ? "" : column == RawColumn.Label
+                ? VisitorLabels.Display((VisitorLabel)r.GetInt32(0))
+                : Convert.ToString(r.GetValue(0), System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            list.Add(new ValueCount(text, r.GetInt64(1)));
+        }
+        return list;
+    }
+
+    // ---------- the original line ----------
+
+    /// <summary>
+    /// The line at <paramref name="offset"/> and the #Fields line in force
+    /// there (null if the file has none). Null if the file is gone or the
+    /// bytes there are no longer a whole line.
+    /// </summary>
+    private static (string Line, string? Header)? ReadOriginal(string path, long offset, int length)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (fs.Length < offset + length) return null;
+
+            // Find where each comment line before the line starts. There are
+            // only a few per file (IIS writes a header when it starts a file
+            // or restarts), so the scan is cheap even for a large file.
+            var starts = new List<long>();
+            var buf = new byte[1 << 16];
+            long pos = 0;
+            bool lineStart = true;
+            while (pos < offset)
+            {
+                int n = fs.Read(buf, 0, (int)Math.Min(buf.Length, offset - pos));
+                if (n <= 0) return null;
+                for (int i = 0; i < n; i++)
+                {
+                    if (lineStart && buf[i] == (byte)'#') starts.Add(pos + i);
+                    // A byte-order mark doesn't end the line start.
+                    lineStart = buf[i] == (byte)'\n' || (lineStart && pos + i < 3 && buf[i] is 0xEF or 0xBB or 0xBF);
+                }
+                pos += n;
+            }
+            // The line must start a line and end where it ended at import.
+            if (!lineStart) return null;
+            var bytes = new byte[length];
+            fs.Seek(offset, SeekOrigin.Begin);
+            fs.ReadExactly(bytes);
+            int after = fs.ReadByte();
+            if (after is not ('\r' or '\n') || Array.IndexOf(bytes, (byte)'\n') >= 0) return null;
+            var line = Encoding.UTF8.GetString(bytes);
+
+            string? header = null;
+            for (int i = starts.Count - 1; i >= 0 && header is null; i--)
+            {
+                var text = ReadLineAt(fs, starts[i]);
+                if (text.StartsWith("#Fields:", StringComparison.Ordinal)) header = text;
+            }
+            return (line, header);
+        }
+        catch (IOException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+    }
+
+    private static string ReadLineAt(FileStream fs, long start)
+    {
+        fs.Seek(start, SeekOrigin.Begin);
+        var ms = new MemoryStream();
+        int b;
+        while ((b = fs.ReadByte()) >= 0 && b != '\n' && ms.Length < 1 << 16) ms.WriteByte((byte)b);
+        var text = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        return text.TrimEnd('\r');
+    }
+
+    /// <summary>
+    /// The line's fields by name, or null if it doesn't look like the line
+    /// that was imported (wrong field count, time or address).
+    /// </summary>
+    private static List<KeyValuePair<string, string>>? Split(string line, string? header, RawRow row)
+    {
+        var names = IisW3cReader.ParseFieldsLine(header ?? IisW3cReader.DefaultFields);
+        var parts = line.Split(' ');
+        if (parts.Length != names.Count) return null;
+        var fields = new List<KeyValuePair<string, string>>(names.Count);
+        for (int i = 0; i < names.Count; i++) fields.Add(new(names[i], parts[i]));
+
+        string? Get(string n) => fields.FirstOrDefault(f => f.Key.Equals(n, StringComparison.OrdinalIgnoreCase)).Value;
+        if (Get("date") is { } d && Get("time") is { } t && d + " " + t != row.TimestampUtc.ToString(
+                "yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture))
+            return null;
+        if (Get("c-ip") is { } ip && ip != row.Ip) return null;
+        return fields;
+    }
+
+    /// <summary>The fields rebuilt from the database, written as IIS writes them.</summary>
+    private static List<KeyValuePair<string, string>> FromStored(RawRow row, string? storedFields, string? extraJson)
+    {
+        var names = string.IsNullOrWhiteSpace(storedFields)
+            ? IisW3cReader.ParseFieldsLine(IisW3cReader.DefaultFields)
+            : storedFields.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var extra = extraJson is null ? null
+            : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(extraJson);
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        string Dash(string? s) => string.IsNullOrEmpty(s) ? "-" : s;
+        string Num(long? n) => n is null ? "-" : n.Value.ToString(inv);
+        return names.Select(n => new KeyValuePair<string, string>(n, n.ToLowerInvariant() switch
+        {
+            "date" => row.TimestampUtc.ToString("yyyy-MM-dd", inv),
+            "time" => row.TimestampUtc.ToString("HH:mm:ss", inv),
+            "s-ip" => Dash(row.ServerIp),
+            "cs-method" => Dash(row.Method),
+            "cs-uri-stem" => Dash(row.Page),
+            "cs-uri-query" => Dash(row.Query),
+            "s-port" => Num(row.Port),
+            "cs-username" => Dash(row.UserName),
+            "c-ip" => Dash(row.Ip),
+            // IIS writes the spaces in an agent as '+'.
+            "cs(user-agent)" => Dash(row.Agent.Replace(' ', '+')),
+            "cs(referer)" => Dash(row.Referrer),
+            "sc-status" => Num(row.Status),
+            "sc-substatus" => Num(row.SubStatus),
+            "sc-win32-status" => Num(row.Win32Status),
+            "time-taken" => Num(row.TimeTakenMs),
+            "cs-host" => Dash(row.Host),
+            "sc-bytes" => Num(row.BytesSent),
+            "cs-bytes" => Num(row.BytesReceived),
+            _ => extra?.GetValueOrDefault(n) ?? "-",
+        })).ToList();
+    }
 
     /// <summary>
     /// The filter field a column maps to, or null if the column can't be
