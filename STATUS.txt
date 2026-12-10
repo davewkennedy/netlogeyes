@@ -67,4 +67,8 @@ Analysis/RecentAddresses.cs (stubs).
        6.5+ is AGPL). Inter font embedded (OFL). 246 tests.
 [done] Bobby: PDF export dialog, CSV export, filter import/export with
        conflict review (mockups 05b/05c), recent-IP picker (210835c).
-[wip ] Peggy: review milestone 3 and re-check the milestone 2 fixes.
+[done] Peggy: PASS WITH NOTES. All 11 milestone-2 bugs verified fixed.
+       New: CSV formula guard missed parsed columns (security); shutdown
+       blocks during import/export and leaves .part files; no single-
+       instance guard; import edge cases; PDF row caps.
+[wip ] Dale: Core fixes. Bobby: App fixes incl. shutdown + single instance.
