@@ -124,13 +124,13 @@ public class PdfZoneTests
     {
         var all = new List<string>();
         void Para(Paragraph p) => all.AddRange(p.Elements.OfType<Text>().Select(t => t.Content));
-        foreach (Section s in d.Sections)
-            foreach (var e in s.Elements)
+        foreach (var s in d.Sections.OfType<Section>())
+            foreach (var e in s.Elements.OfType<DocumentObject>())
             {
                 if (e is Paragraph p) Para(p);
                 if (e is Table t)
-                    foreach (Row r in t.Rows)
-                        foreach (Cell c in r.Cells)
+                    foreach (var r in t.Rows.OfType<Row>())
+                        foreach (var c in r.Cells.OfType<Cell>())
                             foreach (var p2 in c.Elements.OfType<Paragraph>()) Para(p2);
             }
         return all;

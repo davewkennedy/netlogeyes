@@ -108,4 +108,17 @@ Judgement calls so far (for David's review):
        one bad IP drops all saved filters; 8.7.3 default filter scope
        missing; settings saved only at shutdown. Plus doc gaps and nits.
        Single-instance guard needs one hand test by David.
-[wip ] Dale + Bobby: final-review fixes.
+[done] Dale (e87ad1c) + Bobby (3adb3d0, bf7afbe): final-review fixes.
+       Masking through one Display helper with a Shots leak walker (~25K
+       texts); settings auto-save; 8.7.3 filter scope; "See its lines";
+       tolerant filter load with a banner; PDF zone; owner-file single
+       instance. 327 tests.
+
+PoC COMPLETE 2026-12-10. All four milestones done and reviewed.
+For David to review: the judgement calls above, plus these from Bobby:
+- Typed text (search, Exclude) is never masked; recent-visitor pick fills
+  the full IP on purpose.
+- "See its lines" on a bot turns People only off for the session.
+- Excluded addresses always apply Everywhere.
+- Fall-back hour: typed start = first 01:30, end = second (widest range).
+To try by hand: start two copies (single instance).
