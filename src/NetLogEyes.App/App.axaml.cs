@@ -22,6 +22,7 @@ public partial class App : Application
             desktop.MainWindow = new MainWindow { DataContext = vm };
             desktop.ShutdownRequested += (_, _) =>
             {
+                vm.Shutdown();   // a running recheck stops; Dispose then waits for it to let go
                 settings.Save(AppPaths.SettingsFile);
                 data.Dispose();
             };

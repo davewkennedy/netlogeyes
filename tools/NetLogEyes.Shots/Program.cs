@@ -57,7 +57,27 @@ void Page(Action show)
     Pump(vm.RefreshNowAsync(), 300);
 }
 
-Pump(vm.StartAsync(), 500);
+// Start-up. A database imported under older rules is rechecked first:
+// catch its banner if it shows (a fresh import never needs one).
+var start = vm.StartAsync();
+bool sawRecheck = false;
+while (!start.IsCompleted)
+{
+    Dispatcher.UIThread.RunJobs();
+    AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    if (!sawRecheck && vm.RecheckText is not null)
+    {
+        sawRecheck = true;
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        win.CaptureRenderedFrame()!.Save(Path.Combine(args[1], "00-recheck-banner.png"));
+        Console.WriteLine("recheck banner seen: " + vm.RecheckText);
+    }
+    Thread.Sleep(5);
+}
+Pump(ms: 500);
+var site = vm.SelectedSite;
+Console.WriteLine(site is null ? "no site" : "needs recheck after start: " + data.Store.NeedsRecheck(site.Id));
 Shot("01-overview-dark");
 vm.PeopleOnly = false;
 Shot("02-overview-with-bots");
@@ -178,6 +198,11 @@ Check(promoted.Count == 1 && promoted[0].Filter.Lifetime == FilterLifetime.Alway
 vm.RemoveFilter(promoted[0]);
 vm.ConfirmYesCommand.Execute(null);
 Check(!vm.Filters.Any(c => c.Filter.Value == "203.0.113.77"), "Delete after Yes");
+vm.NewExcludedAddress = "198.51.100";
+vm.AddExcludedAddressCommand.Execute(null);
+Check(vm.ExcludedError?.Contains("\"198.51.100.\"") == true && vm.ExcludedError.Contains("198.51.100.0/24"),
+    "a short address suggests the prefix and the range: " + vm.ExcludedError);
+vm.NewExcludedAddress = "";
 
 Page(() => vm.ShowBotsCommand.Execute(null));
 var group = vm.Bots.TopBots.FirstOrDefault(b => b.Row.Label == VisitorLabel.LikelyBot);

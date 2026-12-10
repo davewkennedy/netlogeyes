@@ -83,6 +83,16 @@
         <TextBlock Text="{Binding FilterFileError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
       </Border>
 
+      <!-- Recheck after a rules change (Core LogStore.Recheck): the numbers below may still be the old ones. -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
+              Margin="0,0,0,8" IsVisible="{Binding RecheckText, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding RecheckText}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+                     VerticalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+
       <!-- Filter bar -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
         <Button DockPanel.Dock="Right" Content="Clear filters" VerticalAlignment="Top"

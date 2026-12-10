@@ -543,7 +543,11 @@ public sealed partial class MainViewModel : ObservableObject
         var text = NewExcludedAddress.Trim();
         if (!IpRange.TryParse(text, out _))
         {
-            ExcludedError = "Enter an address (198.51.100.7), a range (198.51.100.0/24) or a prefix (198.51.100.).";
+            // "198.51.100" is ambiguous (Core no longer guesses): offer both readings.
+            ExcludedError = System.Text.RegularExpressions.Regex.IsMatch(text, @"^\d{1,3}(\.\d{1,3}){1,2}$")
+                ? $"\"{text}\" isn't a whole address. For every address that starts with it, type \"{text}.\""
+                  + (text.Count(ch => ch == '.') == 2 ? $" (or the range \"{text}.0/24\")." : ".")
+                : "Enter an address (198.51.100.7), a range (198.51.100.0/24) or a prefix (198.51.100.).";
             return;
         }
         ExcludedError = null;
@@ -732,8 +736,64 @@ public sealed partial class MainViewModel : ObservableObject
         _starting = false;
         if (SelectedSite is null) Page = SourcesPage;
         Refresh();
-        // Pick up lines written since last time (REQUIREMENTS 5).
+        // Data imported under older detection rules is brought up to date
+        // first (Core's LogStore.Recheck), then new lines are picked up
+        // (REQUIREMENTS 5).
+        if (await RecheckAsync()) Refresh();
+        if (_shutdown.IsCancellationRequested) return;
         if (LogSources.Count > 0) await ImportAllAsync();
+    }
+
+    private readonly CancellationTokenSource _shutdown = new();
+
+    /// <summary>The app is closing: stop a running recheck (it is redone next start).</summary>
+    public void Shutdown() => _shutdown.Cancel();
+
+    /// <summary>"Updating bot detection for existing data..." while a recheck runs.</summary>
+    [ObservableProperty] private string? _recheckText;
+
+    /// <summary>Rechecks every site whose data was classified under older rules. True if any was.</summary>
+    public async Task<bool> RecheckAsync()
+    {
+        bool any = false;
+        foreach (var site in Sites.ToList())
+        {
+            var ct = _shutdown.Token;
+            if (ct.IsCancellationRequested) break;
+            try
+            {
+                if (!await _data.RunAsync(d => d.Store.NeedsRecheck(site.Id))) continue;
+                any = true;
+                Busy = true;
+                string head = "Updating bot detection for existing data" + (Sites.Count > 1 ? $" ({site.Name})" : "");
+                RecheckText = head + "...";
+                var progress = new Progress<RecheckProgress>(p =>
+                {
+                    var step = p.Total > 1 ? $"{p.Step}: {p.Done:N0} of {p.Total:N0}" : p.Step;
+                    RecheckText = $"{head}... {step}";
+                    ImportText = step;
+                });
+                var r = await _data.RunAsync(d => d.Store.Recheck(site.Id, progress, ct));
+                ImportText = $"Bot detection updated for {site.Name}: {r.VisitorsRechecked:N0} visitors rechecked "
+                             + $"in {r.Elapsed.TotalSeconds:N1} s.";
+            }
+            catch (OperationCanceledException)
+            {
+                break;   // closing; Core leaves the site marked, so it runs again next start
+            }
+            catch (Exception e) when (e is IOException or InvalidOperationException
+                                           or Microsoft.Data.Sqlite.SqliteException)
+            {
+                ImportText = "Updating bot detection stopped: " + e.Message;
+                Status = "Updating bot detection stopped (see Log sources)";
+            }
+            finally
+            {
+                Busy = false;
+                RecheckText = null;
+            }
+        }
+        return any;
     }
 
     // ------------------------------------------------------------ refresh
