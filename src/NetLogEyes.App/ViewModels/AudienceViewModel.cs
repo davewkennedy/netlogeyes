@@ -8,13 +8,13 @@ namespace NetLogEyes.App.ViewModels;
 
 /// <summary>A row of the browser versions table (REQUIREMENTS 6.5).</summary>
 public sealed record VersionItem(string Browser, string Version, long Visits, string Share, double BarWidth,
-    IReadOnlyList<MenuChoice> Menu)
+    RowFilter Filter) : IFilterableRow
 {
     public string VisitsText => Visits.ToString("N0");
 }
 
-/// <summary>A row of the errors table (REQUIREMENTS 6.6).</summary>
-public sealed record ErrorItem(string Page, int Status, long Count, long FromBots, IReadOnlyList<MenuChoice> Menu)
+/// <summary>A row of the errors table (REQUIREMENTS 6.6). Click = that page.</summary>
+public sealed record ErrorItem(string Page, int Status, long Count, long FromBots, RowFilter Filter) : IFilterableRow
 {
     public string StatusText => Status.ToString();
     public string CountText => Count.ToString("N0");
@@ -73,7 +73,7 @@ public sealed partial class AudienceViewModel : ObservableObject
     partial void OnErrorsUnavailableChanged(bool value) => OnPropertyChanged(nameof(ErrorsEmptyText));
 
     private sealed record Snapshot(
-        long Visits, IReadOnlyList<Ranked> Browsers, IReadOnlyList<Ranked> Systems, IReadOnlyList<Ranked> Devices,
+        long[] Visits, IReadOnlyList<Ranked> Browsers, IReadOnlyList<Ranked> Systems, IReadOnlyList<Ranked> Devices,
         long[]? Hours, long[]? Weekdays, (long New, long Returning)? NewReturning,
         IReadOnlyList<Ranked>? Landing, IReadOnlyList<VersionRow>? Versions, IReadOnlyList<ErrorRow>? Errors);
 
@@ -84,27 +84,33 @@ public sealed partial class AudienceViewModel : ObservableObject
         {
             var q = info.Scope;
             var a = d.Analytics;
+            // Lists of one field ignore Show-only filters on that field (ScopeInfo.Facet);
+            // their shares are of the visits in that same scope.
+            var qb = info.Facet(FilterField.Browser);
+            var qo = info.Facet(FilterField.Os);
+            var qd = info.Facet(FilterField.Device);
+            var qp = info.Facet(FilterField.Page);
             return new Snapshot(
-                a.Totals(q).Visits,
-                a.AgentBreakdown(q, "browser", 6),
-                a.AgentBreakdown(q, "os", 6),
-                a.AgentBreakdown(q, "device", 4),
+                new[] { a.Totals(qb).Visits, a.Totals(qo).Visits, a.Totals(qd).Visits },
+                a.AgentBreakdown(qb, "browser", 6),
+                a.AgentBreakdown(qo, "os", 6),
+                a.AgentBreakdown(qd, "device", 4),
                 Panel.Try(() => a.VisitsByHour(q, info.Zone)),
                 Panel.Try(() => a.VisitsByWeekday(q, info.Zone)),
                 Panel.TryValue(() => a.NewVsReturning(q)),
-                Panel.Try(() => a.LandingPages(q, 10)),
-                Panel.Try(() => a.BrowserVersions(q, 12)),
-                Panel.Try(() => a.Errors(q, 25)));
+                Panel.Try(() => a.LandingPages(qp, 10)),
+                Panel.Try(() => a.BrowserVersions(qb, 12)),
+                Panel.Try(() => a.Errors(qp, 25)));
         });
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
-            Action<FilterField, string, FilterAction> filter = _main.AddFilter;
-            Browsers.Set(snap.Browsers, FilterField.Browser, filter, snap.Visits);
-            Systems.Set(snap.Systems, FilterField.Os, filter, snap.Visits);
-            Devices.Set(snap.Devices, FilterField.Device, filter, snap.Visits);
-            LandingPages.Set(snap.Landing, FilterField.Page, filter);
+            var main = _main;
+            Browsers.Set(snap.Browsers, FilterField.Browser, main, snap.Visits[0]);
+            Systems.Set(snap.Systems, FilterField.Os, main, snap.Visits[1]);
+            Devices.Set(snap.Devices, FilterField.Device, main, snap.Visits[2]);
+            LandingPages.Set(snap.Landing, FilterField.Page, main);
 
             Hours = snap.Hours;
             HoursUnavailable = snap.Hours is null;
@@ -127,12 +133,11 @@ public sealed partial class AudienceViewModel : ObservableObject
             Versions = versions.Select(v => new VersionItem(v.Browser, v.Version, v.Visits,
                 vall > 0 ? ((double)v.Visits / vall).ToString("P0") : "",
                 vmax > 0 ? Math.Max(2, 120.0 * v.Visits / vmax) : 2,
-                FilterMenu.For(filter, (FilterField.Browser, v.Browser)))).ToList();
+                main.Row((FilterField.Browser, v.Browser)))).ToList();
 
             ErrorsUnavailable = snap.Errors is null;
             Errors = (snap.Errors ?? Array.Empty<ErrorRow>()).Select(e => new ErrorItem(e.Page, e.Status, e.Count,
-                e.FromBots, FilterMenu.For(filter, (FilterField.Page, e.Page),
-                    (FilterField.Status, e.Status.ToString())))).ToList();
+                e.FromBots, main.Row((FilterField.Page, e.Page), (FilterField.Status, e.Status.ToString())))).ToList();
         });
     }
 }

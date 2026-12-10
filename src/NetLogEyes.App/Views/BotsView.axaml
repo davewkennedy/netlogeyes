@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
              x:Class="NetLogEyes.App.Views.BotsView"
              x:DataType="vm:BotsViewModel">
   <!-- Bots (REQUIREMENTS 7): docs/concept-mockups/png/03-bots.png -->
@@ -19,10 +20,10 @@
         </ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate>
           <DataTemplate DataType="vm:LabelTile">
-            <Border Classes="tile" Margin="0,0,10,0" Tapped="Tile_Tapped"
+            <Border Classes="tile" Margin="0,0,10,0" PointerPressed="Tile_Pressed"
                     ToolTip.Tip="Click to list these visitors; right-click to filter every screen">
               <Border.ContextMenu>
-                <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
               </Border.ContextMenu>
               <DockPanel>
                 <Border DockPanel.Dock="Top" Classes="strip" Classes.known="{Binding IsKnown}"
@@ -44,7 +45,7 @@
         <Border Classes="panel" VerticalAlignment="Top">
           <StackPanel Spacing="4">
             <DockPanel>
-              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="right-click to filter"/>
+              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="click to show only; right-click for more"/>
               <TextBlock Classes="h" Text="Top bots"/>
             </DockPanel>
             <TextBlock Classes="muted" Text="{Binding TopBotsEmptyText}" IsVisible="{Binding TopBotsEmpty}"/>
@@ -58,9 +59,9 @@
             <ItemsControl ItemsSource="{Binding TopBots}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:BotItem">
-                  <Border Classes="row line" Background="Transparent" Padding="6,5">
+                  <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,5">
                     <Border.ContextMenu>
-                      <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                      <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                     </Border.ContextMenu>
                     <Grid ColumnDefinitions="*,96,70,80,96">
                       <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
@@ -97,7 +98,7 @@
             <StackPanel>
               <TextBlock Classes="h" Margin="0" Text="Who's visiting, and why we think so"/>
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Right-click a visitor for Show only / Hide. Change the label with Override; your choice is saved and used on every screen."/>
+                         Text="Click a visitor to show only its IP; right-click to hide, clear or filter by agent. Override changes the label; your choice is saved and used on every screen."/>
             </StackPanel>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0"/>
@@ -114,9 +115,9 @@
           <ItemsControl ItemsSource="{Binding Visitors}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:VisitorItem">
-                <Border Classes="row line" Background="Transparent" Padding="6,6">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,6">
                   <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                   </Border.ContextMenu>
                   <Grid ColumnDefinitions="2*,100,3*,76,60,96,124">
                     <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding AgentToolTip}">

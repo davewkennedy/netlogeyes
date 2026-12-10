@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
              x:Class="NetLogEyes.App.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
@@ -32,6 +33,7 @@
           <SolidColorBrush x:Key="UnsureBgBrush" Color="#262C36"/>
           <SolidColorBrush x:Key="CodeBgBrush" Color="#0B0E13"/>
           <SolidColorBrush x:Key="KnownFgBrush" Color="#F4A26B"/>
+          <SolidColorBrush x:Key="SelBgBrush" Color="#133A36"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="BgBrush" Color="#F7F8FA"/>
@@ -58,6 +60,7 @@
           <SolidColorBrush x:Key="UnsureBgBrush" Color="#EEF1F5"/>
           <SolidColorBrush x:Key="CodeBgBrush" Color="#F1F3F6"/>
           <SolidColorBrush x:Key="KnownFgBrush" Color="#B4561A"/>
+          <SolidColorBrush x:Key="SelBgBrush" Color="#D7F1EE"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -209,6 +212,14 @@
       <Setter Property="Command" Value="{Binding Command}"/>
       <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
     </Style>
+
+    <!-- A row whose value is shown-only (click to filter). Last, so it wins over .line. -->
+    <Style Selector="Border.row.selected">
+      <Setter Property="Background" Value="{DynamicResource SelBgBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="4"/>
+    </Style>
   </Application.Styles>
 
   <Application.DataTemplates>
@@ -225,10 +236,10 @@
           <ItemsControl ItemsSource="{Binding Rows}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:RankedRow">
-                <Border Classes="row" Background="Transparent" CornerRadius="4" Padding="6,3"
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row" Background="Transparent" CornerRadius="4" Padding="6,3"
                         ToolTip.Tip="{Binding ToolTip}">
                   <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                   </Border.ContextMenu>
                   <Grid ColumnDefinitions="*,Auto">
                     <Border HorizontalAlignment="Left" Width="{Binding BarWidth}" Height="18"

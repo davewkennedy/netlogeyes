@@ -9,6 +9,9 @@
         Title="NetLogEyes"
         Width="1360" Height="900" MinWidth="980" MinHeight="640"
         Background="{DynamicResource BgBrush}">
+  <Window.KeyBindings>
+    <KeyBinding Gesture="Ctrl+Z" Command="{Binding UndoClearCommand}"/>
+  </Window.KeyBindings>
 
   <Grid ColumnDefinitions="200,*">
 
@@ -39,7 +42,9 @@
     </Border>
 
     <!-- Data screens: one top bar and filter bar shared by all of them. -->
-    <DockPanel Grid.Column="1" Margin="20,14,20,0" IsVisible="{Binding IsDataPage}">
+    <!-- Empty space here (panel backgrounds, titles, charts) clears filters: see MainWindow.axaml.cs. -->
+    <Border Grid.Column="1" x:Name="DataArea" Background="Transparent" Padding="20,14,20,0" IsVisible="{Binding IsDataPage}">
+    <DockPanel>
       <!-- Top bar -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
@@ -80,19 +85,28 @@
 
       <!-- Filter bar -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-        <Button DockPanel.Dock="Right" Content="Clear session filters" VerticalAlignment="Top"
-                Command="{Binding ClearSessionFiltersCommand}" IsVisible="{Binding HasFilters}"/>
+        <Button DockPanel.Dock="Right" Content="Clear filters" VerticalAlignment="Top"
+                Command="{Binding ClearAllFiltersCommand}" IsVisible="{Binding HasClearable}"
+                ToolTip.Tip="Remove this session's filters and turn On Demand ones off. Always On filters stay."/>
+        <!-- After a clear: undo for about 10 s (Ctrl+Z works too). -->
+        <Border DockPanel.Dock="Right" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,2,4,2"
+                Margin="0,0,8,0" VerticalAlignment="Top" IsVisible="{Binding CanUndo}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="Filters cleared" VerticalAlignment="Center" Foreground="{DynamicResource WarnFgBrush}"/>
+            <Button Content="Undo" Padding="8,2" Command="{Binding UndoClearCommand}" ToolTip.Tip="Ctrl+Z"/>
+          </StackPanel>
+        </Border>
         <TextBlock DockPanel.Dock="Left" Classes="muted" Text="Filters" Margin="0,4,10,0" VerticalAlignment="Top"/>
         <Panel>
           <TextBlock Classes="muted" Margin="0,4,0,0" IsVisible="{Binding !HasFilters}"
-                     Text="None. Right-click any row below to show only that, or hide it."/>
+                     Text="None. Click a row to show only that; right-click to hide or clear. Click empty space to clear filters."/>
           <ItemsControl ItemsSource="{Binding Filters}">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:FilterChip">
-                <Border Classes="chip" Classes.off="{Binding !Enabled}" Classes.hide="{Binding IsHide}"
+                <Border Classes="chip" PointerPressed="Chip_Pressed" Classes.off="{Binding !Enabled}" Classes.hide="{Binding IsHide}"
                         Classes.show="{Binding IsShowOnly}" ToolTip.Tip="{Binding ToolTip}">
                   <Border.ContextMenu>
                     <ContextMenu>
@@ -197,6 +211,7 @@
         <Panel IsVisible="{Binding IsRawLog}"><v:RawLogView DataContext="{Binding RawLog}"/></Panel>
       </Panel>
     </DockPanel>
+    </Border>
 
     <!-- Log sources -->
     <ScrollViewer Grid.Column="1" IsVisible="{Binding IsSources}">

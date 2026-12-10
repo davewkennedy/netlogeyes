@@ -22,13 +22,24 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
     /// <summary>The same scope with people-only switched off (bot screens).</summary>
     public QueryScope WithBots => With(people: false);
 
-    private QueryScope With(bool? forRawLog = null, bool? people = null) => new()
+    /// <summary>
+    /// The scope for a panel that lists values of <paramref name="field"/>:
+    /// Show-only filters on that field are left out, so the panel still lists
+    /// the other values (to click instead, or Ctrl+click to add) with the
+    /// shown-only ones marked selected. Hide filters still apply.
+    /// </summary>
+    public QueryScope Facet(FilterField field, bool? people = null) =>
+        With(people: people, filters: Scope.Filters
+            .Where(f => !(f.Field == field && f.Action == FilterAction.ShowOnly)).ToList());
+
+    private QueryScope With(bool? forRawLog = null, bool? people = null,
+        IReadOnlyList<FilterDefinition>? filters = null) => new()
     {
         SiteId = Scope.SiteId,
         FromUtc = Scope.FromUtc,
         ToUtc = Scope.ToUtc,
         PeopleOnly = people ?? Scope.PeopleOnly,
-        Filters = Scope.Filters,
+        Filters = filters ?? Scope.Filters,
         ForRawLog = forRawLog ?? Scope.ForRawLog,
     };
 

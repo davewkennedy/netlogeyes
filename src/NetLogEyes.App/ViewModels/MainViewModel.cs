@@ -139,6 +139,7 @@ public sealed partial class MainViewModel : ObservableObject
         FilterFileError = load.Error;
         foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
         OnPropertyChanged(nameof(HasFilters));
+        OnPropertyChanged(nameof(HasClearable));
         OnPropertyChanged(nameof(ExcludedAddresses));
     }
 
@@ -231,9 +232,120 @@ public sealed partial class MainViewModel : ObservableObject
         FiltersChanged(saveFile: chip.IsSaved);
     }
 
-    [RelayCommand]
-    private void ClearSessionFilters()
+    // ------------------------------------------------ click to filter
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private IEnumerable<FilterChip> On(FilterField field, string value) =>
+        Filters.Where(c => c.Enabled && c.Filter.Field == field && Same(c.Filter.Value, value));
+
+    /// <summary>The value is shown-only right now (the row looks selected).</summary>
+    public bool IsShownOnly(FilterField field, string value) =>
+        On(field, value).Any(c => c.Filter.Action == FilterAction.ShowOnly);
+
+    /// <summary>Some active filter is on exactly this value.</summary>
+    public bool IsFiltered(FilterField field, string value) => On(field, value).Any();
+
+    /// <summary>
+    /// What a row does when clicked: Show only the first value; the menu
+    /// offers Clear this filter, Clear all filters, then Show only / Hide for
+    /// each value.
+    /// </summary>
+    public RowFilter Row(params (FilterField Field, string? Value)[] items)
     {
+        var values = items.Where(i => !string.IsNullOrEmpty(i.Value)).Select(i => (i.Field, Value: i.Value!)).ToList();
+        if (values.Count == 0) return RowFilter.None;
+        var menu = new List<MenuChoice>();
+        foreach (var (f, v) in values.Where(i => IsFiltered(i.Field, i.Value)))
+            menu.Add(new MenuChoice(FilterMenu.ClearText(f, v), new RelayCommand(() => ClearFilter(f, v))));
+        menu.Add(new MenuChoice("Clear all filters", HasClearable ? new RelayCommand(ClearAllFilters) : null));
+        foreach (var (f, v) in values)
+        {
+            menu.Add(new MenuChoice(FilterMenu.ShowOnlyText(f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.ShowOnly))));
+            menu.Add(new MenuChoice(FilterMenu.HideText(f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.Hide))));
+        }
+        var (field, value) = values[0];
+        return new RowFilter(menu, IsShownOnly(field, value), add => ClickFilter(field, value, add));
+    }
+
+    /// <summary>
+    /// Left-click on a row: Show only that value. A different value on the
+    /// same field replaces the session Show-only (Ctrl adds it instead, so
+    /// they OR); the value that is already shown-only turns off. Saved
+    /// filters are never removed, only turned off for this session.
+    /// </summary>
+    public void ClickFilter(FilterField field, string value, bool add)
+    {
+        BeginBatch();
+        try
+        {
+            var shown = Filters.Where(c => c.Enabled && c.Filter.Field == field
+                && c.Filter.Action == FilterAction.ShowOnly).ToList();
+            var same = shown.Where(c => Same(c.Filter.Value, value)).ToList();
+            if (same.Count > 0)
+            {
+                foreach (var c in same) TurnOff(c);
+            }
+            else
+            {
+                if (!add) foreach (var c in shown.Where(c => c.IsSession)) Filters.Remove(c);
+                // A Hide on this value can't stand with Show only on it.
+                foreach (var c in On(field, value).Where(c => c.Filter.Action == FilterAction.Hide).ToList()) TurnOff(c);
+                var off = Filters.FirstOrDefault(c => !c.Enabled && c.IsSession && c.Filter.Field == field
+                    && c.Filter.Action == FilterAction.ShowOnly && Same(c.Filter.Value, value));
+                if (off is not null) off.Enabled = true;
+                else Filters.Add(new FilterChip(new FilterDefinition
+                    { Field = field, Value = value, Action = FilterAction.ShowOnly }, this));
+            }
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
+    }
+
+    /// <summary>Session filters go; saved ones only turn off for this session (8.6.5).</summary>
+    private void TurnOff(FilterChip chip)
+    {
+        if (chip.IsSession) Filters.Remove(chip);
+        else chip.Enabled = false;
+    }
+
+    /// <summary>Right-click "Clear this filter": every active filter on exactly this value.</summary>
+    public void ClearFilter(FilterField field, string value)
+    {
+        BeginBatch();
+        try
+        {
+            foreach (var c in On(field, value).ToList()) TurnOff(c);
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
+    }
+
+    /// <summary>Something "Clear all" would change: a session filter, or an On Demand one that is on.</summary>
+    public bool HasClearable => Filters.Any(c => c.IsSession
+        || (c.Filter.Lifetime == FilterLifetime.OnDemand && c.Enabled));
+
+    // Undo for the last clear: every filter as it was, with its on/off state.
+    private List<(FilterDefinition Filter, bool Enabled)>? _undo;
+    private DispatcherTimer? _undoTimer;
+    [ObservableProperty] private bool _canUndo;
+
+    /// <summary>
+    /// Click on empty space, "Clear all filters", "Clear filters": removes
+    /// session filters and turns On Demand ones off. Always On filters (and
+    /// so excluded addresses) and the filter file are never touched.
+    /// </summary>
+    [RelayCommand]
+    public void ClearAllFilters()
+    {
+        if (!HasClearable) return;
+        var before = Filters.Select(c => (c.Filter.Clone(), c.Enabled)).ToList();
         BeginBatch();
         try
         {
@@ -245,10 +357,48 @@ public sealed partial class MainViewModel : ObservableObject
         {
             EndBatch();
         }
+        // After FiltersChanged, which forgets any older undo.
+        _undo = before;
+        CanUndo = true;
+        _undoTimer?.Stop();
+        _undoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        _undoTimer.Tick += (_, _) => { _undoTimer?.Stop(); CanUndo = false; };
+        _undoTimer.Start();
+    }
+
+    /// <summary>"Undo" in the filter bar, or Ctrl+Z: brings back what the last clear removed.</summary>
+    [RelayCommand]
+    public void UndoClear()
+    {
+        if (_undo is not { } before) return;
+        _undo = null;
+        BeginBatch();
+        try
+        {
+            Filters.Clear();
+            foreach (var (f, on) in before)
+            {
+                var copy = f.Clone();
+                copy.Enabled = on;
+                Filters.Add(new FilterChip(copy, this));
+            }
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
     }
 
     public void FiltersChanged(bool saveFile)
     {
+        if (_batch == 0)
+        {
+            // Any other change to the filters makes the undo stale.
+            _undo = null;
+            CanUndo = false;
+            _undoTimer?.Stop();
+        }
         if (_batch > 0)
         {
             _batchChanged = true;
@@ -257,6 +407,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (saveFile) SaveFilterFile();
         OnPropertyChanged(nameof(HasFilters));
+        OnPropertyChanged(nameof(HasClearable));
         OnPropertyChanged(nameof(ExcludedAddresses));
         RawLog.FiltersChanged();
         Refresh();
@@ -463,12 +614,13 @@ public sealed partial class MainViewModel : ObservableObject
             return new Snapshot(
                 kpis,
                 d.Analytics.VisitsPerDay(q, info.Zone, info.FirstDay, info.LastDay),
-                d.Analytics.TopPages(q, 12),
-                d.Analytics.Sources(q, 10),
-                d.Analytics.ReferrerHosts(q, 10),
-                d.Analytics.AgentBreakdown(q, "browser", 8),
-                d.Analytics.AgentBreakdown(q, "os", 8),
-                d.Analytics.AgentBreakdown(q, "device", 6));
+                // Each list ignores Show-only filters on its own field (ScopeInfo.Facet).
+                d.Analytics.TopPages(info.Facet(FilterField.Page), 12),
+                d.Analytics.Sources(info.Facet(FilterField.ReferrerGroup), 10),
+                d.Analytics.ReferrerHosts(info.Facet(FilterField.ReferrerHost), 10),
+                d.Analytics.AgentBreakdown(info.Facet(FilterField.Browser), "browser", 8),
+                d.Analytics.AgentBreakdown(info.Facet(FilterField.Os), "os", 8),
+                d.Analytics.AgentBreakdown(info.Facet(FilterField.Device), "device", 6));
         });
 
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -476,12 +628,12 @@ public sealed partial class MainViewModel : ObservableObject
             if (version != _refreshVersion) return; // a newer refresh is on its way
             Kpis = snap.Kpis;
             Days = snap.Days;
-            TopPages.Set(snap.Pages, FilterField.Page, AddFilter);
-            SourcesPanel.Set(snap.Sources, FilterField.ReferrerGroup, AddFilter);
-            Referrers.Set(snap.Referrers, FilterField.ReferrerHost, AddFilter);
-            Browsers.Set(snap.Browsers, FilterField.Browser, AddFilter);
-            Systems.Set(snap.Systems, FilterField.Os, AddFilter);
-            Devices.Set(snap.Devices, FilterField.Device, AddFilter);
+            TopPages.Set(snap.Pages, FilterField.Page, this);
+            SourcesPanel.Set(snap.Sources, FilterField.ReferrerGroup, this);
+            Referrers.Set(snap.Referrers, FilterField.ReferrerHost, this);
+            Browsers.Set(snap.Browsers, FilterField.Browser, this);
+            Systems.Set(snap.Systems, FilterField.Os, this);
+            Devices.Set(snap.Devices, FilterField.Device, this);
         });
     }
 }

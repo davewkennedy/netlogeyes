@@ -5,11 +5,44 @@ using NetLogEyes.Core.Filtering;
 
 namespace NetLogEyes.App.ViewModels;
 
+/// <summary>
+/// What clicking a row does: left-click = Show only its value (Ctrl adds),
+/// right-click = the menu. Built by <see cref="MainViewModel.Row"/>, which
+/// knows the current filters (for the selected look and "Clear this filter").
+/// </summary>
+public sealed class RowFilter
+{
+    private readonly Action<bool>? _click;
+
+    public RowFilter(IReadOnlyList<MenuChoice> menu, bool isSelected, Action<bool>? click)
+    {
+        Menu = menu;
+        IsSelected = isSelected;
+        _click = click;
+    }
+
+    public static RowFilter None { get; } = new(FilterMenu.None, false, null);
+
+    public IReadOnlyList<MenuChoice> Menu { get; }
+    /// <summary>This row's value is shown-only right now.</summary>
+    public bool IsSelected { get; }
+    public bool CanClick => _click is not null;
+
+    /// <summary>Left-click; <paramref name="add"/> = Ctrl held (add to the field instead of replacing).</summary>
+    public void Click(bool add) => _click?.Invoke(add);
+}
+
+/// <summary>A row that filters when clicked (see Controls.RowClick).</summary>
+public interface IFilterableRow
+{
+    RowFilter Filter { get; }
+}
+
 /// <summary>One row of a ranked panel (top pages, sources, browsers...).</summary>
-public sealed partial class RankedRow : ObservableObject
+public sealed partial class RankedRow : ObservableObject, IFilterableRow
 {
     public RankedRow(string name, long count, long max, FilterField? field,
-        Action<FilterField, string, FilterAction> filter, long total = 0, int index = 0)
+        MainViewModel main, long total = 0, int index = 0)
     {
         Name = name;
         Count = count;
@@ -17,8 +50,10 @@ public sealed partial class RankedRow : ObservableObject
         Total = total;
         Index = index;
         Field = field;
-        Menu = field is { } f ? FilterMenu.For(f, name, filter) : FilterMenu.None;
+        Filter = field is { } f ? main.Row((f, name)) : RowFilter.None;
     }
+
+    public RowFilter Filter { get; }
 
     public string Name { get; }
     public long Count { get; }
@@ -35,8 +70,6 @@ public sealed partial class RankedRow : ObservableObject
     public bool Sw1 => Index == 1;
     public bool Sw2 => Index >= 2;
     public FilterField? Field { get; }
-    /// <summary>Right-click menu: Show only / Hide (REQUIREMENTS 8.2).</summary>
-    public IReadOnlyList<MenuChoice> Menu { get; }
 }
 
 /// <summary>A titled list of ranked rows.</summary>
@@ -69,14 +102,13 @@ public sealed partial class RankedPanel : ObservableObject
     partial void OnUnavailableChanged(bool value) => OnPropertyChanged(nameof(EmptyText));
 
     /// <summary>Fills the panel. Null items = the query isn't available yet.</summary>
-    public void Set(IReadOnlyList<Ranked>? items, FilterField? field,
-        Action<FilterField, string, FilterAction> filter, long total = 0)
+    public void Set(IReadOnlyList<Ranked>? items, FilterField? field, MainViewModel main, long total = 0)
     {
         Unavailable = items is null;
         items ??= Array.Empty<Ranked>();
         long max = items.Count == 0 ? 0 : items.Max(i => i.Count);
         if (Percent && total <= 0) total = items.Sum(i => i.Count);
-        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, filter, Percent ? total : 0, n)).ToList();
+        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n)).ToList();
     }
 }
 
@@ -97,22 +129,8 @@ public static class FilterMenu
     public static string HideText(FilterField f, string value) =>
         $"Hide {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(value)}\"";
 
-    public static IReadOnlyList<MenuChoice> For(FilterField f, string value,
-        Action<FilterField, string, FilterAction> filter) =>
-        new[]
-        {
-            new MenuChoice(ShowOnlyText(f, value), new RelayCommand(() => filter(f, value, FilterAction.ShowOnly))),
-            new MenuChoice(HideText(f, value), new RelayCommand(() => filter(f, value, FilterAction.Hide))),
-        };
-
-    /// <summary>Menus for several fields of one row, in order. Empty values are skipped.</summary>
-    public static IReadOnlyList<MenuChoice> For(Action<FilterField, string, FilterAction> filter,
-        params (FilterField Field, string? Value)[] items)
-    {
-        var list = items.Where(i => !string.IsNullOrEmpty(i.Value))
-            .SelectMany(i => For(i.Field, i.Value!, filter)).ToList();
-        return list.Count > 0 ? list : None;
-    }
+    public static string ClearText(FilterField f, string value) =>
+        $"Clear the filter on {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(value)}\"";
 
     public static string Short(string s) => s.Length <= 40 ? s : s[..37] + "...";
 }

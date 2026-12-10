@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NetLogEyes.Core.Analysis;
@@ -67,7 +68,87 @@ Shot("04-overview-light");
 vm.IsLight = false;
 vm.ShowSourcesCommand.Execute(null);
 Shot("05-sources");
-vm.ClearSessionFiltersCommand.Execute(null);
+vm.ClearAllFiltersCommand.Execute(null);
+
+// Click to filter, with real pointer and key events (not VM calls), and checks.
+int failures = 0;
+void Check(bool ok, string what)
+{
+    Console.WriteLine((ok ? "CHECK ok   " : "CHECK FAIL ") + what);
+    if (!ok) failures++;
+}
+string Chips() => string.Join(", ", vm.Filters.Select(c => (c.Enabled ? "" : "off:") + c.Filter));
+void ClickAt(Visual target, RawInputModifiers mods = RawInputModifiers.None, MouseButton button = MouseButton.Left)
+{
+    var p = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), win)!.Value;
+    win.MouseMove(p, mods);
+    win.MouseDown(p, button, mods);
+    win.MouseUp(p, button, mods);
+    Pump(ms: 900);
+}
+Border RankedRowBorder(string panel, string name) => win.GetVisualDescendants().OfType<Border>()
+    .First(b => b.Classes.Contains("row") && b.DataContext is RankedRow r && r.Name == name
+        && b.FindAncestorOfType<ContentControl>()?.Content is RankedPanel p && p.Title == panel);
+
+Page(() => vm.ShowOverviewCommand.Execute(null));
+vm.NewExcludedAddress = "203.0.113.250";     // an Always On filter that must survive clears
+vm.AddExcludedAddressCommand.Execute(null);
+Pump(vm.RefreshNowAsync(), 300);
+ClickAt(RankedRowBorder("Top pages", "/blog/"));
+Check(vm.IsShownOnly(FilterField.Page, "/blog/"), "click a page row = show only that page: " + Chips());
+ClickAt(RankedRowBorder("Top pages", "/about/"));
+Check(vm.IsShownOnly(FilterField.Page, "/about/") && !vm.IsShownOnly(FilterField.Page, "/blog/"),
+    "click another page replaces it: " + Chips());
+ClickAt(RankedRowBorder("Top pages", "/blog/"), RawInputModifiers.Control);
+Check(vm.IsShownOnly(FilterField.Page, "/about/") && vm.IsShownOnly(FilterField.Page, "/blog/"),
+    "Ctrl+click adds to the field: " + Chips());
+ClickAt(RankedRowBorder("Browsers", "Chrome"));
+Check(vm.IsShownOnly(FilterField.Browser, "Chrome") && vm.Filters.Count(c => c.Enabled) == 4,
+    "a different field stacks: " + Chips());
+Check(RankedRowBorder("Top pages", "/blog/").Classes.Contains("selected"), "selected row is styled");
+Shot("15-click-filtered");
+ClickAt(RankedRowBorder("Top pages", "/about/"));
+Check(!vm.IsShownOnly(FilterField.Page, "/about/") && vm.IsShownOnly(FilterField.Page, "/blog/"),
+    "click a shown-only row again turns it off: " + Chips());
+var title = win.GetVisualDescendants().OfType<TextBlock>().First(t => t.Classes.Contains("title") && t.IsEffectivelyVisible);
+ClickAt(title, button: MouseButton.Right);
+Check(vm.Filters.Count(c => c.IsSession) == 2, "right-click on empty space does not clear");
+ClickAt(title);
+Check(vm.Filters.All(c => !c.IsSession) && vm.CanUndo, "click on empty space clears session filters: " + Chips());
+Check(vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.Enabled), "Always On excluded address survives");
+Shot("16-cleared-undo");
+win.KeyPress(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, "z");
+win.KeyRelease(Key.Z, RawInputModifiers.Control, PhysicalKey.Z, "z");
+Pump(ms: 900);
+Check(vm.IsShownOnly(FilterField.Page, "/blog/") && vm.IsShownOnly(FilterField.Browser, "Chrome") && !vm.CanUndo,
+    "Ctrl+Z brings them back: " + Chips());
+var combo = win.GetVisualDescendants().OfType<ComboBox>().First(c => c.IsEffectivelyVisible);
+ClickAt(combo);
+Check(vm.Filters.Count(c => c.IsSession) == 2, "a press on a combo box does not clear");
+combo.IsDropDownOpen = false;
+Pump(ms: 600);
+vm.ClearAllFiltersCommand.Execute(null);
+Page(() => vm.ShowBotsCommand.Execute(null));
+var visitorRow = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("row") && b.DataContext is VisitorItem);
+if (visitorRow?.DataContext is VisitorItem visitor)
+{
+    ClickAt(visitorRow);
+    Check(vm.IsShownOnly(FilterField.Ip, visitor.Row.Ip), "click a visitor = show only its IP: " + Chips());
+}
+else Check(false, "visitor rows on Bots");
+vm.ClearAllFiltersCommand.Execute(null);   // a bot IP plus People only leaves no lines
+Page(() => vm.ShowRawLogCommand.Execute(null));
+var line = win.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(i => i.DataContext is RawRowVM);
+if (line?.DataContext is RawRowVM rawRow)
+{
+    int before = vm.Filters.Count;
+    ClickAt(line);
+    Check(rawRow.IsExpanded && vm.Filters.Count == before, "raw log: click a line expands it and keeps filters");
+}
+else Check(false, "raw log lines (the data methods may be stubs)");
+vm.ClearAllFiltersCommand.Execute(null);
+foreach (var c in vm.Filters.Where(c => c.Filter.Value == "203.0.113.250").ToList()) vm.RemoveFilter(c);
+Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 
 // Milestone 2 screens, dark then light.
 Page(() => vm.ShowAudienceCommand.Execute(null));
@@ -102,7 +183,7 @@ foreach (var (column, name, search) in new[] { (RawColumn.Status, "10-raw-log-au
     flyout.Hide();
 }
 
-vm.ClearSessionFiltersCommand.Execute(null);
+vm.ClearAllFiltersCommand.Execute(null);
 vm.IsLight = true;
 Page(() => vm.ShowAudienceCommand.Execute(null));
 Shot("12-audience-light");

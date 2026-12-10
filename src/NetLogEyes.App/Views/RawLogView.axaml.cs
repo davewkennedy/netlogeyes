@@ -21,10 +21,22 @@ public partial class RawLogView : UserControl
     /// <summary>Sort, OK and the like close the heading menu.</summary>
     private void CloseMenu_Click(object? sender, RoutedEventArgs e) => _openHeading?.Flyout?.Hide();
 
-    /// <summary>Click a line: expand or collapse it (REQUIREMENTS 10.7).</summary>
-    private void Line_Tapped(object? sender, TappedEventArgs e)
+    /// <summary>
+    /// Click a line: expand or collapse it (REQUIREMENTS 10.7). Here a click
+    /// means "show detail", not "filter"; handled, so it never clears filters.
+    /// </summary>
+    private void Line_Pressed(object? sender, PointerPressedEventArgs e)
     {
-        if (sender is Control { DataContext: RawRowVM row } && Vm is { } vm) _ = vm.ToggleAsync(row);
+        if (sender is not Control { DataContext: RawRowVM row } c
+            || !e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        if (Vm is { } vm) _ = vm.ToggleAsync(row);
+    }
+
+    /// <summary>Clicks inside an open line (selecting text) are not "empty space".</summary>
+    private void Detail_Pressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is Control c && e.GetCurrentPoint(c).Properties.IsLeftButtonPressed) e.Handled = true;
     }
 
     /// <summary>Right-click a cell: Show only / Hide that value. One menu, built when asked.</summary>

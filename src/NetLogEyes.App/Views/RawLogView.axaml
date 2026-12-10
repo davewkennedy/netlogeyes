@@ -182,7 +182,7 @@
     <Border Classes="panel" Padding="12,10" Margin="0,0,0,14">
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="0,0,0,6"
-                   Text="Click a line for the full detail. Right-click a cell for Show only / Hide. Click a heading to sort or filter by it."/>
+                   Text="Click a line for the full detail. Right-click a cell to show only, hide or clear. Click a heading to sort or filter. Click empty space to clear filters."/>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
           <Button DockPanel.Dock="Right" Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
           <TextBlock Classes="muted" VerticalAlignment="Center">
@@ -235,7 +235,7 @@
                       <StackPanel>
                         <ItemsControl ItemsSource="{Binding Cells}" Background="Transparent" Cursor="Hand"
                                       TextElement.Foreground="{DynamicResource TextBrush}"
-                                      Tapped="Line_Tapped" ContextRequested="Cell_ContextRequested">
+                                      PointerPressed="Line_Pressed" ContextRequested="Cell_ContextRequested">
                           <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                           </ItemsControl.ItemsPanel>
@@ -254,7 +254,7 @@
                         </ItemsControl>
 
                         <!-- The full line (10.7) -->
-                        <Border IsVisible="{Binding IsExpanded}" Padding="8,2,8,12">
+                        <Border IsVisible="{Binding IsExpanded}" Padding="8,2,8,12" Background="Transparent" PointerPressed="Detail_Pressed">
                           <StackPanel Spacing="10">
                             <TextBlock Classes="muted" Text="{Binding DetailMessage}"
                                        IsVisible="{Binding DetailMessage, Converter={x:Static ObjectConverters.IsNotNull}}"/>

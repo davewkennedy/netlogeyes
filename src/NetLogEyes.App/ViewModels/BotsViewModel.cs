@@ -23,13 +23,13 @@ public abstract class LabelStyled
 public sealed class LabelTile : LabelStyled
 {
     public LabelTile(VisitorLabel label, string share, string counts, string blurb,
-        IReadOnlyList<MenuChoice> menu, IRelayCommand list)
+        RowFilter menu, IRelayCommand list)
     {
         Label = label;
         Share = share;
         Counts = counts;
         Blurb = blurb;
-        Menu = menu;
+        Filter = menu;
         ListCommand = list;
     }
 
@@ -38,19 +38,19 @@ public sealed class LabelTile : LabelStyled
     public string Share { get; }
     public string Counts { get; }
     public string Blurb { get; }
-    public IReadOnlyList<MenuChoice> Menu { get; }
+    public RowFilter Filter { get; }
     /// <summary>Click: list the visitors with this label.</summary>
     public IRelayCommand ListCommand { get; }
 }
 
 /// <summary>A row of the top bots table.</summary>
-public sealed class BotItem : LabelStyled
+public sealed class BotItem : LabelStyled, IFilterableRow
 {
-    public BotItem(BotRow row, string lastSeen, IReadOnlyList<MenuChoice> menu)
+    public BotItem(BotRow row, string lastSeen, RowFilter menu)
     {
         Row = row;
         LastSeen = lastSeen;
-        Menu = menu;
+        Filter = menu;
     }
 
     public BotRow Row { get; }
@@ -59,7 +59,7 @@ public sealed class BotItem : LabelStyled
     public string VisitorsText => Row.Visitors.ToString("N0");
     public string RequestsText => Row.Requests.ToString("N0");
     public string LastSeen { get; }
-    public IReadOnlyList<MenuChoice> Menu { get; }
+    public RowFilter Filter { get; }
 }
 
 /// <summary>A choice in a visitor's override box. Label null = Auto (the classifier's call).</summary>
@@ -78,18 +78,18 @@ public sealed record OverrideOption(string Text, VisitorLabel? Label)
 }
 
 /// <summary>A visitor with its label, reason and an override box (REQUIREMENTS 7.2, 7.3).</summary>
-public sealed partial class VisitorItem : ObservableObject
+public sealed partial class VisitorItem : ObservableObject, IFilterableRow
 {
     private readonly BotsViewModel _owner;
     private bool _loading = true;
 
-    public VisitorItem(BotsViewModel owner, VisitorRow row, string ip, string lastSeen, IReadOnlyList<MenuChoice> menu)
+    public VisitorItem(BotsViewModel owner, VisitorRow row, string ip, string lastSeen, RowFilter menu)
     {
         _owner = owner;
         Row = row;
         Ip = ip;
         LastSeen = lastSeen;
-        Menu = menu;
+        Filter = menu;
         _override = OverrideOption.All.First(o => o.Label == (row.Overridden ? row.Label : null));
         _loading = false;
     }
@@ -109,7 +109,7 @@ public sealed partial class VisitorItem : ObservableObject
     public string RequestsText => Row.Requests.ToString("N0");
     public string PagesText => Row.Pages.ToString("N0");
     public string LastSeen { get; }
-    public IReadOnlyList<MenuChoice> Menu { get; }
+    public RowFilter Filter { get; }
     public IReadOnlyList<OverrideOption> Options => OverrideOption.All;
 
     [ObservableProperty] private OverrideOption _override;
@@ -197,24 +197,24 @@ public sealed partial class BotsViewModel : ObservableObject
         var q = info.WithBots;
         var (labels, bots, reasons) = await _data.RunAsync(d => (
             Panel.Try(() => d.Analytics.LabelBreakdown(q)),
-            Panel.Try(() => d.Analytics.TopBots(q, 12)),
+            Panel.Try(() => d.Analytics.TopBots(info.Facet(FilterField.Browser, people: false), 12)),
             Panel.Try(() => BotReasons(d.Analytics, q, 12))));
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
-            Action<FilterField, string, FilterAction> filter = _main.AddFilter;
+            var main = _main;
             TilesUnavailable = labels is null;
-            Tiles = MakeTiles(labels ?? Array.Empty<LabelCount>(), filter);
+            Tiles = MakeTiles(labels ?? Array.Empty<LabelCount>());
             TopBotsUnavailable = bots is null;
             TopBots = (bots ?? Array.Empty<BotRow>()).Select(b => new BotItem(b, When(b.LastSeenUtc, info.Zone),
-                FilterMenu.For(filter, (FilterField.Browser, b.Name)))).ToList();
-            Reasons.Set(reasons, null, filter);
+                main.Row((FilterField.Browser, b.Name)))).ToList();
+            Reasons.Set(reasons, null, main);
         });
         await LoadVisitorsAsync(info, append: false, version);
     }
 
-    private IReadOnlyList<LabelTile> MakeTiles(IReadOnlyList<LabelCount> counts, Action<FilterField, string, FilterAction> filter)
+    private IReadOnlyList<LabelTile> MakeTiles(IReadOnlyList<LabelCount> counts)
     {
         long all = counts.Sum(c => c.Visitors);
         var order = new (VisitorLabel Label, string Blurb)[]
@@ -233,7 +233,7 @@ public sealed partial class BotsViewModel : ObservableObject
                 all > 0 ? ((double)v / all).ToString("P0") : "-",
                 $"{v:N0} visitors · {r:N0} requests",
                 o.Blurb,
-                FilterMenu.For(FilterField.Label, VisitorLabels.Display(o.Label), filter),
+                _main.Row((FilterField.Label, VisitorLabels.Display(o.Label))),
                 new RelayCommand(() => ListFilter = option));
         }).ToList();
     }
@@ -244,7 +244,7 @@ public sealed partial class BotsViewModel : ObservableObject
     private async Task LoadVisitorsAsync(ScopeInfo info, bool append, int? version = null)
     {
         int v = version ?? _version;
-        var q = info.WithBots;
+        var q = info.Facet(FilterField.Ip, people: false); // the list stays clickable after a click
         var option = ListFilter;
         bool botsOnly = option == ListOptions[0];
         int offset = append ? _loaded : 0;
@@ -259,7 +259,7 @@ public sealed partial class BotsViewModel : ObservableObject
             var items = (rows ?? Array.Empty<VisitorRow>())
                 .Where(r => !botsOnly || r.Label != VisitorLabel.Person)
                 .Select(r => new VisitorItem(this, r, IpMask.Show(r.Ip, false), When(r.LastUtc, info.Zone),
-                    FilterMenu.For(_main.AddFilter, (FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent))))
+                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent))))
                 .ToList();
             Visitors = append ? Visitors.Concat(items).ToList() : items;
             CanLoadMore = rows is { Count: PageSize };

@@ -482,13 +482,18 @@ public sealed partial class RawLogViewModel : ObservableObject
     {
         if (cell.Column.Field is not { } f || cell.FilterValue is not { } v) return FilterMenu.None;
         void Add(FilterAction a, FilterScope s) => _main.AddFilter(f, v, a, s);
-        return new[]
+        var menu = new List<MenuChoice>();
+        if (_main.IsFiltered(f, v))
+            menu.Add(new MenuChoice(FilterMenu.ClearText(f, v), new RelayCommand(() => _main.ClearFilter(f, v))));
+        menu.Add(new MenuChoice("Clear all filters", _main.HasClearable ? new RelayCommand(_main.ClearAllFilters) : null));
+        menu.AddRange(new[]
         {
             new MenuChoice(FilterMenu.ShowOnlyText(f, v), new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.Everywhere))),
             new MenuChoice(FilterMenu.HideText(f, v), new RelayCommand(() => Add(FilterAction.Hide, FilterScope.Everywhere))),
             new MenuChoice(FilterMenu.ShowOnlyText(f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.RawLogOnly))),
             new MenuChoice(FilterMenu.HideText(f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.Hide, FilterScope.RawLogOnly))),
-        };
+        });
+        return menu;
     }
 
     /// <summary>The current scope for an autofilter menu, or null before the first load.</summary>

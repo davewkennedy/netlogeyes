@@ -16,7 +16,7 @@
           <StackPanel Spacing="8">
             <StackPanel>
               <TextBlock Classes="h" Text="Device" Margin="0"/>
-              <TextBlock Classes="muted" Text="Desktop vs. phone vs. tablet · right-click to filter"/>
+              <TextBlock Classes="muted" Text="Desktop vs. phone vs. tablet · click to filter"/>
             </StackPanel>
             <c:SegmentBar Height="26" Values="{Binding Devices.Counts}"
                           Brush0="{DynamicResource AccBrush}" Brush1="{DynamicResource Acc2Brush}"
@@ -25,10 +25,10 @@
             <ItemsControl ItemsSource="{Binding Devices.Rows}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:RankedRow">
-                  <Border Classes="row" Background="Transparent" CornerRadius="4" Padding="4,3"
+                  <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row" Background="Transparent" CornerRadius="4" Padding="4,3"
                           ToolTip.Tip="{Binding ToolTip}">
                     <Border.ContextMenu>
-                      <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                      <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                     </Border.ContextMenu>
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="10" Height="10" CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center"
@@ -104,7 +104,7 @@
       <Border Classes="panel">
         <StackPanel Spacing="4">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="right-click a row to filter by browser"/>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="click a row to show only that browser"/>
             <TextBlock Classes="h" Text="Browser versions"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding VersionsEmptyText}" IsVisible="{Binding VersionsEmpty}"/>
@@ -117,9 +117,9 @@
           <ItemsControl ItemsSource="{Binding Versions}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:VersionItem">
-                <Border Classes="row line" Background="Transparent" Padding="8,6">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,6">
                   <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                   </Border.ContextMenu>
                   <Grid ColumnDefinitions="2*,*,2*,90">
                     <TextBlock Classes="td" Text="{Binding Browser}"/>
@@ -142,7 +142,7 @@
       <Border Classes="panel">
         <StackPanel Spacing="4">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="4xx and 5xx · right-click to filter by page or status"/>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="4xx and 5xx · click: that page; right-click: page or status"/>
             <TextBlock Classes="h" Text="Errors"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding ErrorsEmptyText}" IsVisible="{Binding ErrorsEmpty}"/>
@@ -155,9 +155,9 @@
           <ItemsControl ItemsSource="{Binding Errors}">
             <ItemsControl.ItemTemplate>
               <DataTemplate DataType="vm:ErrorItem">
-                <Border Classes="row line" Background="Transparent" Padding="8,5">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
                   <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                   </Border.ContextMenu>
                   <Grid ColumnDefinitions="*,70,90,110">
                     <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}"/>
