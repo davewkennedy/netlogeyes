@@ -101,6 +101,25 @@
     <Style Selector="Button.nav.on">
       <Setter Property="Background" Value="{DynamicResource NavOnBrush}"/>
     </Style>
+    <!-- The main action of a dialog (Save PDF..., Accept all). -->
+    <Style Selector="Button.primary">
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="Foreground" Value="#0B1F1C"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="Foreground" Value="#0B1F1C"/>
+      <Setter Property="Opacity" Value="0.9"/>
+    </Style>
+    <!-- A part of a filter that differs between yours and the import. -->
+    <Style Selector="Border.diff">
+      <Setter Property="Background" Value="{DynamicResource WarnBgBrush}"/>
+    </Style>
+    <Style Selector="Border.diff > TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
     <Style Selector="Border.chip">
       <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>

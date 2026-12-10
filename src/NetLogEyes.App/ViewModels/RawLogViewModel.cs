@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core.Analysis;
+using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Storage;
 
@@ -400,6 +401,97 @@ public sealed partial class RawLogViewModel : ObservableObject
     [ObservableProperty] private bool _canOlder;
     public bool HasMessage => Message is not null;
     partial void OnMessageChanged(string? value) => OnPropertyChanged(nameof(HasMessage));
+
+    // ------------------------------------------------------------- CSV export
+    // Every matching line (not one page), in the visible columns and their
+    // order, sorted as on screen (12.8-12.10).
+
+    [ObservableProperty] private bool _csvOpen;
+    [ObservableProperty] private bool _csvUtc;
+    [ObservableProperty] private bool _csvMask;
+    [ObservableProperty] private bool _csvBusy;
+    [ObservableProperty] private string? _csvText;
+    private CancellationTokenSource? _csvCancel;
+
+    public string CsvZoneApp => "Times as in the app (" + ScopeInfo.ZoneName(_main.Zone) + ")";
+    public string CsvIntro => (Total is { } t ? $"All {t:N0} lines that match" : "All the lines that match")
+        + " the range and filters, not just this page, in the columns shown and their order, sorted as on screen. "
+        + "Times are ISO 8601 with the offset.";
+
+    [RelayCommand]
+    private void OpenCsv()
+    {
+        CsvUtc = _main.UseUtc;
+        CsvMask = _main.MaskIps;
+        CsvText = null;
+        OnPropertyChanged(nameof(CsvZoneApp));
+        OnPropertyChanged(nameof(CsvIntro));
+        CsvOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseCsv()
+    {
+        if (CsvBusy) _csvCancel?.Cancel();
+        else CsvOpen = false;
+    }
+
+    [RelayCommand]
+    private async Task SaveCsvAsync()
+    {
+        if (_main.PickSavePath is not { } pick) return;
+        var path = await pick("Export the raw log as CSV",
+            $"netlogeyes-raw-log-{DateTime.Now:yyyy-MM-dd}.csv", "csv");
+        if (path is not null) await ExportCsvAsync(path);
+    }
+
+    /// <summary>Writes the CSV to <paramref name="path"/>; Cancel stops it and removes the part file.</summary>
+    public async Task<long?> ExportCsvAsync(string path)
+    {
+        if (_info is not { } info) return null;
+        var q = new RawLogQuery { Scope = info.RawLog, SortBy = SortBy, Descending = SortDescending, Offset = 0, Limit = int.MaxValue };
+        var columns = Columns.Select(c => c.Column).ToList();
+        var zone = CsvUtc ? TimeZoneInfo.Utc : _main.Zone;
+        bool mask = CsvMask;
+        using var cts = new CancellationTokenSource();
+        _csvCancel = cts;
+        CsvBusy = true;
+        CsvText = Total is { } t ? $"Writing {t:N0} lines..." : "Writing...";
+        var temp = path + ".part";
+        try
+        {
+            long n = await _data.RunAsync(d =>
+            {
+                using var w = new StreamWriter(temp, false, new System.Text.UTF8Encoding(false));
+                return CsvExport.WriteRawLog(d.RawLog, q, columns, zone, mask, w, cts.Token);
+            });
+            File.Move(temp, path, overwrite: true);
+            CsvText = null;
+            CsvOpen = false;
+            _main.Status = $"Saved {n:N0} lines to {Path.GetFileName(path)}.";
+            return n;
+        }
+        catch (OperationCanceledException)
+        {
+            CsvText = "Stopped. Nothing was saved.";
+        }
+        catch (NotImplementedException)
+        {
+            CsvText = "CSV export is " + Panel.NotAvailable.ToLowerInvariant();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                                       or Microsoft.Data.Sqlite.SqliteException)
+        {
+            CsvText = "Couldn't write the file: " + e.Message;
+        }
+        finally
+        {
+            CsvBusy = false;
+            _csvCancel = null;
+        }
+        try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { }
+        return null;
+    }
 
     /// <summary>"N lines hidden by People only", or null.</summary>
     [ObservableProperty] private string? _hiddenText;

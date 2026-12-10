@@ -3,7 +3,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NetLogEyes.App.ViewModels;
 
@@ -34,6 +38,92 @@ public partial class MainWindow : Window
         // Bubbling and unhandled only: buttons, boxes, scroll bars, rows and
         // lines handle their own presses, so they never get here.
         DataArea.AddHandler(PointerPressedEvent, DataArea_PointerPressed, RoutingStrategies.Bubble);
+        DataContextChanged += (_, _) => { if (DataContext is MainViewModel vm) ProvideServices(vm); };
+    }
+
+    // ---------------------------------------------- services for the view model
+
+    /// <summary>File pickers, the clipboard and off-screen rendering, which need this window.</summary>
+    public void ProvideServices(MainViewModel vm)
+    {
+        vm.PickSavePath = async (title, suggested, ext) =>
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = title,
+                SuggestedFileName = suggested,
+                DefaultExtension = ext,
+                ShowOverwritePrompt = true,
+                FileTypeChoices = new[] { new FilePickerFileType(ext.ToUpperInvariant() + " file") { Patterns = new[] { "*." + ext } } },
+            });
+            return file?.TryGetLocalPath();
+        };
+        vm.PickOpenPath = async (title, ext) =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = title,
+                AllowMultiple = false,
+                FileTypeFilter = new[]
+                {
+                    new FilePickerFileType(ext.ToUpperInvariant() + " file") { Patterns = new[] { "*." + ext } },
+                    FilePickerFileTypes.All,
+                },
+            });
+            return files.Count == 0 ? null : files[0].TryGetLocalPath();
+        };
+        vm.CopyText = async text => { if (Clipboard is { } c) await c.SetTextAsync(text); };
+        vm.RenderLight = RenderLightAsync;
+    }
+
+    /// <summary>
+    /// Renders <paramref name="content"/> in the Light theme, whatever the
+    /// app's theme (REQUIREMENTS 12.7), about 1,200 pixels wide, and
+    /// returns a PNG. The control sits for a moment in an invisible canvas
+    /// (Opacity 0), so it gets the app's styles and resources but is never
+    /// seen; the bitmap renders it at full opacity.
+    /// </summary>
+    public async Task<byte[]?> RenderLightAsync(Control content, double width)
+    {
+        var scope = new ThemeVariantScope
+        {
+            RequestedThemeVariant = ThemeVariant.Light,
+            Width = width,
+            Child = new Border { Background = Brushes.White, Child = content },
+        };
+        RenderHost.Children.Add(scope);
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            scope.Measure(new Size(width, double.PositiveInfinity));
+            scope.Arrange(new Rect(0, 0, width, scope.DesiredSize.Height));
+            scope.UpdateLayout();
+            var size = scope.Bounds.Size;
+            if (size.Width < 1 || size.Height < 1) return null;
+            // About 1,200 px wide: crisp in print, not huge (Core's advice).
+            double scale = Math.Max(1, 1200 / size.Width);
+            using var bitmap = new RenderTargetBitmap(
+                new PixelSize((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale)),
+                new Vector(96 * scale, 96 * scale));
+            bitmap.Render(scope);
+            using var png = new MemoryStream();
+            bitmap.Save(png);
+            return png.ToArray();
+        }
+        finally
+        {
+            RenderHost.Children.Remove(scope);
+        }
+    }
+
+    /// <summary>A recent visitor picked: its address goes in the Exclude box (8.8.2).</summary>
+    private void Recent_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: RecentAddressItem item } && DataContext is MainViewModel vm)
+        {
+            vm.PickRecent(item);
+            RecentButton.Flyout?.Hide();
+        }
     }
 
     /// <summary>A left click on empty space clears the session filters (with Undo).</summary>

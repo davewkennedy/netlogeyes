@@ -259,6 +259,126 @@ vm.ConfirmNoCommand.Execute(null);
 Directory.Delete(scratch, recursive: true);
 Shot("22-sources");
 
+// ---------------------------------------------------------- milestone 3
+// Exports and filter import. Core's side may still be stubs: then each
+// feature must say "not available yet" and change nothing.
+T Wait<T>(Task<T> task) { Pump(task, 200); return task.Result; }
+bool Stub(string? text) => text?.Contains("not available yet", StringComparison.OrdinalIgnoreCase) == true;
+var m3 = Path.Combine(Path.GetTempPath(), "nle-shots-m3-" + Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(m3);
+string? nextSave = null, nextOpen = null, clipboard = null;
+vm.PickSavePath = (_, _, _) => Task.FromResult(nextSave);
+vm.PickOpenPath = (_, _) => Task.FromResult(nextOpen);
+vm.CopyText = text => { clipboard = text; return Task.CompletedTask; };
+
+// Off-screen light rendering while the app is dark (12.7).
+Page(() => vm.ShowOverviewCommand.Execute(null));
+var light = Wait(vm.RenderLight!(new ContentControl { Content = vm.TopPages }, 760));
+Check(light is { Length: > 1000 }, $"a panel renders off-screen in the light theme ({light?.Length ?? 0} bytes)");
+if (light is not null) File.WriteAllBytes(Path.Combine(args[1], "23-light-render-top-pages.png"), light);
+
+// PDF: the dialog, then the export (pictures are made even if Core's writer is a stub).
+vm.OpenPdfCommand.Execute(null);
+Check(vm.Pdf.IsOpen && vm.Pdf.AllPanels.Where(p => p.Selected).All(p => p.Screen == "Overview")
+      && vm.Pdf.AllPanels.Any(p => p.Selected) && vm.Pdf.AllPanels.Any(p => p.Screen == "Bots"),
+    "Export PDF opens with this screen's panels ticked, every screen's on offer");
+Shot("24-pdf-dialog");
+vm.Pdf.AllPanels.First(p => p.Title == "Visits by hour of day").Selected = true;
+vm.Pdf.AllPanels.First(p => p.Title == "Busiest visitors").Selected = true;
+vm.Pdf.MaskIps = true;
+vm.Pdf.UseUtc = true;
+var pdfPath = Path.Combine(m3, "report.pdf");
+nextSave = pdfPath;
+Pump(vm.Pdf.SaveCommand.ExecuteAsync(null), 300);
+var report = vm.Pdf.LastReport;
+Check(!vm.Pdf.IsOpen && report is not null && report.Panels.Count == vm.Pdf.AllPanels.Count(p => p.Selected)
+      && report.ZoneText == "Times in UTC" && report.Filters.Count > 0 && report.Headlines.Count == 5,
+    $"the report: {report?.Panels.Count} panels, {report?.ZoneText}, filters [{string.Join("; ", report?.Filters ?? Array.Empty<string>())}]");
+Check(report?.Panels.First(p => p.Title == "Busiest visitors").TableRows?.All(r => r[0].EndsWith("x")) == true,
+    "masked addresses in the PDF tables");
+Check(report?.Panels.Count(p => p.Png is not null) >= 8, $"{report?.Panels.Count(p => p.Png is not null)} panels have a light picture");
+foreach (var (p, i) in (report?.Panels ?? Array.Empty<NetLogEyes.Core.Export.PdfPanel>()).Select((p, i) => (p, i)))
+    if (p.Png is not null && (p.Title is "Visits per day" or "Visits by hour of day" or "Top pages"))
+        File.WriteAllBytes(Path.Combine(args[1], $"25-pdf-picture-{i}.png"), p.Png);
+Check(File.Exists(pdfPath) ? File.ReadAllText(pdfPath).StartsWith("%PDF") : Stub(vm.Status) && !File.Exists(pdfPath + ".part"),
+    "PDF written, or 'not available yet' and no file: " + vm.Status);
+
+// CSV: ranked panel to the clipboard; the raw log to a file.
+var copy = vm.TopPages.Rows[0].Filter.Menu.Last();
+Check(copy.Header == "Copy this table as CSV", "ranked rows' menus end with Copy this table as CSV");
+copy.Command!.Execute(null);
+Pump(ms: 300);
+Check(clipboard is { Length: > 0 } || Stub(vm.Status), "copied as CSV, or not available yet: " + (clipboard?.Split('\n')[0] ?? vm.Status));
+Page(() => vm.ShowRawLogCommand.Execute(null));
+vm.RawLog.OpenCsvCommand.Execute(null);
+Shot("26-csv-dialog");
+var csvPath = Path.Combine(m3, "raw.csv");
+var lines = Wait(vm.RawLog.ExportCsvAsync(csvPath));
+Check(lines is > 0 ? File.Exists(csvPath) && lines == vm.RawLog.Total : Stub(vm.RawLog.CsvText) && !File.Exists(csvPath) && !File.Exists(csvPath + ".part"),
+    $"raw log CSV: {lines?.ToString() ?? vm.RawLog.CsvText}");
+Shot("27-csv-result");
+vm.RawLog.CloseCsvCommand.Execute(null);
+
+// Saved filters: export, a broken import, then a real one.
+vm.ShowSourcesCommand.Execute(null);
+var exported = Path.Combine(m3, "export.json");
+Check(vm.Import.Export(exported) && File.Exists(exported) && !File.ReadAllText(exported).Contains("This session"),
+    "export copies the saved filters: " + vm.Import.Message);
+var broken = Path.Combine(m3, "broken.json");
+File.WriteAllText(broken, "{ this is not a filter file");
+var chipsBefore = string.Join(",", vm.Filters.Select(c => c.Filter.Value));
+var fileBefore = File.ReadAllText(NetLogEyes.Core.AppPaths.FilterFile);
+vm.Import.Start(broken);
+Check(!vm.Import.IsOpen && vm.Import.Message?.Contains("Couldn't import") == true
+      && chipsBefore == string.Join(",", vm.Filters.Select(c => c.Filter.Value)) && fileBefore == File.ReadAllText(NetLogEyes.Core.AppPaths.FilterFile),
+    "a broken file shows its error and changes nothing: " + vm.Import.Message);
+var incoming = Path.Combine(m3, "laptop.json");
+FilterFile.Save(incoming, new[]
+{
+    new FilterDefinition { Field = FilterField.Ip, Value = "203.0.113.250", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn, Label = "Office" },
+    new FilterDefinition { Field = FilterField.Page, Value = "/wp-login.php", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand, Label = "WordPress probes" },
+    new FilterDefinition { Field = FilterField.Agent, Value = "*python-requests*", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn, Label = "Scripts" },
+});
+vm.Import.Start(incoming);
+if (vm.Import.IsOpen)
+{
+    Shot("28-import-summary");
+    vm.Import.DecideCommand.Execute(null);
+    vm.Import.NewItems.First(n => n.Filter.Value == "/wp-login.php").Add = false;
+    Shot("29-import-decide");
+    vm.Import.SaveChoicesCommand.Execute(null);
+    Pump(ms: 500);
+    Check(vm.Filters.Any(c => c.Filter.Value == "*python-requests*") && !vm.Filters.Any(c => c.Filter.Value == "/wp-login.php")
+          && File.Exists(NetLogEyes.Core.AppPaths.FilterFile + ".bak"), "import applied my choices, with a backup: " + vm.Import.Message);
+}
+else Check(Stub(vm.Import.Message) && chipsBefore == string.Join(",", vm.Filters.Select(c => c.Filter.Value)),
+    "import says not available yet and changes nothing: " + vm.Import.Message);
+Shot("30-sources-saved-filters");
+
+// Recent visitors picker (8.8.2).
+var recentButton = win.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentButton");
+recentButton.BringIntoView();
+Pump(ms: 300);
+ClickAt(recentButton);
+Pump(ms: 800);
+Check(vm.RecentAddresses.Count > 0 || Stub(vm.RecentText), $"recent visitors: {vm.RecentAddresses.Count} ({vm.RecentText})");
+if (recentButton.Flyout is Flyout recentFlyout && recentFlyout.Content is Control recentContent && TopLevel.GetTopLevel(recentContent) is { } recentPopup)
+    Shot("31-recent-visitors", recentPopup);
+if (vm.RecentAddresses.Count > 0)
+{
+    var pick = win.GetVisualDescendants().Concat(TopLevel.GetTopLevel((Control)((Flyout)recentButton.Flyout!).Content!)!.GetVisualDescendants())
+        .OfType<Button>().First(b => b.DataContext is RecentAddressItem);
+    var pickedIp = ((RecentAddressItem)pick.DataContext!).Ip;
+    ClickAt(pick);
+    Check(vm.NewExcludedAddress == pickedIp && recentButton.Flyout?.IsOpen != true, "picking a recent visitor fills the Exclude box: " + vm.NewExcludedAddress);
+    vm.NewExcludedAddress = "";
+}
+recentButton.Flyout?.Hide();
+Pump(ms: 400);
+foreach (var keep in new[] { "report.pdf", "raw.csv" })
+    if (File.Exists(Path.Combine(m3, keep))) File.Copy(Path.Combine(m3, keep), Path.Combine(args[1], keep), true);
+Directory.Delete(m3, recursive: true);
+
 foreach (var c in vm.Filters.Where(c => c.Filter.Value == "203.0.113.250").ToList()) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 

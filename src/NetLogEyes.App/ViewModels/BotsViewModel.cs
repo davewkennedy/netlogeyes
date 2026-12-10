@@ -184,7 +184,7 @@ public sealed partial class BotsViewModel : ObservableObject
 
     // The panel is "why visitors were labelled bots": known and likely bots
     // only, merged, busiest reason first.
-    private static IReadOnlyList<Ranked> BotReasons(Analytics a, QueryScope q, int limit) =>
+    internal static IReadOnlyList<Ranked> BotReasons(Analytics a, QueryScope q, int limit) =>
         a.Reasons(q, VisitorLabel.KnownBot, limit).Concat(a.Reasons(q, VisitorLabel.LikelyBot, limit))
             .GroupBy(r => r.Name).Select(g => new Ranked(g.Key, g.Sum(r => r.Count)))
             .OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.Ordinal).Take(limit).ToList();

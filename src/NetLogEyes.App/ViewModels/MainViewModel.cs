@@ -36,12 +36,21 @@ public sealed partial class MainViewModel : ObservableObject
         Audience = new AudienceViewModel(this, data);
         Bots = new BotsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
+        Pdf = new PdfExportViewModel(this, data);
+        Import = new FilterImportViewModel(this);
         ApplyTheme();
     }
 
     public AudienceViewModel Audience { get; }
     public BotsViewModel Bots { get; }
     public RawLogViewModel RawLog { get; }
+    public PdfExportViewModel Pdf { get; }
+    public FilterImportViewModel Import { get; }
+
+    /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
+    [RelayCommand]
+    private void OpenPdf() => Pdf.Open();
+    public bool CanExportPdf => IsDataPage && Page != RawLogPage;
 
     // ---------------------------------------------------------------- pages
 
@@ -52,7 +61,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsBots), nameof(IsRawLog),
-        nameof(IsSources), nameof(IsDataPage))]
+        nameof(IsSources), nameof(IsDataPage), nameof(CanExportPdf))]
     private string _page = OverviewPage;
 
     public bool IsOverview => Page == OverviewPage;
@@ -155,7 +164,35 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(HasClearable));
         OnPropertyChanged(nameof(ExcludedAddresses));
+        OnPropertyChanged(nameof(SavedFilters));
+        OnPropertyChanged(nameof(HasSavedFilters));
     }
+
+    /// <summary>
+    /// After an import wrote the filter file: the saved chips are replaced by
+    /// the file's (each on or off as its lifetime says); session ones stay.
+    /// </summary>
+    public void ReloadSavedFilters()
+    {
+        var load = FilterFile.Load(AppPaths.FilterFile);
+        FilterFileError = load.Error;
+        if (load.Error is not null) return;
+        BeginBatch();
+        try
+        {
+            foreach (var c in Filters.Where(c => c.IsSaved).ToList()) Filters.Remove(c);
+            foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
+    }
+
+    /// <summary>Saved filters (Always On and On Demand) for the Log sources page.</summary>
+    public IReadOnlyList<FilterChip> SavedFilters => Filters.Where(c => c.IsSaved).ToList();
+    public bool HasSavedFilters => Filters.Any(c => c.IsSaved);
 
     private void SaveFilterFile()
     {
@@ -515,6 +552,8 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(HasClearable));
         OnPropertyChanged(nameof(ExcludedAddresses));
+        OnPropertyChanged(nameof(SavedFilters));
+        OnPropertyChanged(nameof(HasSavedFilters));
         RawLog.FiltersChanged();
         Refresh();
     }
@@ -533,6 +572,58 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] private string _newExcludedAddress = "";
     [ObservableProperty] private string? _excludedError;
+
+    /// <summary>
+    /// "Pick from recent visitors" (8.8.2): the addresses that most recently
+    /// browsed the site like a person, newest first. No network lookup: the
+    /// owner opens their site, then finds their own visit near the top.
+    /// </summary>
+    [ObservableProperty] private IReadOnlyList<RecentAddressItem> _recentAddresses = Array.Empty<RecentAddressItem>();
+    [ObservableProperty] private string _recentText = "";
+
+    [RelayCommand]
+    public async Task LoadRecentAsync()
+    {
+        if (SelectedSite is not { } site) { RecentAddresses = Array.Empty<RecentAddressItem>(); RecentText = "Add a site first."; return; }
+        RecentText = "Loading...";
+        try
+        {
+            var list = await _data.RunAsync(d => d.Analytics.RecentAddresses(site.Id, 15));
+            var now = DateTime.UtcNow;
+            RecentAddresses = list.Select(r => new RecentAddressItem(r.Ip, Ago(r.LastSeenUtc, now),
+                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests")).ToList();
+            RecentText = list.Count == 0 ? "No visits by people yet."
+                : "Visiting your own site? Open it in a browser, press Import new lines, and your visit will be near the top.";
+        }
+        catch (NotImplementedException)
+        {
+            RecentAddresses = Array.Empty<RecentAddressItem>();
+            RecentText = "The list of recent visitors is " + Panel.NotAvailable.ToLowerInvariant();
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            RecentAddresses = Array.Empty<RecentAddressItem>();
+            RecentText = "Couldn't read recent visitors: " + e.Message;
+        }
+    }
+
+    /// <summary>Puts a recent address in the Exclude box, to edit into a prefix or range or exclude as it is.</summary>
+    public void PickRecent(RecentAddressItem item)
+    {
+        NewExcludedAddress = item.Ip;
+        ExcludedError = null;
+    }
+
+    /// <summary>"just now", "3 min ago", "5 h ago", "2 days ago".</summary>
+    public static string Ago(DateTime utc, DateTime nowUtc)
+    {
+        var d = nowUtc - DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+        if (d.TotalMinutes < 1) return "just now";
+        if (d.TotalHours < 1) return $"{(int)d.TotalMinutes} min ago";
+        if (d.TotalDays < 1) return $"{(int)d.TotalHours} h ago";
+        int days = (int)d.TotalDays;
+        return days == 1 ? "1 day ago" : $"{days} days ago";
+    }
 
     public IReadOnlyList<FilterChip> ExcludedAddresses =>
         Filters.Where(c => c.Filter.Field == FilterField.Ip && c.IsHide && c.IsSaved).ToList();
@@ -863,22 +954,36 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<Ranked> Pages, IReadOnlyList<Ranked> Sources, IReadOnlyList<Ranked> Referrers,
         IReadOnlyList<Ranked> Browsers, IReadOnlyList<Ranked> Systems, IReadOnlyList<Ranked> Devices);
 
+    /// <summary>The headline numbers (Overview tiles and the PDF cover).</summary>
+    public static IReadOnlyList<Kpi> MakeKpis(Totals t, bool people) => new List<Kpi>
+    {
+        new(people ? "Visits by people" : "Visits", t.Visits.ToString("N0"),
+            people ? "Unsure visitors count as people" : $"{t.PeopleVisits:N0} by people"),
+        new("Page views", t.PageViews.ToString("N0"), t.Visits > 0 ? $"{(double)t.PageViews / t.Visits:N1} per visit" : ""),
+        new("Visitors", t.Visitors.ToString("N0"), $"{t.UniqueIps:N0} addresses"),
+        new("Bot traffic", t.BotShare.ToString("P0"), people ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
+        new("Errors", t.ErrorRate.ToString("P1"), $"{t.Errors:N0} requests" + (t.ProbeErrors > 0 ? $", {t.ProbeErrors:N0} from bots" : "")),
+    };
+
+    // ------------------------------------------------- the window's services
+    // Set by MainWindow (the Shots tool sets its own): file pickers, the
+    // clipboard and off-screen light-theme rendering need a top level.
+
+    /// <summary>Save-file picker: (title, suggested file name, extension) to a path, or null if cancelled.</summary>
+    public Func<string, string, string, Task<string?>>? PickSavePath { get; set; }
+    /// <summary>Open-file picker: (title, extension) to a path, or null if cancelled.</summary>
+    public Func<string, string, Task<string?>>? PickOpenPath { get; set; }
+    public Func<string, Task>? CopyText { get; set; }
+    /// <summary>Renders a control off-screen in the Light theme at the given width; PNG bytes.</summary>
+    public Func<Avalonia.Controls.Control, double, Task<byte[]?>>? RenderLight { get; set; }
+
     private async Task RefreshOverviewAsync(ScopeInfo info, int version)
     {
         bool people = info.Scope.PeopleOnly;
         var snap = await _data.RunAsync(d =>
         {
             var q = info.Scope;
-            var t = d.Analytics.Totals(q);
-            var kpis = new List<Kpi>
-            {
-                new(people ? "Visits by people" : "Visits", t.Visits.ToString("N0"),
-                    people ? "Unsure visitors count as people" : $"{t.PeopleVisits:N0} by people"),
-                new("Page views", t.PageViews.ToString("N0"), t.Visits > 0 ? $"{(double)t.PageViews / t.Visits:N1} per visit" : ""),
-                new("Visitors", t.Visitors.ToString("N0"), $"{t.UniqueIps:N0} addresses"),
-                new("Bot traffic", t.BotShare.ToString("P0"), people ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
-                new("Errors", t.ErrorRate.ToString("P1"), $"{t.Errors:N0} requests" + (t.ProbeErrors > 0 ? $", {t.ProbeErrors:N0} from bots" : "")),
-            };
+            var kpis = MakeKpis(d.Analytics.Totals(q), people);
             return new Snapshot(
                 kpis,
                 d.Analytics.VisitsPerDay(q, info.Zone, info.FirstDay, info.LastDay),

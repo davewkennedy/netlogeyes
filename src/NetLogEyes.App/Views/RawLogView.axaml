@@ -107,7 +107,7 @@
             <TextBlock Text="{Binding AllMatchesText}" TextWrapping="Wrap" FontSize="12.5"/>
           </CheckBox>
           <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button Content="Show only these" Classes="accent" Command="{Binding ApplySearchCommand}"
+            <Button Content="Show only these" Classes="primary" Command="{Binding ApplySearchCommand}"
                     IsEnabled="{Binding CanApplySearch}" Click="CloseMenu_Click"/>
             <Button Content="Hide these" Command="{Binding HideSearchCommand}"
                     IsEnabled="{Binding CanApplySearch}" Click="CloseMenu_Click"/>
@@ -119,7 +119,7 @@
           <CheckBox IsChecked="{Binding RawLogOnly}" IsVisible="{Binding !IsTime}"
                     Content="Apply in the raw log only (otherwise everywhere)"/>
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !IsTime}">
-            <Button Content="OK" Classes="accent" Command="{Binding ApplyCommand}" IsVisible="{Binding IsList}"
+            <Button Content="OK" Classes="primary" Command="{Binding ApplyCommand}" IsVisible="{Binding IsList}"
                     Click="CloseMenu_Click" MinWidth="60"/>
             <Button Content="Clear this column's filters" Command="{Binding ClearCommand}" Click="CloseMenu_Click"/>
           </StackPanel>
@@ -169,6 +169,8 @@
           <CheckBox IsChecked="{Binding AgentText}" Content="Agent as written"
                     ToolTip.Tip="Show the user agent exactly as logged instead of browser and OS"/>
           <CheckBox IsChecked="{Binding MaskIps}" Content="Mask IP addresses"/>
+          <Button Content="Export CSV..." Command="{Binding OpenCsvCommand}"
+                  ToolTip.Tip="Every matching line, in the columns shown, as a CSV file"/>
           <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSorted}" VerticalAlignment="Center">
             <TextBlock Classes="muted" Text="{Binding SortText}" VerticalAlignment="Center"/>
             <Button Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
