@@ -85,7 +85,7 @@ Milestone 4 - Settings and polish                                 IN PROGRESS
 David (2026-12-10, overnight): "push it along ... make your best judgement
 and we can review later." Judgement calls are logged here for review.
 
-[wip ] Dale: mask IPs inside free text (agent, referrer, query); numeric
+[done] Dale (2e152b7, 302 tests): mask IPs inside free text (agent, referrer, query); numeric
        IP sort; raw-log time range (10.9.6); unknown fields (10.2) or a
        plan; tools/publish.sh for self-contained win-x64/linux-x64 builds
        (local only, no releases).
@@ -93,3 +93,9 @@ and we can review later." Judgement calls are logged here for review.
        Local/UTC/chosen, default scope, mask IPs), time picker, columns
        for unknown fields, masking on screen everywhere.
 [todo] Peggy: final review of the whole app.
+Judgement calls so far (for David's review):
+- Unknown fields: Dale built them as plain raw-log columns (no sort or
+  filter on them yet) instead of only planning it.
+- Masking with Mask IPs on also covers the Host column and extra fields.
+- Version numbers like Chrome/120.0.0.0 are not treated as addresses.
+- Schema v2 upgrade tried on a private copy of the real database: fine.
