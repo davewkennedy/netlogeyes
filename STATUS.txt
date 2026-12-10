@@ -63,6 +63,8 @@ Milestone 3 - Export, filter import/export, recent-IP picker   IN PROGRESS
 
 Contract (Hank): Filtering/FilterImport.cs, Export/Exports.cs,
 Analysis/RecentAddresses.cs (stubs).
-[wip ] Dale: implement them in Core (PDF via an MIT-licensed library).
-[wip ] Bobby: PDF export dialog, CSV export, filter import/export with
-       conflict review (mockups 05b/05c), recent-IP picker on Exclude.
+[done] Dale: Core (bdf6340). PDFsharp/MigraDoc pinned at 6.2.4 (MIT;
+       6.5+ is AGPL). Inter font embedded (OFL). 246 tests.
+[done] Bobby: PDF export dialog, CSV export, filter import/export with
+       conflict review (mockups 05b/05c), recent-IP picker (210835c).
+[wip ] Peggy: review milestone 3 and re-check the milestone 2 fixes.
