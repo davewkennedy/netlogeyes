@@ -18,10 +18,16 @@ never leave your computer.
   "Asked for /wp-login.php, which scanners probe for".
 - Visits per day, top pages, where visits come from, browsers, operating
   systems and devices.
-- Right-click any row to *show only* that or *hide* it; every panel
-  follows. Filters stack as chips.
+- Click any row to *show only* that (Ctrl+click adds to it); right-click
+  for more: *hide* it, clear it, or, on the Bots screen, *see its lines*
+  in the raw log. Every panel follows, and filters stack as chips. Click
+  empty space to clear the filters; **Undo** (or Ctrl+Z) brings them
+  back.
 - Filters can last for this session, be **Always On**, or be saved
-  **On Demand**. Saved filters live in one plain JSON file.
+  **On Demand**, and apply everywhere or to the raw log only. Saved
+  filters live in one plain JSON file. If an entry in it can't be read,
+  the rest still load, the app says which entry and why, and it leaves
+  the file alone until you fix it.
 - Exclude your own addresses so your visits never count; pick yours from
   the most recent visitors, with no network lookup.
 - **Audience**: visits by hour and weekday, new against returning
@@ -32,11 +38,21 @@ never leave your computer.
   range, sorting, and the full original line on a click. Fields the app
   doesn't know (`cs(Cookie)`, say) show as extra columns.
 - PDF reports (printed light, with or without tables) and CSV export of
-  the raw log. Exports can mask IP addresses.
+  the raw log.
+- **Mask IP addresses** for screenshots and screen sharing: the last
+  part of every address on screen becomes `x` (198.51.100.x;
+  2001:db8:0:x for IPv6), also inside agents, referrers and queries.
+  PDF and CSV exports have their own Mask box. Masking changes only what
+  is shown or exported: filters, the database and your log files keep
+  the full address, and text you type yourself is not masked.
 - Export saved filters to a file and import them on another computer;
   you see every difference before anything changes.
 - Settings: dark, light or match the system theme; local time, UTC or
-  any time zone; mask IP addresses on screen for screenshots.
+  any time zone; where new filters apply; the scope each run starts
+  with. Settings are saved as you change them.
+- Keyboard: Esc closes a dialog, Ctrl+F opens a column search in the raw
+  log (or the time zone search in Settings), Ctrl+Z undoes Clear
+  filters.
 - Runs on Windows and Linux (.NET 10 + Avalonia).
 
 Coming next: Apache logs. See [REQUIREMENTS.txt](REQUIREMENTS.txt) and
@@ -77,9 +93,10 @@ tools/publish.sh                 # win-x64 and linux-x64
 tools/publish.sh linux-x64       # or name the platforms
 ```
 
-This makes self-contained folders in `dist/` (about 110 MB each; never
-committed): `NetLogEyes-<platform>/` for the app and
-`netlogeyes-cli-<platform>/` for the command-line tool. Copy one anywhere
+This makes self-contained folders in `dist/` (never committed):
+`NetLogEyes-<platform>/` for the app (about 110 MB) and
+`netlogeyes-cli-<platform>/` for the command-line tool (about 85 MB).
+Copy one anywhere
 and run `NetLogEyes` or `netlogeyes` in it. The script runs in bash on
 Linux or WSL and in Git Bash on Windows, and uploads nothing. A Linux
 folder built on Windows loses the execute bit on the way: run
