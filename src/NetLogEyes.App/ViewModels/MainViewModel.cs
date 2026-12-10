@@ -180,8 +180,24 @@ public sealed partial class MainViewModel : ObservableObject
         BeginBatch();
         try
         {
-            foreach (var c in Filters.Where(c => c.IsSaved).ToList()) Filters.Remove(c);
-            foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
+            // Saved filters that didn't change keep this session's on/off
+            // (an Always On turned off stays off, an On Demand turned on
+            // stays on); new or changed ones start as their lifetime says.
+            var before = Filters.Where(c => c.IsSaved).ToList();
+            foreach (var f in load.Filters)
+                if (before.FirstOrDefault(c => c.Filter.Id == f.Id) is { } old && Unchanged(old.Filter, f))
+                    f.Enabled = old.Enabled;
+            foreach (var c in before) Filters.Remove(c);
+            foreach (var f in load.Filters)
+            {
+                // Like AddFilter: an active saved filter doesn't sit next to
+                // a session filter on the same value (an opposite pair, say
+                // "Show only /x/" and "Hide /x/", would hide everything).
+                if (f.Enabled)
+                    foreach (var s in Filters.Where(c => c.IsSession && c.Filter.SameTarget(f)).ToList())
+                        Filters.Remove(s);
+                Filters.Add(new FilterChip(f, this));
+            }
             FiltersChanged(saveFile: false);
         }
         finally
@@ -189,6 +205,10 @@ public sealed partial class MainViewModel : ObservableObject
             EndBatch();
         }
     }
+
+    private static bool Unchanged(FilterDefinition a, FilterDefinition b) =>
+        a.SameTarget(b) && a.Value == b.Value && a.Action == b.Action && a.Scope == b.Scope
+        && a.Lifetime == b.Lifetime && a.Label == b.Label;
 
     /// <summary>Saved filters (Always On and On Demand) for the Log sources page.</summary>
     public IReadOnlyList<FilterChip> SavedFilters => Filters.Where(c => c.IsSaved).ToList();
@@ -590,8 +610,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var list = await _data.RunAsync(d => d.Analytics.RecentAddresses(site.Id, 15));
             var now = DateTime.UtcNow;
+            // Addresses an Exclude (or another Hide filter that's on) already
+            // covers say "hidden", so they aren't excluded twice.
+            var hides = Filters.Where(c => c.Enabled && c.IsHide && c.Filter.Field == FilterField.Ip && !c.IsRawLogOnly)
+                .Select(c => IpRange.TryParse(c.Filter.Value, out var r) ? r : null).OfType<IpRange>().ToList();
             RecentAddresses = list.Select(r => new RecentAddressItem(r.Ip, Ago(r.LastSeenUtc, now),
-                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests")).ToList();
+                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)))).ToList();
             RecentText = list.Count == 0 ? "No visits by people yet."
                 : "Visiting your own site? Open it in a browser, press Import new lines, and your visit will be near the top.";
         }
@@ -632,13 +656,10 @@ public sealed partial class MainViewModel : ObservableObject
     private void AddExcludedAddress()
     {
         var text = NewExcludedAddress.Trim();
-        if (!IpRange.TryParse(text, out _))
+        // Core's wording: "198.51.100" is ambiguous, so both readings are offered.
+        if (IpRange.Problem(text) is { } problem)
         {
-            // "198.51.100" is ambiguous (Core no longer guesses): offer both readings.
-            ExcludedError = System.Text.RegularExpressions.Regex.IsMatch(text, @"^\d{1,3}(\.\d{1,3}){1,2}$")
-                ? $"\"{text}\" isn't a whole address. For every address that starts with it, type \"{text}.\""
-                  + (text.Count(ch => ch == '.') == 2 ? $" (or the range \"{text}.0/24\")." : ".")
-                : "Enter an address (198.51.100.7), a range (198.51.100.0/24) or a prefix (198.51.100.).";
+            ExcludedError = problem;
             return;
         }
         ExcludedError = null;
@@ -733,7 +754,7 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var f in folders) ids.Add((await _data.RunAsync(d => d.Store.AddSource(site.Id, f))).Id);
             NewSiteName = "";
             await ReloadSitesAsync(site.Name);
-            foreach (var id in ids) await ImportAsync(id);
+            foreach (var id in ids) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(id); }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or Microsoft.Data.Sqlite.SqliteException)
@@ -772,7 +793,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task ImportAllAsync()
     {
-        foreach (var s in LogSources.ToList()) await ImportAsync(s.Id);
+        foreach (var s in LogSources.ToList()) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(s.Id); }
     }
 
     [RelayCommand]
@@ -790,10 +811,18 @@ public sealed partial class MainViewModel : ObservableObject
             ImportText = $"Reading {p.File} ({p.FileIndex} of {p.FileCount}), {p.NewLines:N0} new lines");
         try
         {
-            var r = await _data.RunAsync(d => d.Store.Import(sourceId, progress));
+            var ct = _shutdown.Token;
+            var r = await _data.RunAsync(d => d.Store.Import(sourceId, progress, ct));
             ImportText = $"Imported {r.NewLines:N0} new lines from {r.FilesRead} files " +
                          $"({r.FilesSkipped} unchanged) in {r.Elapsed.TotalSeconds:N1} s" +
                          (r.SkippedLines > 0 ? $"; {r.SkippedLines:N0} lines couldn't be read" : "") + ".";
+        }
+        catch (OperationCanceledException)
+        {
+            // The app is closing. What was read so far is kept; the rest is
+            // read next time (imports resume by byte offset).
+            Busy = false;
+            return;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or Microsoft.Data.Sqlite.SqliteException)
@@ -805,6 +834,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             Busy = false;
         }
+        if (_shutdown.IsCancellationRequested) return;
         await LoadSourcesAsync();
         Refresh();
     }
@@ -839,6 +869,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>The app is closing: stop a running recheck (it is redone next start).</summary>
     public void Shutdown() => _shutdown.Cancel();
+
+    /// <summary>Cancelled when the app closes: long work (import, recheck, exports) stops.</summary>
+    public CancellationToken ShutdownToken => _shutdown.Token;
 
     /// <summary>"Updating bot detection for existing data..." while a recheck runs.</summary>
     [ObservableProperty] private string? _recheckText;

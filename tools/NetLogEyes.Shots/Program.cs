@@ -13,10 +13,17 @@ using NetLogEyes.App.ViewModels;
 using NetLogEyes.App.Views;
 
 // Usage: NetLogEyes.Shots <database> <out-folder> [width] [height]
-// Set NETLOGEYES_CONFIG to a scratch folder so your own filters aren't used.
+// Every run starts clean: settings, filters and the app log go to a fresh
+// "config" folder inside <out-folder>, never your own (and a run left
+// half-way can't change the next one).
 if (args.Length < 2) { Console.Error.WriteLine("usage: <database> <out-folder> [width] [height]"); return 1; }
 int w = args.Length > 2 ? int.Parse(args[2]) : 1360, h = args.Length > 3 ? int.Parse(args[3]) : 1000;
 Directory.CreateDirectory(args[1]);
+var config = Path.GetFullPath(Path.Combine(args[1], "config"));
+if (Directory.Exists(config)) Directory.Delete(config, recursive: true);
+Directory.CreateDirectory(config);
+Environment.SetEnvironmentVariable("NETLOGEYES_CONFIG", config);
+Environment.SetEnvironmentVariable("NETLOGEYES_DATA", config);
 
 AppBuilder.Configure<App>()
     .UseSkia()
@@ -289,19 +296,44 @@ vm.Pdf.MaskIps = true;
 vm.Pdf.UseUtc = true;
 var pdfPath = Path.Combine(m3, "report.pdf");
 nextSave = pdfPath;
+vm.AddFilter(FilterField.Method, "HEAD", FilterAction.Hide, FilterScope.RawLogOnly);
 Pump(vm.Pdf.SaveCommand.ExecuteAsync(null), 300);
 var report = vm.Pdf.LastReport;
+Check(report?.Filters.Any(f => f.Contains("HEAD") && f.Contains("not applied to this report")) == true,
+    "a raw-log-only filter is listed on the cover as not applied");
+foreach (var c in vm.Filters.Where(c => c.Filter.Value == "HEAD").ToList()) vm.RemoveFilter(c);
 Check(!vm.Pdf.IsOpen && report is not null && report.Panels.Count == vm.Pdf.AllPanels.Count(p => p.Selected)
       && report.ZoneText == "Times in UTC" && report.Filters.Count > 0 && report.Headlines.Count == 5,
     $"the report: {report?.Panels.Count} panels, {report?.ZoneText}, filters [{string.Join("; ", report?.Filters ?? Array.Empty<string>())}]");
-Check(report?.Panels.First(p => p.Title == "Busiest visitors").TableRows?.All(r => r[0].EndsWith("x")) == true,
+Check(report?.Panels.First(p => p.Title.StartsWith("Busiest visitors")).TableRows?.All(r => r[0].EndsWith("x")) == true,
     "masked addresses in the PDF tables");
-Check(report?.Panels.Count(p => p.Png is not null) >= 8, $"{report?.Panels.Count(p => p.Png is not null)} panels have a light picture");
+// With tables on: charts get a picture and their numbers, lists a table only.
+var charts = new[] { "Visits per day", "Visits by hour of day" };
+Check(report?.Panels.Where(p => charts.Contains(p.Title)).All(p => p.Png is not null && p.TableRows is { Count: > 0 }) == true
+      && report.Panels.Where(p => p.Title.StartsWith("Top pages") || p.Title.StartsWith("Browsers")).All(p => p.Png is null && p.TableRows is { Count: > 0 }),
+    $"charts have a light picture, lists a table only: {string.Join("; ", report?.Panels.Select(p => p.Title + (p.Png is null ? "" : " [png]")) ?? Array.Empty<string>())}");
+var hours = report?.Panels.First(p => p.Title == "Visits by hour of day").TableRows;
+Check(hours is { Count: 24 } && hours[23][0] == "23:00", $"Visits by hour lists all 24 hours, not the first {vm.Pdf.RowsPerTable}: {hours?.Count}");
+var cut = report?.Panels.Where(p => p.TableRows?.Count == vm.Pdf.RowsPerTable && p.Title.Contains("(top ")).Select(p => p.Title).ToList();
+Check(cut is { Count: > 0 } && cut.All(t => System.Text.RegularExpressions.Regex.IsMatch(t, @"\(top \d+ of [\d,]+\+?\)")),
+    "lists cut short say so: " + string.Join("; ", cut ?? new()));
+Check(!File.Exists(pdfPath + ".part"), "no .part file left after the PDF");
 foreach (var (p, i) in (report?.Panels ?? Array.Empty<NetLogEyes.Core.Export.PdfPanel>()).Select((p, i) => (p, i)))
     if (p.Png is not null && (p.Title is "Visits per day" or "Visits by hour of day" or "Top pages"))
         File.WriteAllBytes(Path.Combine(args[1], $"25-pdf-picture-{i}.png"), p.Png);
 Check(File.Exists(pdfPath) ? File.ReadAllText(pdfPath).StartsWith("%PDF") : Stub(vm.Status) && !File.Exists(pdfPath + ".part"),
     "PDF written, or 'not available yet' and no file: " + vm.Status);
+// A PDF that can't be written says so (no throw) and leaves nothing behind.
+// (A page refresh finishing meanwhile may set the status again: keep every one.)
+var badPdf = Path.Combine(m3, "no-such-folder", "x.pdf");
+var statuses = new List<string>();
+void OnStatus(object? s, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(vm.Status) && vm.Status is { Length: > 0 } t) statuses.Add(t); }
+vm.PropertyChanged += OnStatus;
+bool badOk = Wait(vm.Pdf.ExportAsync(badPdf));
+vm.PropertyChanged -= OnStatus;
+var badMsg = statuses.LastOrDefault(t => t.StartsWith("Couldn't"));
+Check(!badOk && badMsg?.StartsWith("Couldn't make the PDF") == true && !File.Exists(badPdf + ".part"),
+    "an unwritable PDF path: " + badMsg);
 
 // CSV: ranked panel to the clipboard; the raw log to a file.
 var copy = vm.TopPages.Rows[0].Filter.Menu.Last();
@@ -317,6 +349,15 @@ var lines = Wait(vm.RawLog.ExportCsvAsync(csvPath));
 Check(lines is > 0 ? File.Exists(csvPath) && lines == vm.RawLog.Total : Stub(vm.RawLog.CsvText) && !File.Exists(csvPath) && !File.Exists(csvPath + ".part"),
     $"raw log CSV: {lines?.ToString() ?? vm.RawLog.CsvText}");
 Shot("27-csv-result");
+// Stopped half-way, or unwritable: a message, never a throw, no .part left.
+var stopPath = Path.Combine(m3, "stopped.csv");
+var stopping = vm.RawLog.ExportCsvAsync(stopPath);
+vm.RawLog.CloseCsvCommand.Execute(null);
+Check(Wait(stopping) is null && !File.Exists(stopPath) && !File.Exists(stopPath + ".part"),
+    "a stopped CSV leaves no file and no .part: " + vm.RawLog.CsvText);
+var badCsv = Path.Combine(m3, "no-such-folder", "x.csv");
+Check(Wait(vm.RawLog.ExportCsvAsync(badCsv)) is null && vm.RawLog.CsvText?.StartsWith("Couldn't write") == true && !File.Exists(badCsv + ".part"),
+    "an unwritable CSV path: " + vm.RawLog.CsvText);
 vm.RawLog.CloseCsvCommand.Execute(null);
 
 // Saved filters: export, a broken import, then a real one.
@@ -338,10 +379,12 @@ FilterFile.Save(incoming, new[]
     new FilterDefinition { Field = FilterField.Ip, Value = "203.0.113.250", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn, Label = "Office" },
     new FilterDefinition { Field = FilterField.Page, Value = "/wp-login.php", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand, Label = "WordPress probes" },
     new FilterDefinition { Field = FilterField.Agent, Value = "*python-requests*", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn, Label = "Scripts" },
+    new FilterDefinition { Field = FilterField.Agent, Value = "*python-requests*", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand },
 });
 vm.Import.Start(incoming);
 if (vm.Import.IsOpen)
 {
+    Check(vm.Import.Summary?.Contains("1 left out") == true, "the summary counts the repeat it leaves out: " + vm.Import.Summary);
     Shot("28-import-summary");
     vm.Import.DecideCommand.Execute(null);
     vm.Import.NewItems.First(n => n.Filter.Value == "/wp-login.php").Add = false;
@@ -350,6 +393,28 @@ if (vm.Import.IsOpen)
     Pump(ms: 500);
     Check(vm.Filters.Any(c => c.Filter.Value == "*python-requests*") && !vm.Filters.Any(c => c.Filter.Value == "/wp-login.php")
           && File.Exists(NetLogEyes.Core.AppPaths.FilterFile + ".bak"), "import applied my choices, with a backup: " + vm.Import.Message);
+
+    // A second import keeps this session's on/off for filters it didn't
+    // change, and an imported filter never sits next to an opposite session
+    // filter on the same value.
+    var scripts = vm.Filters.First(c => c.Filter.Value == "*python-requests*");
+    scripts.Enabled = false;
+    vm.AddFilter(FilterField.Page, "/about/", FilterAction.Hide);
+    var second = Path.Combine(m3, "second.json");
+    FilterFile.Save(second, new[]
+    {
+        new FilterDefinition { Field = FilterField.Page, Value = "/about/", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn },
+    });
+    vm.Import.Start(second);
+    if (vm.Import.IsOpen) vm.Import.AcceptAllCommand.Execute(null);
+    Pump(ms: 300);
+    var about = vm.Filters.Where(c => c.Filter.Value == "/about/").ToList();
+    Check(about.Count == 1 && about[0].IsSaved && about[0].Filter.Action == FilterAction.ShowOnly,
+        "an imported Show only drops the session Hide on the same page: " + Chips());
+    Check(vm.Filters.First(c => c.Filter.Value == "*python-requests*").Enabled == false,
+        "an Always On filter turned off for this session stays off after an import");
+    foreach (var c in about) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
+    vm.Filters.First(c => c.Filter.Value == "*python-requests*").Enabled = true;
 }
 else Check(Stub(vm.Import.Message) && chipsBefore == string.Join(",", vm.Filters.Select(c => c.Filter.Value)),
     "import says not available yet and changes nothing: " + vm.Import.Message);
@@ -358,10 +423,15 @@ Shot("30-sources-saved-filters");
 // Recent visitors picker (8.8.2).
 var recentButton = win.GetVisualDescendants().OfType<Button>().First(b => b.Name == "RecentButton");
 recentButton.BringIntoView();
-Pump(ms: 300);
+Pump(vm.LoadRecentAsync(), 300);
+// Hide the second newest visitor: the list must then mark it "hidden".
+string? hiddenIp = vm.RecentAddresses.Count > 1 ? vm.RecentAddresses[1].Ip : null;
+if (hiddenIp is not null) vm.AddFilter(FilterField.Ip, hiddenIp, FilterAction.Hide);
 ClickAt(recentButton);
 Pump(ms: 800);
 Check(vm.RecentAddresses.Count > 0 || Stub(vm.RecentText), $"recent visitors: {vm.RecentAddresses.Count} ({vm.RecentText})");
+Check(hiddenIp is null || vm.RecentAddresses.All(r => r.Hidden == (r.Ip == hiddenIp)),
+    $"recent visitors already hidden say so: {string.Join(", ", vm.RecentAddresses.Where(r => r.Hidden).Select(r => r.Ip))}");
 if (recentButton.Flyout is Flyout recentFlyout && recentFlyout.Content is Control recentContent && TopLevel.GetTopLevel(recentContent) is { } recentPopup)
     Shot("31-recent-visitors", recentPopup);
 if (vm.RecentAddresses.Count > 0)
@@ -375,6 +445,7 @@ if (vm.RecentAddresses.Count > 0)
 }
 recentButton.Flyout?.Hide();
 Pump(ms: 400);
+if (hiddenIp is not null) foreach (var c in vm.Filters.Where(c => c.Filter.Value == hiddenIp && c.IsSession).ToList()) vm.RemoveFilter(c);
 foreach (var keep in new[] { "report.pdf", "raw.csv" })
     if (File.Exists(Path.Combine(m3, keep))) File.Copy(Path.Combine(m3, keep), Path.Combine(args[1], keep), true);
 Directory.Delete(m3, recursive: true);
@@ -423,4 +494,18 @@ Page(() => vm.ShowBotsCommand.Execute(null));
 Shot("13-bots-light");
 Page(() => vm.ShowRawLogCommand.Execute(null));
 Shot("14-raw-log-light");
-return 0;
+
+// Closing during a CSV export (Peggy, milestone 3: a 91 MB .part was left
+// and the window hung): the export stops, the database lets go well inside
+// the 5 s limit, and the part file is gone.
+var lastCsv = Path.Combine(args[1], "closing.csv");
+var closing = vm.RawLog.ExportCsvAsync(lastCsv);
+var clock = System.Diagnostics.Stopwatch.StartNew();
+vm.Shutdown();
+bool closed = data.Close(TimeSpan.FromSeconds(5));
+long ms = clock.ElapsedMilliseconds;
+Pump(closing, 100);
+Check(closed && ms < 5000 && closing.Result is null && !File.Exists(lastCsv) && !File.Exists(lastCsv + ".part"),
+    $"closing during a CSV export: database let go after {ms} ms, no file left ({vm.RawLog.CsvText})");
+Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED (with shutdown)" : $"{failures} CHECK(S) FAILED");
+return failures == 0 ? 0 : 2;

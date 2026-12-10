@@ -145,7 +145,10 @@ public sealed partial class FilterImportViewModel : ObservableObject
         NewItems = _plan.New.Select(f => new ImportNewItem(f)).ToList();
         int n = NewItems.Count, c = Conflicts.Count, same = _plan.IdenticalSkipped;
         Summary = $"{n} new filter{(n == 1 ? "" : "s")}, {c} conflict{(c == 1 ? "" : "s")} with yours, "
-                  + $"{same} identical (skipped). Filters only in your file stay as they are.";
+                  + $"{same} identical (skipped)"
+                  + (_plan.Ignored > 0 ? $", {_plan.Ignored} left out (This session filters and repeats)" : "")
+                  + (_plan.Invalid.Count > 0 ? $", {_plan.Invalid.Count} that can't be used ({string.Join("; ", _plan.Invalid)})" : "")
+                  + ". Filters only in your file stay as they are.";
         IsDeciding = false;
         Message = null;
         IsOpen = true;
