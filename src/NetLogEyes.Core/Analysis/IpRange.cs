@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 
@@ -24,29 +25,66 @@ public sealed class IpRange
         text = text.Trim();
         range = null!;
         if (text.Length == 0) return false;
+        // IPAddress.TryParse reads short IPv4 forms the old inet_aton way:
+        // "a.b.c" is a.b.0.c and "a.b" is a.0.0.b. Nobody typing
+        // an exclusion means that, so IPv4 is only ever read as four dotted
+        // numbers, and anything shorter must say it is a prefix.
+        bool v6 = text.Contains(':');
         var slash = text.IndexOf('/');
         if (slash > 0)
         {
-            if (!IPAddress.TryParse(text[..slash], out var net)) return false;
-            if (!int.TryParse(text[(slash + 1)..], out var bits)) return false;
-            var bytes = net.GetAddressBytes();
-            if (bits < 0 || bits > bytes.Length * 8) return false;
+            var addr = text[..slash];
+            if (!(v6 ? IPAddress.TryParse(addr, out var net) : TryParseV4(addr, out net))) return false;
+            if (!int.TryParse(text[(slash + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var bits)) return false;
+            var bytes = net!.GetAddressBytes();
+            if (bits > bytes.Length * 8) return false;
             range = new IpRange(bytes, bits, null, null);
             return true;
         }
-        if (text.EndsWith('*')) text = text[..^1];
-        if (text.EndsWith('.') || text.EndsWith(':'))
+        if (text.EndsWith('*') || text.EndsWith('.') || (v6 && text.EndsWith(':')))
         {
-            range = new IpRange(null, 0, text, null);
+            var prefix = text.TrimEnd('*');
+            if (prefix.Length == 0 || !(v6 ? IsV6Prefix(prefix) : IsV4Prefix(prefix))) return false;
+            range = new IpRange(null, 0, prefix, null);
             return true;
         }
-        if (IPAddress.TryParse(text, out var single))
+        if (v6 ? IPAddress.TryParse(text, out var single) : TryParseV4(text, out single))
         {
-            range = new IpRange(null, 0, null, single.ToString());
+            range = new IpRange(null, 0, null, single!.ToString());
             return true;
         }
         return false;
     }
+
+    // Exactly four numbers 0-255, each 1-3 digits.
+    private static bool TryParseV4(string text, out IPAddress? address)
+    {
+        address = null;
+        var parts = text.Split('.');
+        if (parts.Length != 4 || !parts.All(IsOctet)) return false;
+        address = new IPAddress(parts.Select(p => byte.Parse(p, CultureInfo.InvariantCulture)).ToArray());
+        return true;
+    }
+
+    private static bool IsOctet(string p) =>
+        p.Length is >= 1 and <= 3 && p.All(char.IsAsciiDigit) && int.Parse(p, CultureInfo.InvariantCulture) <= 255;
+
+    // "198.51.100." (whole numbers, then a dot) or "198.51.10" before a '*'
+    // (the last number may be partial). At most four numbers either way.
+    private static bool IsV4Prefix(string p)
+    {
+        var parts = p.Split('.');
+        if (parts.Length > 4) return false;
+        for (int i = 0; i < parts.Length; i++)
+        {
+            bool last = i == parts.Length - 1;
+            if (last && parts[i].Length == 0) continue; // the trailing dot
+            if (!IsOctet(parts[i])) return false;
+        }
+        return true;
+    }
+
+    private static bool IsV6Prefix(string p) => p.All(c => char.IsAsciiHexDigit(c) || c == ':');
 
     public bool Contains(string ip)
     {

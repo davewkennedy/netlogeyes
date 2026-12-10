@@ -79,6 +79,9 @@ internal sealed class FilterSql
             args.Add((name, v));
             return name;
         }
+        // Every text field takes the same values: exact text (any case) or a
+        // pattern with '*', the raw log's "all N matches" box being "*text*".
+        var match = Matcher(f);
         switch (f.Field)
         {
             case FilterField.Status:
@@ -89,41 +92,62 @@ internal sealed class FilterSql
                     int lo = (v[0] - '0') * 100;
                     return $"r.status BETWEEN {lo} AND {lo + 99}";
                 }
+                if (v.Contains('*'))
+                {
+                    // Matched against the code as text: "40*" is 400-409.
+                    var codes = Enumerable.Range(0, 1000)
+                        .Where(c => match(c.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
+                    return codes.Count == 0 ? "0" : $"r.status IN ({string.Join(',', codes)})";
+                }
                 return int.TryParse(v, out var code) ? $"r.status = {code}" : "0";
             }
             case FilterField.Method:
-                return $"r.method = {P(f.Value.ToUpperInvariant())}";
+                // Methods aren't in a dictionary table, so the pattern goes to
+                // SQL as LIKE; methods are ASCII, where LIKE ignores case too.
+                return $"r.method LIKE {P(Like(f.Value.Trim()))} ESCAPE '\\'";
             case FilterField.Label:
-                return VisitorLabels.TryParse(f.Value, out var l)
-                    ? $"COALESCE(v.override_label, v.label) = {(int)l}" : "0";
+            {
+                var labels = Enum.GetValues<VisitorLabel>()
+                    .Where(l => match(VisitorLabels.Display(l)) || match(l.ToString())).Select(l => (int)l).ToList();
+                return labels.Count == 0 ? "0" : $"COALESCE(v.override_label, v.label) IN ({string.Join(',', labels)})";
+            }
             case FilterField.Ip:
-                return $"r.ip_id IN (SELECT id FROM {IdTable("ips", Matcher(f))})";
+                return $"r.ip_id IN (SELECT id FROM {IdTable("ips", match)})";
             case FilterField.Page:
-                return $"r.uri_id IN (SELECT id FROM {IdTable("uris", Matcher(f))})";
+                return $"r.uri_id IN (SELECT id FROM {IdTable("uris", match)})";
             case FilterField.Query:
-                return Nullable("r.query_id", "queries", Matcher(f));
+                return Nullable("r.query_id", "queries", match);
             case FilterField.Referrer:
-                return Nullable("r.referer_id", "referers", Matcher(f));
+                return Nullable("r.referer_id", "referers", match);
             case FilterField.Agent:
-                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", Matcher(f))})";
+                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match)})";
             // Source and referrer site describe how a VISIT arrived (its first
             // page's referrer), so they match every request of such visits.
             // Links from the site's own pages count as "Direct / none".
             case FilterField.ReferrerHost:
-                return $"r.visit_id IN (SELECT vi.id FROM visits vi JOIN referers rf ON rf.id = vi.entry_referer_id " +
-                       $"WHERE rf.host = {P(f.Value.ToLowerInvariant())})";
+                return $"r.visit_id IN (SELECT vi.id FROM visits vi " +
+                       $"WHERE vi.entry_referer_id IN (SELECT id FROM {IdTable("referers", match, "host")}))";
             case FilterField.ReferrerGroup:
+            {
+                // The groups are the referrer categories plus "Direct / none".
+                var groups = new List<string> { "Direct / none" };
+                using (var cmd = _store.Cmd("SELECT DISTINCT category FROM referers"))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read()) groups.Add(r.GetString(0));
+                var picked = groups.Distinct().Where(match).Select(g => P(g)).ToList();
+                if (picked.Count == 0) return "0";
                 return $"r.visit_id IN (SELECT vi.id FROM visits vi JOIN visitors vv ON vv.id = vi.visitor_id " +
                        "JOIN sites s ON s.id = vv.site_id LEFT JOIN referers rf ON rf.id = vi.entry_referer_id " +
                        "WHERE (CASE WHEN vi.entry_referer_id IS NULL THEN 'Direct / none' " +
                        "WHEN instr(',' || COALESCE(s.own_hosts, '') || ',', ',' || rf.host || ',') > 0 THEN 'Direct / none' " +
-                       $"ELSE rf.category END) = {P(f.Value)})";
+                       $"ELSE rf.category END) IN ({string.Join(", ", picked)}))";
+            }
             case FilterField.Browser:
-                return $"r.agent_id IN (SELECT id FROM agents WHERE browser = {P(f.Value)} COLLATE NOCASE)";
+                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match, "browser")})";
             case FilterField.Os:
-                return $"r.agent_id IN (SELECT id FROM agents WHERE os = {P(f.Value)} COLLATE NOCASE)";
+                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match, "os")})";
             case FilterField.Device:
-                return $"r.agent_id IN (SELECT id FROM agents WHERE device = {P(f.Value)} COLLATE NOCASE)";
+                return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match, "device")})";
             default:
                 return "1";
         }
@@ -160,16 +184,20 @@ internal sealed class FilterSql
         return s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase);
     }
 
-    private string IdTable(string table, Func<string, bool> match)
+    // A '*' pattern as a LIKE pattern, with LIKE's own wildcards escaped.
+    internal static string Like(string value) =>
+        value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace('*', '%');
+
+    private string IdTable(string table, Func<string, bool> match, string column = "text")
     {
         var name = $"temp.fids{_tmp++}";
         _store.Exec($"DROP TABLE IF EXISTS {name}");
         _store.Exec($"CREATE TEMP TABLE {name[5..]}(id INTEGER PRIMARY KEY)");
         var ids = new List<long>();
-        using (var cmd = _store.Cmd($"SELECT id, text FROM {table}"))
+        using (var cmd = _store.Cmd($"SELECT id, {column} FROM {table}"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
-                if (match(r.GetString(1))) ids.Add(r.GetInt64(0));
+                if (!r.IsDBNull(1) && match(r.GetString(1))) ids.Add(r.GetInt64(0));
         using var tx = _store.Connection.BeginTransaction();
         using (var ins = _store.Cmd($"INSERT INTO {name}(id) VALUES (@id)", tx, ("@id", 0L)))
         {

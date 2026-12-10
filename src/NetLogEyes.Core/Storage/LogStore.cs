@@ -68,10 +68,13 @@ public sealed class LogStore : IDisposable
     public IReadOnlyList<SourceInfo> Sources(long siteId)
     {
         var list = new List<SourceInfo>();
+        // Lines = requests imported, not lines read: files.line_no also
+        // counts the # header lines. Counting uses the file_id index only.
         using var cmd = Cmd("""
-            SELECT s.id, s.site_id, s.path, s.format, COUNT(f.id), COALESCE(SUM(f.line_no), 0)
-            FROM sources s LEFT JOIN files f ON f.source_id = s.id
-            WHERE s.site_id = @s GROUP BY s.id ORDER BY s.path
+            SELECT s.id, s.site_id, s.path, s.format,
+                (SELECT COUNT(*) FROM files f WHERE f.source_id = s.id),
+                (SELECT COUNT(*) FROM requests r WHERE r.file_id IN (SELECT id FROM files f WHERE f.source_id = s.id))
+            FROM sources s WHERE s.site_id = @s ORDER BY s.path
             """, ("@s", siteId));
         using var r = cmd.ExecuteReader();
         while (r.Read())
@@ -81,10 +84,57 @@ public sealed class LogStore : IDisposable
 
     public void RemoveSource(long sourceId)
     {
+        var (siteId, _, _) = SourceRow(sourceId);
+        const string lines = "file_id IN (SELECT id FROM files WHERE source_id = @s)";
+        var affected = VisitorsOf(lines, ("@s", sourceId));
+        using (var tx = _db.BeginTransaction())
+        {
+            Exec($"DELETE FROM requests WHERE {lines}", tx, ("@s", sourceId));
+            Exec("DELETE FROM files WHERE source_id = @s", tx, ("@s", sourceId));
+            Exec("DELETE FROM sources WHERE id = @s", tx, ("@s", sourceId));
+            tx.Commit();
+        }
+        AfterRemoval(siteId, affected);
+    }
+
+    /// <summary>The visitors who made the requests matching a condition on requests.</summary>
+    private List<long> VisitorsOf(string condition, params (string, object?)[] args)
+    {
+        var list = new List<long>();
+        using var cmd = Cmd($"SELECT DISTINCT visitor_id FROM requests WHERE {condition}", args);
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) list.Add(r.GetInt64(0));
+        return list;
+    }
+
+    // Requests were deleted. Their visitors' labels, visits, first and last
+    // dates were worked out from those requests, so they are worked out
+    // again from what is left; visitors with nothing left go, and the
+    // site's own hosts are looked at again.
+    private void AfterRemoval(long siteId, IReadOnlyCollection<long> visitors)
+    {
+        if (visitors.Count == 0) return;
+        new VisitorClassifier(this).Reclassify(visitors);
+        DropEmptyVisitors(visitors);
+        DetectOwnHosts(siteId);
+    }
+
+    private void DropEmptyVisitors(IEnumerable<long> visitors)
+    {
         using var tx = _db.BeginTransaction();
-        Exec("DELETE FROM requests WHERE file_id IN (SELECT id FROM files WHERE source_id = @s)", tx, ("@s", sourceId));
-        Exec("DELETE FROM files WHERE source_id = @s", tx, ("@s", sourceId));
-        Exec("DELETE FROM sources WHERE id = @s", tx, ("@s", sourceId));
+        using var visits = Cmd("""
+            DELETE FROM visits WHERE visitor_id = @v AND NOT EXISTS (SELECT 1 FROM requests WHERE visitor_id = @v)
+            """, tx, ("@v", 0L));
+        using var drop = Cmd("""
+            DELETE FROM visitors WHERE id = @v AND NOT EXISTS (SELECT 1 FROM requests WHERE visitor_id = @v)
+            """, tx, ("@v", 0L));
+        foreach (var v in visitors)
+        {
+            visits.Parameters["@v"].Value = v;
+            visits.ExecuteNonQuery();
+            drop.Parameters["@v"].Value = v;
+            drop.ExecuteNonQuery();
+        }
         tx.Commit();
     }
 
@@ -108,6 +158,7 @@ public sealed class LogStore : IDisposable
         var dict = new Dictionaries(this);
         var visitors = LoadVisitors(siteId);
         var touched = new HashSet<long>();
+        var emptied = new List<long>();
         long newLines = 0, skippedLines = 0;
         int read = 0, skipped = 0;
 
@@ -135,7 +186,15 @@ public sealed class LogStore : IDisposable
             if (length < position.Offset)
             {
                 warnings.Add($"{name} got shorter since the last import; reading it again from the start");
+                // Their visitors are worked out again below, with whatever
+                // the file holds now; any left with no requests are dropped.
+                var lost = VisitorsOf("file_id = @f", ("@f", fileId));
+                touched.UnionWith(lost);
+                emptied.AddRange(lost);
                 Exec("DELETE FROM requests WHERE file_id = @f", ("@f", fileId));
+                // Also forget the old position, in case the file is now empty
+                // and is skipped below: otherwise every import warns again.
+                Exec("UPDATE files SET offset = 0, line_no = 0, state = NULL WHERE id = @f", ("@f", fileId));
                 position = new ReadPosition();
             }
             if (length == position.Offset) { skipped++; continue; }
@@ -206,6 +265,7 @@ public sealed class LogStore : IDisposable
         {
             progress?.Report(new ImportProgress("Sorting people from bots…", files.Count, files.Count, newLines));
             updated = new VisitorClassifier(this).Reclassify(touched);
+            DropEmptyVisitors(emptied);
             DetectOwnHosts(siteId);
         }
         return new ImportResult(read, skipped, newLines, skippedLines, updated, warnings, DateTime.UtcNow - started);
@@ -268,7 +328,13 @@ public sealed class LogStore : IDisposable
             long total = rows.Sum(x => x.N);
             hosts.AddRange(rows.Where(x => total > 0 && x.N * 5 >= total).Select(x => x.Host));
         }
-        if (hosts.Count == 0) return;
+        if (hosts.Count == 0)
+        {
+            // Nothing points at the site any more (its logs were removed):
+            // forget the old answer rather than keep it.
+            Exec("UPDATE sites SET own_hosts = NULL WHERE id = @s", ("@s", siteId));
+            return;
+        }
 
         // Subdomains of the site (preview.example.com) and the owner's own
         // machine (localhost) are the site too, not somewhere visits came from.

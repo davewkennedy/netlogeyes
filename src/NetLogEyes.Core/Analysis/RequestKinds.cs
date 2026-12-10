@@ -11,15 +11,36 @@ public static class RequestKinds
     };
 
     // Paths that only an attacker or scanner asks for on a site that doesn't
-    // run that software.
-    private static readonly string[] ProbeFragments =
+    // run that software. They are matched as whole path segments, never as
+    // parts of words: a blog post called /blog/shell-scripting/ or
+    // /backup-guide/ is read by people, and must stay a page view.
+
+    // Names that are a probe wherever they appear in the path.
+    private static readonly HashSet<string> ProbeSegments = new(StringComparer.Ordinal)
     {
-        "wp-login", "wp-admin", "wp-content", "wp-includes", "xmlrpc.php", "/.env", "/.git", "/.aws",
-        "/.ssh", "phpmyadmin", "/pma", "/cgi-bin", "/vendor/phpunit", "/admin.php", "/config.php",
-        "/setup.php", "/shell", "/boaform", "/actuator", "/solr", "/owa/", "/autodiscover",
-        "/.ds_store", "/server-status", "/.vscode", "/console", "/hnap1", "/manager/html",
-        "eval-stdin", "/wordpress", "/backup", ".sql", "/.htaccess", "/web.config", "/etc/passwd",
+        "wp-login.php", "wp-admin", "wp-content", "wp-includes", "wp-config.php", "xmlrpc.php",
+        ".env", ".git", ".aws", ".ssh", ".vscode", ".ds_store", ".htaccess", "web.config",
+        "phpmyadmin", "cgi-bin", "admin.php", "config.php", "setup.php", "shell.php", "phpinfo.php",
+        "eval-stdin.php", "boaform", "server-status", "hnap1", "autodiscover.xml",
     };
+
+    // Plain words that are only a probe at the top of the site: /console/
+    // is a Jenkins or Rails probe, /blog/console/ is somebody's post.
+    private static readonly HashSet<string> ProbeFirstSegments = new(StringComparer.Ordinal)
+    {
+        "console", "shell", "backup", "wordpress", "solr", "owa", "actuator", "autodiscover", "pma",
+    };
+
+    // Two segments in a row.
+    private static readonly (string, string)[] ProbePairs =
+    {
+        ("vendor", "phpunit"), ("manager", "html"), ("etc", "passwd"),
+    };
+
+    // Variants: /.env.local, /phpMyAdmin4.8/, /backup.zip, /dump.sql.
+    private static readonly System.Text.RegularExpressions.Regex ProbePattern = new(
+        @"^(\.env\..+|wp-config\.php.+|phpmyadmin[\d.]+|backup\..+|.+\.sql)$",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>True for CSS, scripts, images, fonts and other non-page files.</summary>
     public static bool IsAsset(string uriStem)
@@ -31,9 +52,14 @@ public static class RequestKinds
     /// <summary>True if the URL is one scanners probe for.</summary>
     public static bool IsProbe(string uriStem)
     {
-        var u = uriStem.ToLowerInvariant();
-        foreach (var f in ProbeFragments)
-            if (u.Contains(f)) return true;
+        var segments = uriStem.ToLowerInvariant().Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length > 0 && ProbeFirstSegments.Contains(segments[0])) return true;
+        for (int i = 0; i < segments.Length; i++)
+        {
+            var s = segments[i];
+            if (ProbeSegments.Contains(s) || ProbePattern.IsMatch(s)) return true;
+            if (i + 1 < segments.Length && ProbePairs.Contains((s, segments[i + 1]))) return true;
+        }
         return false;
     }
 
