@@ -114,7 +114,7 @@ public sealed class DayChart : Control
     private static FormattedText Text(string s, IBrush brush) =>
         new(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Typeface.Default, 11, brush);
 
-    private static long NiceStep(long max)
+    internal static long NiceStep(long max)
     {
         double raw = max / 4.0;
         double mag = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, raw))));

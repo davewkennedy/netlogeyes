@@ -1,0 +1,193 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
+             x:Class="NetLogEyes.App.Views.AudienceView"
+             x:DataType="vm:AudienceViewModel">
+  <!-- Audience (REQUIREMENTS 6): docs/concept-mockups/png/02-audience.png -->
+  <ScrollViewer Padding="0,0,0,20">
+    <StackPanel Spacing="12">
+
+      <!-- Browser, OS, device -->
+      <Grid ColumnDefinitions="*,12,*,12,*">
+        <ContentControl Grid.Column="0" Content="{Binding Browsers}"/>
+        <ContentControl Grid.Column="2" Content="{Binding Systems}"/>
+        <Border Grid.Column="4" Classes="panel">
+          <StackPanel Spacing="8">
+            <StackPanel>
+              <TextBlock Classes="h" Text="Device" Margin="0"/>
+              <TextBlock Classes="muted" Text="Desktop vs. phone vs. tablet · right-click to filter"/>
+            </StackPanel>
+            <c:SegmentBar Height="26" Values="{Binding Devices.Counts}"
+                          Brush0="{DynamicResource AccBrush}" Brush1="{DynamicResource Acc2Brush}"
+                          Brush2="{DynamicResource UnsureBrush}" EmptyBrush="{DynamicResource RowBrush}"/>
+            <TextBlock Classes="muted" Text="{Binding Devices.EmptyText}" IsVisible="{Binding Devices.IsEmpty}"/>
+            <ItemsControl ItemsSource="{Binding Devices.Rows}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:RankedRow">
+                  <Border Classes="row" Background="Transparent" CornerRadius="4" Padding="4,3"
+                          ToolTip.Tip="{Binding ToolTip}">
+                    <Border.ContextMenu>
+                      <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    </Border.ContextMenu>
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="10" Height="10" CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center"
+                              Classes.sw0="{Binding Sw0}" Classes.sw1="{Binding Sw1}" Classes.sw2="{Binding Sw2}"/>
+                      <TextBlock Grid.Column="1" Classes="td" Text="{Binding Name}"/>
+                      <TextBlock Grid.Column="2" Classes="td" FontWeight="SemiBold" Text="{Binding CountText}"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- When: by hour and weekday -->
+      <Grid ColumnDefinitions="2*,12,*">
+        <Border Classes="panel">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top">
+              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="visits starting in each hour"/>
+              <TextBlock Classes="h" Text="Visits by hour of day"/>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Not available yet." IsVisible="{Binding HoursUnavailable}"/>
+            <c:BarChart Height="170" Values="{Binding Hours}" Labels="{x:Static vm:AudienceViewModel.HourLabels}"
+                        IsVisible="{Binding !HoursUnavailable}"
+                        BarBrush="{DynamicResource AccBrush}" TextBrush="{DynamicResource MutedBrush}"
+                        LineBrush="{DynamicResource LineBrush}"/>
+          </DockPanel>
+        </Border>
+        <Border Grid.Column="2" Classes="panel">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Classes="h" Text="Visits by day of week"/>
+            <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Not available yet." IsVisible="{Binding WeekdaysUnavailable}"/>
+            <c:BarChart Height="170" Values="{Binding Weekdays}" Labels="{x:Static vm:AudienceViewModel.WeekdayLabels}"
+                        IsVisible="{Binding !WeekdaysUnavailable}"
+                        BarBrush="{DynamicResource Acc2Brush}" TextBrush="{DynamicResource MutedBrush}"
+                        LineBrush="{DynamicResource LineBrush}"/>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <!-- New vs returning, landing pages -->
+      <Grid ColumnDefinitions="*,12,2*">
+        <Border Classes="panel" VerticalAlignment="Top">
+          <StackPanel Spacing="8">
+            <StackPanel>
+              <TextBlock Classes="h" Text="New and returning" Margin="0"/>
+              <TextBlock Classes="muted" Text="Visits by first-timers vs. visitors seen before"/>
+            </StackPanel>
+            <TextBlock Classes="muted" Text="Not available yet." IsVisible="{Binding NewReturningUnavailable}"/>
+            <StackPanel Spacing="8" IsVisible="{Binding !NewReturningUnavailable}">
+              <c:SegmentBar Height="26" Values="{Binding NewReturning}"
+                            Brush0="{DynamicResource AccBrush}" Brush1="{DynamicResource Acc2Brush}"
+                            EmptyBrush="{DynamicResource RowBrush}"/>
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" RowDefinitions="Auto,Auto">
+                <Border Width="10" Height="10" CornerRadius="2" Margin="4,0,8,0" Classes="sw0"/>
+                <TextBlock Grid.Column="1" Classes="td" Text="New"/>
+                <TextBlock Grid.Column="2" Classes="muted" Text="{Binding NewText}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="3" Classes="td" FontWeight="SemiBold" Text="{Binding NewShare}"/>
+                <Border Grid.Row="1" Width="10" Height="10" CornerRadius="2" Margin="4,6,8,0" Classes="sw1"/>
+                <TextBlock Grid.Row="1" Grid.Column="1" Classes="td" Margin="0,6,0,0" Text="Returning"/>
+                <TextBlock Grid.Row="1" Grid.Column="2" Classes="muted" Margin="0,6,12,0" Text="{Binding ReturningText}" VerticalAlignment="Center"/>
+                <TextBlock Grid.Row="1" Grid.Column="3" Classes="td" Margin="0,6,0,0" FontWeight="SemiBold" Text="{Binding ReturningShare}"/>
+              </Grid>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <ContentControl Grid.Column="2" Content="{Binding LandingPages}"/>
+      </Grid>
+
+      <!-- Browser versions (6.5) -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="right-click a row to filter by browser"/>
+            <TextBlock Classes="h" Text="Browser versions"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding VersionsEmptyText}" IsVisible="{Binding VersionsEmpty}"/>
+          <Grid ColumnDefinitions="2*,*,2*,90" Margin="8,0" IsVisible="{Binding !VersionsEmpty}">
+            <TextBlock Classes="th" Text="Browser"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Version"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Share"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="Visits" HorizontalAlignment="Right"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Versions}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:VersionItem">
+                <Border Classes="row line" Background="Transparent" Padding="8,6">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="2*,*,2*,90">
+                    <TextBlock Classes="td" Text="{Binding Browser}"/>
+                    <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding Version}"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                      <Border Width="{Binding BarWidth}" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                              Background="{DynamicResource Acc2Brush}"/>
+                      <TextBlock Classes="muted" Text="{Binding Share}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding VisitsText}" HorizontalAlignment="Right"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Errors with the URLs that caused them (6.6) -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="4xx and 5xx · right-click to filter by page or status"/>
+            <TextBlock Classes="h" Text="Errors"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding ErrorsEmptyText}" IsVisible="{Binding ErrorsEmpty}"/>
+          <Grid ColumnDefinitions="*,70,90,110" Margin="8,0" IsVisible="{Binding !ErrorsEmpty}">
+            <TextBlock Classes="th" Text="Page"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="From bots" HorizontalAlignment="Right"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Errors}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:ErrorItem">
+                <Border Classes="row line" Background="Transparent" Padding="8,5">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,70,90,110">
+                    <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}"/>
+                    <TextBlock Grid.Column="1" Classes="td mono" Classes.s4="{Binding Is4xx}" Classes.s5="{Binding Is5xx}"
+                               Text="{Binding StatusText}"/>
+                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="3" Classes="muted" Text="{Binding BotsText}" HorizontalAlignment="Right"
+                               VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Countries: reserved for an offline geolocation database (6.7) -->
+      <Border Classes="placeholder">
+        <Grid ColumnDefinitions="Auto,*">
+          <Viewbox Width="28" Height="28" Margin="0,0,16,0" VerticalAlignment="Center">
+            <Path Stroke="{DynamicResource MutedBrush}" StrokeThickness="1.6"
+                  Data="M12,2 A10,10 0 1 1 11.99,2 Z M2,12 L22,12 M12,2 C8,6 8,18 12,22 M12,2 C16,6 16,18 12,22"/>
+          </Viewbox>
+          <StackPanel Grid.Column="1" Spacing="2">
+            <TextBlock Classes="h" Margin="0" Text="Countries and cities: coming later"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Needs an offline IP-location database. The panel is reserved here; nothing is looked up online."/>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

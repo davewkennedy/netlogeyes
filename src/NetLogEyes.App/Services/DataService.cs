@@ -16,10 +16,12 @@ public sealed class DataService : IDisposable
     {
         Store = new LogStore(path);
         Analytics = new Analytics(Store);
+        RawLog = new RawLog(Store);
     }
 
     public LogStore Store { get; }
     public Analytics Analytics { get; }
+    public RawLog RawLog { get; }
 
     public async Task<T> RunAsync<T>(Func<DataService, T> work)
     {

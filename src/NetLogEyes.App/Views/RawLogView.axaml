@@ -1,0 +1,314 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:core="using:NetLogEyes.Core.Analysis"
+             x:Class="NetLogEyes.App.Views.RawLogView"
+             x:DataType="vm:RawLogViewModel">
+  <!-- Raw log (REQUIREMENTS 10): docs/concept-mockups/png/06-raw-log.png, 06b-raw-log-filter.png -->
+
+  <UserControl.Styles>
+    <Style Selector="Border.rawrow">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.rawrow.open">
+      <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
+    </Style>
+    <Style Selector="Border.rawrow:pointerover">
+      <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
+    </Style>
+    <Style Selector="Button.colhead">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="6,6"/>
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <!-- No Foreground here: it comes from the row so the status and label colours win. -->
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+      <Setter Property="Padding" Value="6,7"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.DataTemplates>
+    <!-- The menu under a column heading (10.9). -->
+    <DataTemplate DataType="vm:AutoFilterViewModel">
+      <StackPanel Width="320" Spacing="8">
+        <TextBlock Classes="h" Margin="0" Text="{Binding Title}"/>
+        <StackPanel Orientation="Horizontal" Spacing="6">
+          <Button Content="Sort ascending" Command="{Binding SortAscendingCommand}" Click="CloseMenu_Click"/>
+          <Button Content="Sort descending" Command="{Binding SortDescendingCommand}" Click="CloseMenu_Click"/>
+        </StackPanel>
+        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+                   Text="Sorting changes the raw log only, for now; it isn't saved."/>
+        <Border Classes="line" Margin="0,2"/>
+
+        <!-- Time: the global range (10.9.6) -->
+        <StackPanel Spacing="6" IsVisible="{Binding IsTime}">
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Times follow the date range for every screen:"/>
+          <ComboBox ItemsSource="{Binding Main.Ranges}" SelectedItem="{Binding Main.SelectedRange}" MinWidth="180">
+            <ComboBox.ItemTemplate>
+              <DataTemplate DataType="vm:RangeOption">
+                <TextBlock Text="{Binding Text}"/>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </StackPanel>
+
+        <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Message}" IsVisible="{Binding HasMessage}"/>
+        <TextBlock Classes="muted" Text="Loading values..." IsVisible="{Binding Loading}"/>
+
+        <!-- Few values: a checkbox list with counts (10.9.2) -->
+        <StackPanel Spacing="6" IsVisible="{Binding IsList}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="Select all" Command="{Binding SelectAllCommand}" Padding="8,2" FontSize="12"/>
+            <Button Content="Select none" Command="{Binding SelectNoneCommand}" Padding="8,2" FontSize="12"/>
+          </StackPanel>
+          <ScrollViewer MaxHeight="260">
+            <ItemsControl ItemsSource="{Binding Values}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:ValueChoice">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <CheckBox IsChecked="{Binding IsChecked}" MinHeight="26" Padding="6,0">
+                      <TextBlock Text="{Binding Text}" FontSize="12.5" TextTrimming="CharacterEllipsis" MaxWidth="210"/>
+                    </CheckBox>
+                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding CountText}" VerticalAlignment="Center"
+                               Margin="8,0,6,0"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </StackPanel>
+
+        <!-- Many values: a live search of this column (10.9.3-10.9.5) -->
+        <StackPanel Spacing="6" IsVisible="{Binding IsSearch}">
+          <TextBox Text="{Binding SearchText}" Watermark="Search this column..."/>
+          <TextBlock Classes="muted" Text="{Binding MatchText}"/>
+          <ScrollViewer MaxHeight="200">
+            <ItemsControl ItemsSource="{Binding Matches}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="core:ValueCount">
+                  <Grid ColumnDefinitions="*,Auto" Margin="4,2">
+                    <TextBlock Classes="mono" Text="{Binding Value}" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Count, StringFormat='{}{0:N0}'}"
+                               Margin="8,0,2,0"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+          <CheckBox IsChecked="{Binding AllMatches}">
+            <TextBlock Text="{Binding AllMatchesText}" TextWrapping="Wrap" FontSize="12.5"/>
+          </CheckBox>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="Show only these" Classes="accent" Command="{Binding ApplySearchCommand}"
+                    IsEnabled="{Binding CanApplySearch}" Click="CloseMenu_Click"/>
+            <Button Content="Hide these" Command="{Binding HideSearchCommand}"
+                    IsEnabled="{Binding CanApplySearch}" Click="CloseMenu_Click"/>
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Where the filter applies (8.7) and OK -->
+        <StackPanel Spacing="6" IsVisible="{Binding !HasMessage}">
+          <CheckBox IsChecked="{Binding RawLogOnly}" IsVisible="{Binding !IsTime}"
+                    Content="Apply in the raw log only (otherwise everywhere)"/>
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding !IsTime}">
+            <Button Content="OK" Classes="accent" Command="{Binding ApplyCommand}" IsVisible="{Binding IsList}"
+                    Click="CloseMenu_Click" MinWidth="60"/>
+            <Button Content="Clear this column's filters" Command="{Binding ClearCommand}" Click="CloseMenu_Click"/>
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <DockPanel>
+    <!-- Toolbar -->
+    <Border DockPanel.Dock="Top" Classes="panel" Padding="12,8" Margin="0,0,0,10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Classes="muted" Text="{Binding PageText}" VerticalAlignment="Center"/>
+          <Button Content="Newer lines" Command="{Binding NewerCommand}" IsEnabled="{Binding CanNewer}"/>
+          <Button Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+          <Button Content="Columns...">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedLeft">
+                <!-- Column chooser: show, hide, reorder (10.2-10.4) -->
+                <StackPanel Width="300" Spacing="6">
+                  <TextBlock Classes="h" Margin="0" Text="Columns"/>
+                  <TextBlock Classes="muted" TextWrapping="Wrap"
+                             Text="Tick to show; arrows to move. Saved for next time."/>
+                  <ScrollViewer MaxHeight="420">
+                    <ItemsControl ItemsSource="{Binding AllColumns}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:RawColumnVM">
+                          <Grid ColumnDefinitions="*,Auto,Auto">
+                            <CheckBox IsChecked="{Binding IsVisible}" Content="{Binding Name}" MinHeight="26"/>
+                            <Button Grid.Column="1" Content="▲" Padding="6,0" FontSize="10" Background="Transparent"
+                                    Command="{Binding MoveUpCommand}" ToolTip.Tip="Move left"/>
+                            <Button Grid.Column="2" Content="▼" Padding="6,0" FontSize="10" Background="Transparent"
+                                    Command="{Binding MoveDownCommand}" ToolTip.Tip="Move right"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                  <Button Content="Back to the default columns" Command="{Binding ResetColumnsCommand}"/>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <CheckBox IsChecked="{Binding AgentText}" Content="Agent as written"
+                    ToolTip.Tip="Show the user agent exactly as logged instead of browser and OS"/>
+          <CheckBox IsChecked="{Binding MaskIps}" Content="Mask IP addresses"/>
+          <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSorted}" VerticalAlignment="Center">
+            <TextBlock Classes="muted" Text="{Binding SortText}" VerticalAlignment="Center"/>
+            <Button Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
+                    Command="{Binding ClearSortCommand}" ToolTip.Tip="Back to newest first"/>
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- The lines -->
+    <Border Classes="panel" Padding="12,10" Margin="0,0,0,14">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="0,0,0,6"
+                   Text="Click a line for the full detail. Right-click a cell for Show only / Hide. Click a heading to sort or filter by it."/>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+          <Button DockPanel.Dock="Right" Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
+          <TextBlock Classes="muted" VerticalAlignment="Center">
+            <Run Text="{Binding SortText}"/><Run Text=" · "/><Run Text="{Binding ZoneText}"/>
+          </TextBlock>
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="6,10" Text="{Binding Message}"
+                   IsVisible="{Binding HasMessage}"/>
+
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <DockPanel Width="{Binding TableWidth}" HorizontalAlignment="Left">
+            <!-- Headings: click for sort and autofilter -->
+            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Columns}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:RawColumnVM">
+                  <Button Classes="colhead" Width="{Binding Width}" Command="{Binding OpenCommand}" Click="Header_Click"
+                          HorizontalContentAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightIfTrue}}"
+                          ToolTip.Tip="Sort or filter by this column">
+                    <Button.Flyout>
+                      <Flyout Placement="BottomEdgeAlignedLeft">
+                        <ContentControl Content="{Binding Menu}"/>
+                      </Flyout>
+                    </Button.Flyout>
+                    <StackPanel Orientation="Horizontal" Spacing="4"
+                                HorizontalAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightIfTrue}}">
+                      <TextBlock Classes="th" Text="{Binding Header}" VerticalAlignment="Center"/>
+                      <TextBlock Classes="th" Text="{Binding SortGlyph}" FontSize="9" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource AccBrush}"/>
+                      <!-- Funnel: this column has an active filter (10.9.7) -->
+                      <Path IsVisible="{Binding IsFiltered}" Width="10" Height="10" Stretch="Uniform"
+                            Fill="{DynamicResource AccBrush}" VerticalAlignment="Center"
+                            Data="M0,0 L10,0 L6,5 L6,10 L4,9 L4,5 Z"/>
+                    </StackPanel>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <ScrollViewer x:Name="LinesScroller" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:RawRowVM">
+                    <Border Classes="rawrow" Classes.open="{Binding IsExpanded}">
+                      <StackPanel>
+                        <ItemsControl ItemsSource="{Binding Cells}" Background="Transparent" Cursor="Hand"
+                                      TextElement.Foreground="{DynamicResource TextBrush}"
+                                      Tapped="Line_Tapped" ContextRequested="Cell_ContextRequested">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="vm:RawCellVM">
+                              <TextBlock Classes="cell" Width="{Binding Width}" Text="{Binding Text}"
+                                         Classes.mono="{Binding Mono}" Background="Transparent"
+                                         Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
+                                         Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
+                                         Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
+                                         Classes.lknown="{Binding LKnown}"
+                                         TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
+                                         ToolTip.Tip="{Binding ToolTip}"/>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <!-- The full line (10.7) -->
+                        <Border IsVisible="{Binding IsExpanded}" Padding="8,2,8,12">
+                          <StackPanel Spacing="10">
+                            <TextBlock Classes="muted" Text="{Binding DetailMessage}"
+                                       IsVisible="{Binding DetailMessage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                            <StackPanel Spacing="10" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}">
+                              <Border Background="{DynamicResource CodeBgBrush}" CornerRadius="6" Padding="10,8"
+                                      BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                                <SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Detail.OriginalLine}"
+                                                     Foreground="{DynamicResource TextBrush}"/>
+                              </Border>
+                              <WrapPanel>
+                                <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.FilePath}">
+                                  <Run Text="File " Foreground="{DynamicResource MutedBrush}"/>
+                                  <Run Text="{Binding Detail.FileText}" Foreground="{DynamicResource TextBrush}"/>
+                                </TextBlock>
+                                <TextBlock Margin="0,0,28,4">
+                                  <Run Text="Time " Foreground="{DynamicResource MutedBrush}"/>
+                                  <Run Text="{Binding Detail.TimeText}" Foreground="{DynamicResource TextBrush}"/>
+                                </TextBlock>
+                                <TextBlock Margin="0,0,28,4">
+                                  <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
+                                  <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
+                                </TextBlock>
+                              </WrapPanel>
+                              <TextBlock TextWrapping="Wrap">
+                                <Run Text="Why this label " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.Reason}" Foreground="{DynamicResource TextBrush}"/>
+                              </TextBlock>
+                              <ItemsControl ItemsSource="{Binding Detail.Fields}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate DataType="vm:RawFieldItem">
+                                    <Grid ColumnDefinitions="120,*" Width="340" Margin="0,2,16,2">
+                                      <TextBlock Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                                 Text="{Binding Name}"/>
+                                      <SelectableTextBlock Grid.Column="1" Classes="mono" FontSize="11.5" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource TextBrush}" Text="{Binding Value}"/>
+                                    </Grid>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </StackPanel>
+                          </StackPanel>
+                        </Border>
+                      </StackPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </DockPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>
