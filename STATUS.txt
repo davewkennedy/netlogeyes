@@ -71,4 +71,22 @@ Analysis/RecentAddresses.cs (stubs).
        New: CSV formula guard missed parsed columns (security); shutdown
        blocks during import/export and leaves .part files; no single-
        instance guard; import edge cases; PDF row caps.
-[wip ] Dale: Core fixes. Bobby: App fixes incl. shutdown + single instance.
+[done] Dale: Core fixes (be7fbe6): CSV guard on every text cell, IP
+       filter validation, CSV BOM, PDF nits, exact pin, hostile test lines.
+       273 tests.
+[wip ] Bobby: App fixes incl. shutdown + single instance.
+
+Milestone 4 - Settings and polish                                 IN PROGRESS
+-----------------------------------------------------------------------------
+
+David (2026-12-10, overnight): "push it along ... make your best judgement
+and we can review later." Judgement calls are logged here for review.
+
+[wip ] Dale: mask IPs inside free text (agent, referrer, query); numeric
+       IP sort; raw-log time range (10.9.6); unknown fields (10.2) or a
+       plan; tools/publish.sh for self-contained win-x64/linux-x64 builds
+       (local only, no releases).
+[todo] Bobby: Settings screen (theme Dark/Light/Match Windows, time zone
+       Local/UTC/chosen, default scope, mask IPs), time picker, columns
+       for unknown fields, masking on screen everywhere.
+[todo] Peggy: final review of the whole app.
