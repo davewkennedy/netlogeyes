@@ -22,14 +22,32 @@ never leave your computer.
   follows. Filters stack as chips.
 - Filters can last for this session, be **Always On**, or be saved
   **On Demand**. Saved filters live in one plain JSON file.
-- Exclude your own addresses so your visits never count.
-- Dark theme by default, light theme available. Local time or UTC.
+- Exclude your own addresses so your visits never count; pick yours from
+  the most recent visitors, with no network lookup.
+- **Audience**: visits by hour and weekday, new against returning
+  visitors, landing pages, browser versions, errors.
+- **Bots**: who is crawling, why each visitor got its label, and a list
+  of every visitor you can override.
+- **Raw log**: every line, Excel-style column filters, a from/to time
+  range, sorting, and the full original line on a click. Fields the app
+  doesn't know (`cs(Cookie)`, say) show as extra columns.
+- PDF reports (printed light, with or without tables) and CSV export of
+  the raw log. Exports can mask IP addresses.
+- Export saved filters to a file and import them on another computer;
+  you see every difference before anything changes.
+- Settings: dark, light or match the system theme; local time, UTC or
+  any time zone; mask IP addresses on screen for screenshots.
 - Runs on Windows and Linux (.NET 10 + Avalonia).
 
-Coming next: raw log view with Excel-style column filters, bot and
-audience screens, PDF and CSV export, filter import/export, Apache logs.
-See [REQUIREMENTS.txt](REQUIREMENTS.txt) and the
-[concept mockups](docs/concept-mockups/png/).
+Coming next: Apache logs. See [REQUIREMENTS.txt](REQUIREMENTS.txt) and
+the [concept mockups](docs/concept-mockups/png/).
+
+| | |
+|---|---|
+| ![Bots](docs/screenshots/07-bots-dark.png) | ![Raw log](docs/screenshots/09-raw-log-expanded.png) |
+| ![Audience, light theme](docs/screenshots/12-audience-light.png) | ![Settings](docs/screenshots/32-settings.png) |
+
+More in [docs/screenshots](docs/screenshots/).
 
 ## Build and run
 
@@ -74,7 +92,10 @@ folder built on Windows loses the execute bit on the way: run
 | Database | `%LOCALAPPDATA%\NetLogEyes\netlogeyes.db` | `~/.local/share/NetLogEyes/` |
 | Settings and filters | `%APPDATA%\NetLogEyes\` | `~/.config/NetLogEyes/` |
 
-Set `NETLOGEYES_DATA` or `NETLOGEYES_CONFIG` to use other folders.
+Set `NETLOGEYES_DATA` or `NETLOGEYES_CONFIG` to use other folders. The
+**Settings** screen shows both, with a button to open each. A small
+`app.log` next to the database records start and shutdown times and
+export errors (no log lines). Only one copy of the app runs per database.
 
 ## Privacy
 
@@ -97,6 +118,10 @@ MIT. See [LICENSE](LICENSE).
 Third-party pieces:
 
 - [Avalonia](https://avaloniaui.net/) (MIT): the user interface.
+- [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet)
+  (MIT): view models.
+- [Microsoft.Data.Sqlite](https://github.com/dotnet/efcore) (MIT) and
+  [SQLite](https://sqlite.org/) (public domain): the database.
 - [PDFsharp and MigraDoc](https://www.pdfsharp.com/) 6.2.4 (MIT): PDF export.
   Kept at 6.2.4 on purpose: later releases are AGPL.
 - [Inter](https://rsms.me/inter/) 3.19 font (SIL Open Font License 1.1),
