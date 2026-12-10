@@ -13,12 +13,13 @@ public class RecheckTests
     /// </summary>
     private static Fixture Make()
     {
-        var fx = new Fixture(days: 3, seed: 21);
-        var file = Directory.GetFiles(fx.Logs).OrderBy(f => f).First();
-        File.AppendAllText(file,
-            $"2026-11-01 23:50:00 192.0.2.10 GET /blog/shell-scripting/ - 443 - 198.51.100.252 {Ua} - 200 0 0 9\r\n" +
-            $"2026-11-01 23:50:01 192.0.2.10 GET /assets/css/site.css - 443 - 198.51.100.252 {Ua} https://example.com/blog/shell-scripting/ 200 0 0 2\r\n");
-        return fx;
+        return new Fixture(days: 3, seed: 21).Then(fx =>
+        {
+            var file = Directory.GetFiles(fx.Logs).OrderBy(f => f).First();
+            File.AppendAllText(file,
+                $"2026-11-01 23:50:00 192.0.2.10 GET /blog/shell-scripting/ - 443 - 198.51.100.252 {Ua} - 200 0 0 9\r\n" +
+                $"2026-11-01 23:50:01 192.0.2.10 GET /assets/css/site.css - 443 - 198.51.100.252 {Ua} https://example.com/blog/shell-scripting/ 200 0 0 2\r\n");
+        });
     }
 
     /// <summary>Every table Recheck is responsible for, row by row.</summary>

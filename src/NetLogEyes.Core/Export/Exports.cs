@@ -228,7 +228,11 @@ public sealed record PdfReport(
     IReadOnlyList<KeyValuePair<string, string>> Headlines,
     IReadOnlyList<PdfPanel> Panels,
     PaperSize Paper,
-    DateTime GeneratedUtc);
+    DateTime GeneratedUtc)
+{
+    /// <summary>The zone "Generated" is printed in (as Iso8601 with its offset); UTC when null.</summary>
+    public TimeZoneInfo? Zone { get; init; }
+}
 
 public static class PdfExport
 {
@@ -332,7 +336,7 @@ public static class PdfExport
         {
             ("Date range", report.RangeText),
             ("Time zone", report.ZoneText),
-            ("Generated", Iso8601.Format(report.GeneratedUtc, TimeZoneInfo.Utc)),
+            ("Generated", Iso8601.Format(report.GeneratedUtc, report.Zone ?? TimeZoneInfo.Utc)),
         };
         var t = section.AddTable();
         t.Borders.Visible = false;

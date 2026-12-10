@@ -16,10 +16,31 @@ public sealed class Fixture : IDisposable
 
     public Fixture(int days = 10, int seed = 7)
     {
-        FakeLogGenerator.Generate(Logs, new DateOnly(2026, 11, 1), days, seed);
-        Store = new LogStore(Path.Combine(Folder, "test.db"));
-        Site = Store.GetOrCreateSite("example.com");
-        Source = Store.AddSource(Site.Id, Logs);
+        try
+        {
+            FakeLogGenerator.Generate(Logs, new DateOnly(2026, 11, 1), days, seed);
+            Store = new LogStore(Path.Combine(Folder, "test.db"));
+            Site = Store.GetOrCreateSite("example.com");
+            Source = Store.AddSource(Site.Id, Logs);
+        }
+        catch
+        {
+            // No one gets a fixture to dispose, so clean up here.
+            Store?.Dispose();
+            DeleteFolder();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs more setup (append lines, import...), disposing the fixture if
+    /// it throws: a helper that returns the fixture would otherwise leak
+    /// its folder and database in %TEMP%.
+    /// </summary>
+    public Fixture Then(Action<Fixture> setup)
+    {
+        try { setup(this); return this; }
+        catch { Dispose(); throw; }
     }
 
     public QueryScope Scope(bool people = false, params FilterDefinition[] filters) =>
@@ -28,8 +49,19 @@ public sealed class Fixture : IDisposable
     public void Dispose()
     {
         Store.Dispose();
+        DeleteFolder();
+    }
+
+    private void DeleteFolder()
+    {
+        // Pooled connections (tests that open their own) and a slow virus
+        // scanner can hold test.db for a moment; try a few times.
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        try { Directory.Delete(Folder, true); } catch (IOException) { }
+        for (int i = 0; i < 5 && Directory.Exists(Folder); i++)
+        {
+            try { Directory.Delete(Folder, true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(100 * (i + 1)); }
+        }
     }
 }
 

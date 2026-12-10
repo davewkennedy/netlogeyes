@@ -14,9 +14,7 @@ public class HostileCsvTests
     // Every hostile line is on the first generated day.
     private static Fixture Make()
     {
-        var fx = new Fixture(days: 1, seed: 4);
-        fx.Store.Import(fx.Source.Id);
-        return fx;
+        return new Fixture(days: 1, seed: 4).Then(fx => fx.Store.Import(fx.Source.Id));
     }
 
     private static string Export(Fixture fx)

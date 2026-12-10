@@ -8,7 +8,7 @@ namespace NetLogEyes.Core.Tests;
 public sealed class ImportedFixture : IDisposable
 {
     public Fixture Fx { get; } = new(days: 4, seed: 11);
-    public ImportedFixture() => Fx.Store.Import(Fx.Source.Id);
+    public ImportedFixture() => Fx.Then(f => f.Store.Import(f.Source.Id));
     public void Dispose() => Fx.Dispose();
 }
 

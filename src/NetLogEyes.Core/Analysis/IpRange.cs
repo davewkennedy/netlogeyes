@@ -137,19 +137,34 @@ public sealed class IpRange
     /// <summary>Compares two SortKey results.</summary>
     public static int CompareKeys(byte[] a, byte[] b) => a.AsSpan().SequenceCompareTo(b);
 
-    // An IPv4 address standing alone in text. Not after a letter, digit,
-    // '.' or '_', nor after a product token's '/' ("Chrome/120.0.0.0",
-    // "Edg/131.0.0.0"): a word at the start of the text or after a space,
-    // '(', ';', ',', '+' or '"', then '/'. After a URL's "//", a host's
-    // "example.org/", a path's "/ip/", '=', ':' or '@', it is an address.
-    // Not followed by a letter, digit, '_' or ".digit" (so "1.2.3.4.5",
-    // the start of a longer version, is left alone too).
+    // An IPv4 address standing alone in text: not after a letter, digit,
+    // '.' or '_', and not followed by a letter, digit, '_' or ".digit"
+    // (so "192.0.2.4.5", part of a longer version, is left alone).
     private static readonly System.Text.RegularExpressions.Regex V4InText = new(
-        @"(?<![\w.])(?<!(?:^|[\s(;,+""])[A-Za-z][\w-]*/)" +
+        @"(?<![\w.])" +
         @"(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)" +
         @"(?![\w]|\.\d)",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.Compiled);
 
+    // Browser and engine names whose "Name/1.2.3.4" is a version. Only
+    // these: any other "word/198.51.100.98" ("via/", "client/", a path
+    // segment) is treated as an address, because a missed address leaks
+    // and a masked version number costs nothing.
+    private static readonly HashSet<string> VersionProducts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Mozilla", "AppleWebKit", "Gecko", "KHTML", "Chrome", "Chromium", "HeadlessChrome", "CriOS", "Safari",
+        "Version", "Mobile", "Edg", "Edge", "EdgA", "EdgiOS", "Firefox", "FxiOS", "OPR", "Opera", "OPT",
+        "Trident", "MSIE", "YaBrowser", "SamsungBrowser", "UCBrowser", "Vivaldi", "Brave", "Electron",
+        "DuckDuckGo", "Whale", "QQBrowser", "MQQBrowser", "Silk", "Puffin", "Presto",
+    };
+
+    private static bool IsVersion(string text, int at)
+    {
+        if (at == 0 || text[at - 1] != '/') return false;
+        int start = at - 1;
+        while (start > 0 && (char.IsAsciiLetterOrDigit(text[start - 1]) || text[start - 1] is '-' or '_')) start--;
+        return start < at - 1 && VersionProducts.Contains(text[start..(at - 1)]);
+    }
     // An IPv6 candidate: hex groups and colons, at least two colons, not
     // inside a longer word. Only those IPAddress accepts as IPv6 are
     // masked, which leaves times ("14:05:00") and the like alone.
@@ -161,9 +176,10 @@ public sealed class IpRange
     /// Every address in free text (an agent, referrer, query or page)
     /// masked the way Mask masks one: "from 198.51.100.7" becomes
     /// "from 198.51.100.x". Version numbers that look like addresses are
-    /// kept: a dotted quad right after a product name and '/'
-    /// ("Chrome/120.0.0.0") is a version, and so is one that runs on into
-    /// more digits ("1.2.3.4.5"). See V4InText for the exact rule.
+    /// kept only in two cases: right after a known browser or engine name
+    /// and '/' ("Chrome/120.0.0.0", "Edg/131.0.0.0"; see VersionProducts),
+    /// or running on into more digits ("192.0.2.4.5"). Anything else is
+    /// masked, "via/198.51.100.98" and "Thing/192.0.2.4" included.
     /// </summary>
     public static string MaskText(string? text)
     {
@@ -174,16 +190,34 @@ public sealed class IpRange
             text = V6InText.Replace(text, m =>
                 m.Value.Count(ch => ch != ':') >= 2 && IPAddress.TryParse(m.Value, out var a)
                     && a.AddressFamily == AddressFamily.InterNetworkV6 ? Mask(m.Value) : m.Value);
-        if (dots) text = V4InText.Replace(text, m => Mask(m.Value));
+        if (dots)
+        {
+            var t = text;
+            text = V4InText.Replace(t, m => IsVersion(t, m.Index) ? m.Value : Mask(m.Value));
+        }
         return text;
     }
 
+    /// <summary>
+    /// Hides the part of an address that picks out one machine. IPv4 keeps
+    /// three numbers ("198.51.100.x"). IPv6 keeps the first three groups,
+    /// the /48 a site is usually given, written out in full so every
+    /// address masks the same way: "2001:db8::5" is "2001:db8:0:x",
+    /// "::1" is "0:0:0:x". Text with ':' that isn't an address
+    /// keeps only what comes before its first ':'.
+    /// </summary>
     public static string Mask(string ip)
     {
         if (ip.Contains(':'))
         {
-            var g = ip.Split(':');
-            return g.Length > 3 ? string.Join(':', g.Take(3)) + ":x" : ip;
+            var bare = ip.IndexOf('%') is var pct and > 0 ? ip[..pct] : ip;
+            if (IPAddress.TryParse(bare, out var a) && a.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                var b = a.GetAddressBytes();
+                string G(int i) => ((b[2 * i] << 8) | b[2 * i + 1]).ToString("x", CultureInfo.InvariantCulture);
+                return $"{G(0)}:{G(1)}:{G(2)}:x";
+            }
+            return ip[..ip.IndexOf(':')] + ":x";
         }
         var dot = ip.LastIndexOf('.');
         return dot > 0 ? ip[..dot] + ".x" : ip;

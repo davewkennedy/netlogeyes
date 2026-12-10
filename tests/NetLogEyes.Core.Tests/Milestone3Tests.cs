@@ -232,12 +232,13 @@ public class CsvExportTests
 
     private static Fixture Make()
     {
-        var fx = new Fixture(days: 2, seed: 4);
-        var file = Directory.GetFiles(fx.Logs).OrderBy(f => f).Last();
-        File.AppendAllText(file,
-            $"2026-11-02 23:59:58 192.0.2.10 GET /about/ a=1,b=2 443 - 198.51.100.254 {OddAgent} =HYPERLINK(\"x\") 200 0 0 9\r\n");
-        fx.Store.Import(fx.Source.Id);
-        return fx;
+        return new Fixture(days: 2, seed: 4).Then(fx =>
+        {
+            var file = Directory.GetFiles(fx.Logs).OrderBy(f => f).Last();
+            File.AppendAllText(file,
+                $"2026-11-02 23:59:58 192.0.2.10 GET /about/ a=1,b=2 443 - 198.51.100.254 {OddAgent} =HYPERLINK(\"x\") 200 0 0 9\r\n");
+            fx.Store.Import(fx.Source.Id);
+        });
     }
 
     [Fact]
