@@ -21,9 +21,18 @@ internal static class LineSplitter
         long lineStart = start;
         long position = start;
         int read;
+        bool first = start == 0;
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
         {
             int segStart = 0;
+            // A UTF-8 byte-order mark isn't part of the first line; left in,
+            // it hides the '#' of the header and the line reads as garbage.
+            if (first && read >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF)
+            {
+                segStart = 3;
+                lineStart = 3;
+            }
+            first = false;
             for (int i = 0; i < read; i++)
             {
                 if (buffer[i] != (byte)'\n') continue;
