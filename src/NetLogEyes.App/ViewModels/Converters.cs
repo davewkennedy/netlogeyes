@@ -15,4 +15,7 @@ public static class Converters
 
     /// <summary>A dialog button: "Cancel" while working (stops it), "Close" otherwise.</summary>
     public static readonly IValueConverter CancelOrClose = new FuncValueConverter<bool, string>(busy => busy ? "Stop" : "Close");
+
+    /// <summary>A folder under the user profile, shown short (%LOCALAPPDATA%\...).</summary>
+    public static readonly IValueConverter ShortPath = new FuncValueConverter<string?, string>(p => p is null ? "" : SettingsViewModel.Short(p));
 }

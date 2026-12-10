@@ -5,8 +5,17 @@ namespace NetLogEyes.App.Services;
 /// <summary>Display settings that persist between runs (REQUIREMENTS 11).</summary>
 public sealed class AppSettings
 {
+    /// <summary>"Dark" (the default, 11.2), "Light" or "System" (Match Windows).</summary>
     public string Theme { get; set; } = "Dark";
-    public bool UseUtc { get; set; }
+
+    /// <summary>Older settings files: true meant UTC. Read once into <see cref="TimeZone"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UseUtc { get; set; }
+
+    /// <summary>"Local" (the default, 11.5), "UTC", or a zone id (IANA where possible).</summary>
+    public string? TimeZone { get; set; }
+
+    /// <summary>The scope each run starts with: People only (true) or Everyone.</summary>
     public bool PeopleOnly { get; set; } = true;
     public int RangeDays { get; set; } = 30;
     public string? Site { get; set; }
@@ -26,9 +35,12 @@ public sealed class AppSettings
     {
         try
         {
-            return File.Exists(path)
+            var s = File.Exists(path)
                 ? JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path), Options) ?? new()
                 : new();
+            if (s.TimeZone is null && s.UseUtc is { } utc) s.TimeZone = utc ? Zones.Utc : Zones.Local;
+            s.UseUtc = null;
+            return s;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
         {

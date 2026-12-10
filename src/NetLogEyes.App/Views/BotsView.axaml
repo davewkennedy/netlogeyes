@@ -31,7 +31,7 @@
                 <StackPanel Spacing="1" Margin="14,8,14,10">
                   <TextBlock Classes="muted" Text="{Binding LabelText}"/>
                   <TextBlock Classes="kpi" Text="{Binding Share}"/>
-                  <TextBlock Classes="muted" FontSize="11" Text="{Binding Blurb}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding Blurb}" TextWrapping="Wrap"/>
                   <TextBlock Classes="muted" FontSize="11" Text="{Binding Counts}" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
               </DockPanel>
@@ -45,10 +45,11 @@
         <Border Classes="panel" VerticalAlignment="Top">
           <StackPanel Spacing="4">
             <DockPanel>
-              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="click to show only; right-click for more"/>
+              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="click to show only; right-click for more"
+                         TextWrapping="Wrap" TextAlignment="Right" MaxWidth="220" Margin="12,0,0,0"/>
               <TextBlock Classes="h" Text="Top bots"/>
             </DockPanel>
-            <TextBlock Classes="muted" Text="{Binding TopBotsEmptyText}" IsVisible="{Binding TopBotsEmpty}"/>
+            <TextBlock Classes="muted" Text="{Binding TopBotsEmptyText}" IsVisible="{Binding TopBotsEmpty}" TextWrapping="Wrap"/>
             <Grid ColumnDefinitions="*,96,70,80,96" Margin="6,0" IsVisible="{Binding !TopBotsEmpty}">
               <TextBlock Classes="th" Text="Name"/>
               <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
@@ -103,8 +104,8 @@
                          Text="Click a visitor to show only its IP; right-click to hide, clear or filter by agent. Override changes the label; your choice is saved and used on every screen."/>
             </StackPanel>
           </DockPanel>
-          <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0"/>
-          <TextBlock Classes="muted" Text="{Binding VisitorsEmptyText}" IsVisible="{Binding VisitorsEmpty}" Margin="0,6"/>
+          <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="{Binding VisitorsEmptyText}" IsVisible="{Binding VisitorsEmpty}" Margin="0,6" TextWrapping="Wrap"/>
           <Grid ColumnDefinitions="2*,100,3*,76,60,96,124" Margin="6,6,6,0" IsVisible="{Binding !VisitorsEmpty}">
             <TextBlock Classes="th" Text="Visitor"/>
             <TextBlock Grid.Column="1" Classes="th" Text="Label"/>

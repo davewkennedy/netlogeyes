@@ -38,18 +38,18 @@
     <DataTemplate DataType="vm:AutoFilterViewModel">
       <StackPanel Width="320" Spacing="8">
         <TextBlock Classes="h" Margin="0" Text="{Binding Title}"/>
-        <StackPanel Orientation="Horizontal" Spacing="6">
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding CanSort}">
           <Button Content="Sort ascending" Command="{Binding SortAscendingCommand}" Click="CloseMenu_Click"/>
           <Button Content="Sort descending" Command="{Binding SortDescendingCommand}" Click="CloseMenu_Click"/>
         </StackPanel>
-        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
+        <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" IsVisible="{Binding CanSort}"
                    Text="Sorting changes the raw log only, for now; it isn't saved."/>
         <Border Classes="line" Margin="0,2"/>
 
         <!-- Time: the global range (10.9.6) -->
         <StackPanel Spacing="6" IsVisible="{Binding IsTime}">
           <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="Times follow the date range for every screen:"/>
+                     Text="The date range for every screen:"/>
           <ComboBox ItemsSource="{Binding Main.Ranges}" SelectedItem="{Binding Main.SelectedRange}" MinWidth="180">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="vm:RangeOption">
@@ -57,6 +57,28 @@
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Margin="0,6,0,0"
+                     Text="Narrow the raw log further (this screen only):"/>
+          <WrapPanel>
+            <Button Content="Last hour" Tag="hour" Click="Quick_Click" Padding="8,2" FontSize="12" Margin="0,0,6,6"/>
+            <Button Content="Last 24 hours" Tag="day" Click="Quick_Click" Padding="8,2" FontSize="12" Margin="0,0,6,6"/>
+            <Button Content="Today" Tag="today" Click="Quick_Click" Padding="8,2" FontSize="12" Margin="0,0,6,6"/>
+            <Button Content="Yesterday" Tag="yesterday" Click="Quick_Click" Padding="8,2" FontSize="12" Margin="0,0,6,6"/>
+          </WrapPanel>
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,6,Auto">
+            <TextBlock Classes="muted" Text="From" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox Grid.Column="1" Classes="mono" Text="{Binding FromText}" Watermark="2026-12-09 14:00"/>
+            <TextBlock Grid.Row="2" Classes="muted" Text="To" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding ToText}" Watermark="2026-12-09 15:00"/>
+          </Grid>
+          <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="{Binding ZoneHint}"/>
+          <TextBlock Text="{Binding RangeError}" Foreground="{DynamicResource ErrBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding RangeError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Classes="primary" Content="Show these times" Click="ApplyRange_Click"/>
+            <Button Content="All times" Click="ClearRange_Click"
+                    ToolTip.Tip="Remove the raw log's own time range (the date range above stays)"/>
+          </StackPanel>
         </StackPanel>
 
         <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding Message}" IsVisible="{Binding HasMessage}"/>

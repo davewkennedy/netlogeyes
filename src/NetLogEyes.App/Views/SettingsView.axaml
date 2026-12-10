@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:s="using:NetLogEyes.App.Services"
+             x:Class="NetLogEyes.App.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <!-- REQUIREMENTS 11: display settings, saved between runs. -->
+  <ScrollViewer>
+    <StackPanel Margin="24,18" Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="Settings" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="Changes apply at once and are kept for next time."/>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Theme"/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="theme" Content="Dark" IsChecked="{Binding Main.ThemeDark}"/>
+            <RadioButton GroupName="theme" Content="Light" IsChecked="{Binding Main.ThemeLight}"/>
+            <RadioButton GroupName="theme" Content="Match Windows" IsChecked="{Binding Main.ThemeSystem}"
+                         ToolTip.Tip="Follows the system's light or dark setting, also when it changes"/>
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap" Text="PDFs always print light, whatever the theme."/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Time zone"/>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Every time on screen, the day and hour groupings in charts, and the export defaults use this zone."/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="zone" Content="{Binding LocalText}" IsChecked="{Binding ZoneLocal}"/>
+            <RadioButton GroupName="zone" Content="UTC" IsChecked="{Binding ZoneUtc}"/>
+            <RadioButton GroupName="zone" Content="Another zone" IsChecked="{Binding ZoneOther}"/>
+          </StackPanel>
+          <StackPanel Spacing="6" IsVisible="{Binding ZoneOther}">
+            <TextBox x:Name="ZoneSearchBox" Text="{Binding ZoneSearch}" Width="420" HorizontalAlignment="Left"
+                     Watermark="Search: a city, a country or an offset (Ctrl+F)"/>
+            <ListBox ItemsSource="{Binding ZoneList}" SelectedItem="{Binding SelectedZone}" MaxHeight="220" Width="560" Background="Transparent"
+                     HorizontalAlignment="Left">
+              <ListBox.ItemTemplate>
+                <DataTemplate DataType="s:ZoneOption">
+                  <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}"/>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+          <TextBlock Text="{Binding ZoneSummary}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Visitors and addresses"/>
+          <TextBlock Classes="muted" Text="Start each time with"/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="scope" Content="People only" IsChecked="{Binding StartPeopleOnly}"
+                         ToolTip.Tip="Known and likely bots hidden; unsure visitors count as people"/>
+            <RadioButton GroupName="scope" Content="Everyone, bots included" IsChecked="{Binding StartEveryone}"/>
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="The People only box in the top bar changes this session only."/>
+          <CheckBox Content="Mask IP addresses on screen (198.51.100.x)" IsChecked="{Binding Main.MaskIps}"
+                    ToolTip.Tip="For screenshots and screen sharing. Filters still use the full address."/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Where things are kept"/>
+          <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,6,Auto,6,Auto">
+            <TextBlock Classes="muted" Text="Database" VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <SelectableTextBlock Grid.Column="1" Classes="mono" Text="{Binding DataFolder}" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+            <Button Grid.Column="2" Content="Open folder" Command="{Binding OpenDataFolderCommand}" Margin="10,0,0,0"/>
+            <TextBlock Grid.Row="2" Classes="muted" Text="Settings and filters" VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Classes="mono" Text="{Binding ConfigFolder}" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+            <Button Grid.Row="2" Grid.Column="2" Content="Open folder" Command="{Binding OpenConfigFolderCommand}" Margin="10,0,0,0"/>
+            <TextBlock Grid.Row="4" Classes="muted" Text="App log" VerticalAlignment="Center" Margin="0,0,14,0"/>
+            <SelectableTextBlock Grid.Row="4" Grid.Column="1" Classes="mono" Text="{Binding LogFile}" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+          </Grid>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="The app log only records start-up and shutdown times and export errors; no log lines or addresses."/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="About NetLogEyes"/>
+          <TextBlock Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap">
+            <Run Text="Version "/><Run Text="{Binding Version}"/><Run Text=". Free and open source under the MIT licence. Everything stays on this computer."/>
+          </TextBlock>
+          <Button Content="Source code on GitHub" Command="{Binding OpenRepoCommand}" HorizontalAlignment="Left"
+                  ToolTip.Tip="{x:Static vm:SettingsViewModel.RepoUrl}"/>
+          <TextBlock Classes="muted" Text="Built with" Margin="0,4,0,0"/>
+          <ItemsControl ItemsSource="{Binding Credits}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:Credit">
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                  <Run Text="{Binding Name}" FontWeight="SemiBold"/><Run Text=" - "/><Run Text="{Binding Use}"/>
+                  <Run Text="(" Foreground="{DynamicResource MutedBrush}"/><Run Text="{Binding Licence}" Foreground="{DynamicResource MutedBrush}"/><Run Text=")" Foreground="{DynamicResource MutedBrush}"/>
+                </TextBlock>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -32,11 +32,10 @@
           <Button Classes="nav" Classes.on="{Binding IsSources}" Content="Log sources"
                   Command="{Binding ShowSourcesCommand}"/>
         </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="6" Margin="8,0">
-          <ToggleSwitch IsChecked="{Binding IsLight}" OnContent="Light theme" OffContent="Dark theme"
-                        Foreground="{DynamicResource NavTextBrush}"/>
-          <ToggleSwitch IsChecked="{Binding UseUtc}" OnContent="Times in UTC" OffContent="Local time"
-                        Foreground="{DynamicResource NavTextBrush}"/>
+        <!-- Theme and time zone moved to Settings (REQUIREMENTS 11). -->
+        <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="4">
+          <Button Classes="nav" Classes.on="{Binding IsSettings}" Content="Settings"
+                  Command="{Binding ShowSettingsCommand}"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -109,6 +108,18 @@
           </StackPanel>
         </Border>
         <TextBlock DockPanel.Dock="Left" Classes="muted" Text="Filters" Margin="0,4,10,0" VerticalAlignment="Top"/>
+        <!-- The raw log's own time range (10.9.6): a session filter on this screen only. -->
+        <Border DockPanel.Dock="Left" Classes="chip show" VerticalAlignment="Top" IsVisible="{Binding ShowTimeChip}" PointerPressed="TimeChip_Pressed"
+                ToolTip.Tip="The raw log's own time range, inside the date range. Change it from the time column's heading.">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding RawLog.TimeRangeText}" VerticalAlignment="Center" FontSize="12"
+                       Foreground="{DynamicResource TextBrush}"/>
+            <TextBlock Text="This session · raw log only" VerticalAlignment="Center" FontSize="10.5"
+                       Foreground="{DynamicResource MutedBrush}"/>
+            <Button Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
+                    Command="{Binding RawLog.ClearTimeRangeCommand}" ToolTip.Tip="Remove"/>
+          </StackPanel>
+        </Border>
         <Panel>
           <TextBlock Classes="muted" Margin="0,4,0,0" IsVisible="{Binding !HasFilters}"
                      Text="None. Click a row to show only that; right-click to hide or clear. Click empty space to clear filters."/>
@@ -220,7 +231,7 @@
 
         <Panel IsVisible="{Binding IsAudience}"><v:AudienceView DataContext="{Binding Audience}"/></Panel>
         <Panel IsVisible="{Binding IsBots}"><v:BotsView DataContext="{Binding Bots}"/></Panel>
-        <Panel IsVisible="{Binding IsRawLog}"><v:RawLogView DataContext="{Binding RawLog}"/></Panel>
+        <Panel IsVisible="{Binding IsRawLog}"><v:RawLogView x:Name="RawLogPage" DataContext="{Binding RawLog}"/></Panel>
       </Panel>
     </DockPanel>
     </Border>
@@ -252,7 +263,8 @@
                   <Border Classes="row" Padding="6,4" CornerRadius="4">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <StackPanel>
-                        <TextBlock Text="{Binding Path}" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock Text="{Binding Path, Converter={x:Static vm:Converters.ShortPath}}" Foreground="{DynamicResource TextBrush}"
+                                   ToolTip.Tip="{Binding Path}"/>
                         <TextBlock Classes="muted" FontSize="11">
                           <Run Text="{Binding Files, StringFormat='{}{0:N0} files'}"/>
                           <Run Text=" · "/>
@@ -291,7 +303,7 @@
                 <DataTemplate DataType="vm:FilterChip">
                   <Border Classes="row" Padding="6,3" CornerRadius="4">
                     <Grid ColumnDefinitions="*,Auto">
-                      <TextBlock Text="{Binding Filter.Value}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+                      <TextBlock Text="{Binding DisplayValue}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
                       <Button Grid.Column="1" Content="Remove" Command="{Binding RemoveCommand}"/>
                     </Grid>
                   </Border>
@@ -317,7 +329,7 @@
                                       Background="Transparent" Padding="6,4" Click="Recent_Click"
                                       ToolTip.Tip="Put this address in the box; edit it to a prefix or range if you like, then Exclude">
                                 <Grid ColumnDefinitions="128,72,*,Auto,Auto">
-                                  <TextBlock Classes="mono" Text="{Binding Ip}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                  <TextBlock Classes="mono" Text="{Binding ShownIp}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="2" Text="{Binding Agent}" Foreground="{DynamicResource TextBrush}"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
@@ -380,18 +392,37 @@
       </StackPanel>
     </ScrollViewer>
 
+    <!-- Settings -->
+    <Panel Grid.Column="1" IsVisible="{Binding IsSettings}">
+      <v:SettingsView x:Name="SettingsPage" DataContext="{Binding Settings}"/>
+    </Panel>
+
+    <!-- Long jobs (exports, copies, imports) report here, bottom right on
+         every screen: their own slot, so a refresh can't overwrite them. -->
+    <Border Grid.ColumnSpan="2" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,20"
+            Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+            CornerRadius="8" Padding="14,8,6,8" MaxWidth="560" BoxShadow="0 4 16 0 #40000000"
+            IsVisible="{Binding JobStatus, Converter={x:Static ObjectConverters.IsNotNull}}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" FontSize="11" Background="Transparent" Margin="8,0,0,0"
+                VerticalAlignment="Top" Command="{Binding DismissJobCommand}" ToolTip.Tip="Dismiss"/>
+        <TextBlock Text="{Binding JobStatus}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                   VerticalAlignment="Center"/>
+      </DockPanel>
+    </Border>
+
     <!-- Off-screen light rendering for PDF pictures (MainWindow.axaml.cs RenderLightAsync): never seen. -->
     <Canvas x:Name="RenderHost" Grid.ColumnSpan="2" Opacity="0" IsHitTestVisible="False" ClipToBounds="True"/>
 
     <!-- Dialogs -->
-    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Pdf.IsOpen}">
+    <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding Pdf.IsOpen}">
       <v:PdfExportView DataContext="{Binding Pdf}"/>
     </Border>
-    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Import.IsOpen}">
+    <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding Import.IsOpen}">
       <v:FilterImportView DataContext="{Binding Import}"/>
     </Border>
     <!-- Raw log CSV export (REQUIREMENTS 12.8-12.10) -->
-    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding RawLog.CsvOpen}">
+    <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding RawLog.CsvOpen}">
       <Border Classes="panel" Width="560" Padding="24,18" Background="{DynamicResource PanelBrush}"
               HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel Spacing="12">
@@ -417,7 +448,7 @@
     </Border>
 
     <!-- Are you sure? (deleting a saved filter, REQUIREMENTS 8.6.9; adding sub-folders, 5.3) -->
-    <Border Grid.ColumnSpan="2" Background="#99000000" IsVisible="{Binding Confirm, Converter={x:Static ObjectConverters.IsNotNull}}">
+    <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding Confirm, Converter={x:Static ObjectConverters.IsNotNull}}">
       <Border Classes="panel" MaxWidth="520" HorizontalAlignment="Center" VerticalAlignment="Center"
               Background="{DynamicResource PanelBrush}" Padding="20,16">
         <StackPanel Spacing="14">

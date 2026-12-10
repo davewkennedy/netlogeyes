@@ -163,7 +163,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
         try
         {
             var inputs = _main.CaptureScope();
-            if (inputs is null) { _main.Status = "Nothing to export: add a site first."; return false; }
+            if (inputs is null) { _main.JobDone("Nothing to export: add a site first."); return false; }
             if (UseUtc) inputs = inputs with { Zone = TimeZoneInfo.Utc };
             var chosen = AllPanels.Where(p => p.Selected).ToList();
             int rows = RowsPerTable;
@@ -172,14 +172,14 @@ public sealed partial class PdfExportViewModel : ObservableObject
             // Every filter on the cover (12.6); raw-log-only ones say they don't apply here.
             var filters = _main.Filters.Where(c => c.Enabled).Select(c =>
             {
-                var text = mask && c.Filter.Field == FilterField.Ip ? c.Text.Replace(c.Filter.Value, IpRange.Mask(c.Filter.Value)) : c.Text;
+                var text = mask ? IpRange.MaskText(c.Text) : c.Text;
                 return c.IsRawLogOnly
                     ? $"{text} (raw log only: not applied to this report)"
                     : $"{text} ({c.LifetimeText})";
             }).ToList();
             string title = $"{_main.Page} report";
 
-            _main.Status = "Making the PDF: reading the data...";
+            _main.Job("Making the PDF: reading the data...");
             var (info, data, kpis) = await _data.RunAsync<(ScopeInfo?, IReadOnlyList<PdfPanelData>?, IReadOnlyList<Kpi>?)>(d =>
             {
                 var info = ScopeInfo.Resolve(d, inputs);
@@ -194,14 +194,22 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 }
                 return (info, list, MainViewModel.MakeKpis(d.Analytics.Totals(info.Scope), info.Scope.PeopleOnly));
             });
-            if (info is null || data is null || kpis is null) { _main.Status = "Nothing to export in this range."; return false; }
+            if (info is null || data is null || kpis is null) { _main.JobDone("Nothing to export in this range."); return false; }
 
             var panels = new List<PdfPanel>();
             for (int i = 0; i < data.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
-                _main.Status = $"Making the PDF: drawing panel {i + 1} of {data.Count}...";
+                _main.Job($"Making the PDF: drawing panel {i + 1} of {data.Count}...");
                 var p = data[i];
+                // Masking (12.5): addresses inside any text too (referrers,
+                // pages, agents), not only the address columns.
+                if (mask)
+                    p = p with
+                    {
+                        Ranked = p.Ranked?.Select(r => r with { Name = IpRange.MaskText(r.Name) }).ToList(),
+                        Rows = p.Rows?.Select(r => (IReadOnlyList<string>)r.Select(IpRange.MaskText).ToList()).ToList(),
+                    };
                 if (p.Unavailable)
                 {
                     panels.Add(new PdfPanel(p.Title, null, new[] { "" }, new[] { (IReadOnlyList<string>)new[] { Panel.NotAvailable } }));
@@ -229,7 +237,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 kpis.Select(k => new KeyValuePair<string, string>(k.Title, k.Value)).ToList(),
                 panels, paper, now);
             LastReport = report;
-            _main.Status = "Making the PDF: writing the file...";
+            _main.Job("Making the PDF: writing the file...");
             await Task.Run(() =>
             {
                 try
@@ -245,21 +253,21 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 }
             }, CancellationToken.None);
             done = true;
-            _main.Status = $"Saved {Path.GetFileName(path)} ({panels.Count} panel{(panels.Count == 1 ? "" : "s")}).";
+            _main.JobDone($"Saved {Path.GetFileName(path)} ({panels.Count} panel{(panels.Count == 1 ? "" : "s")}).");
             return true;
         }
         catch (OperationCanceledException)
         {
-            _main.Status = "PDF stopped.";
+            _main.JobDone("PDF stopped.");
         }
         catch (NotImplementedException)
         {
-            _main.Status = "PDF export is " + Panel.NotAvailable.ToLowerInvariant();
+            _main.JobDone("PDF export is " + Panel.NotAvailable.ToLowerInvariant());
         }
         catch (Exception e)
         {
             // Anything else too: an async command must never throw out.
-            _main.Status = "Couldn't make the PDF: " + e.Message;
+            _main.JobDone("Couldn't make the PDF: " + e.Message);
             AppLog.Write("PDF export failed: " + e);
         }
         finally

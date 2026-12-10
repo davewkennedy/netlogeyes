@@ -23,12 +23,32 @@ public sealed partial class RawColumnVM : ObservableObject
         Field = RawLog.FilterFieldFor(column);
     }
 
+    /// <summary>
+    /// A field this site's logs have that NetLogEyes doesn't know
+    /// ("cs(Cookie)", say): shown as written, but it can't be sorted or
+    /// filtered (Core keeps those values as they are, unindexed).
+    /// </summary>
+    public RawColumnVM(RawLogViewModel owner, string extraField)
+    {
+        _owner = owner;
+        Column = ExtraColumn;
+        Extra = extraField;
+    }
+
+    /// <summary>Stands in for <see cref="Column"/> on extra-field columns; never a real column.</summary>
+    public const RawColumn ExtraColumn = (RawColumn)(-1);
+
     public RawColumn Column { get; }
+    /// <summary>The field's name when this is an extra-field column, else null.</summary>
+    public string? Extra { get; }
+    public bool IsExtra => Extra is not null;
+    /// <summary>How the column is saved in settings: the RawColumn name, or "extra:" and the field name.</summary>
+    public string Key => Extra is { } x ? "extra:" + x : Column.ToString();
     public FilterField? Field { get; }
-    public string Header => RawColumns.Header(Column);
-    public string Name => RawColumns.Name(Column);
-    public double Width => RawColumns.Width(Column, _owner.AgentText);
-    public bool RightAlign => RawColumns.RightAlign(Column);
+    public string Header => Extra ?? RawColumns.Header(Column);
+    public string Name => Extra is { } x ? x + " (extra field)" : RawColumns.Name(Column);
+    public double Width => IsExtra ? 150 : RawColumns.Width(Column, _owner.AgentText);
+    public bool RightAlign => !IsExtra && RawColumns.RightAlign(Column);
 
     [ObservableProperty] private bool _isVisible;
     [ObservableProperty] private bool _isFiltered;
@@ -94,13 +114,14 @@ public sealed record RawFieldItem(string Name, string Value);
 /// <summary>The expanded part of a line: every field, the original line, file and reason.</summary>
 public sealed class RawDetailVM
 {
-    public RawDetailVM(RawDetail d, TimeZoneInfo zone, Func<string, string> showIp)
+    public RawDetailVM(RawDetail d, TimeZoneInfo zone, bool mask)
     {
         var t = DateTime.SpecifyKind(d.Row.TimestampUtc, DateTimeKind.Utc);
         var local = TimeZoneInfo.ConvertTimeFromUtc(t, zone);
         var offset = zone.GetUtcOffset(t);
-        string ip = d.Row.Ip, shown = showIp(ip);
-        string Masked(string s) => shown == ip || ip.Length == 0 ? s : s.Replace(ip, shown);
+        // Every address in the line and its fields (agents, referrers and
+        // queries can carry some too), not only the visitor's.
+        string Masked(string s) => mask ? IpRange.MaskText(s) : s;
         Fields = d.Fields.Select(f => new RawFieldItem(f.Key, Masked(f.Value))).ToList();
         HasOriginal = d.OriginalLine is not null;
         OriginalLine = d.OriginalLine is { } line ? Masked(line) : "The log file has moved or changed since it was imported, so the original line can't be shown.";
@@ -110,7 +131,7 @@ public sealed class RawDetailVM
             .ToString(offset == TimeSpan.Zero ? "yyyy-MM-dd'T'HH:mm:ss'Z'" : "yyyy-MM-dd'T'HH:mm:sszzz", CultureInfo.InvariantCulture);
         LabelText = VisitorLabels.Display(d.Row.Label) + (d.Row.LabelOverridden ? " (set by you)" : "");
         Reason = d.Row.Reason;
-        AgentText = d.Row.Agent;
+        AgentText = Masked(d.Row.Agent);
     }
 
     public IReadOnlyList<RawFieldItem> Fields { get; }
@@ -202,27 +223,30 @@ public static class RawColumns
             .ToString("MMM d HH:mm:ss", CultureInfo.CurrentCulture),
         RawColumn.Ip => maskIp ? IpRange.Mask(r.Ip) : r.Ip,
         RawColumn.Method => r.Method,
-        RawColumn.Page => r.Page,
-        RawColumn.Query => r.Query ?? "",
+        RawColumn.Page => T(r.Page, maskIp),
+        RawColumn.Query => T(r.Query, maskIp),
         RawColumn.Status => r.Status.ToString(CultureInfo.InvariantCulture),
         RawColumn.SubStatus => r.SubStatus?.ToString(CultureInfo.InvariantCulture) ?? "",
         RawColumn.Win32Status => r.Win32Status?.ToString(CultureInfo.InvariantCulture) ?? "",
         RawColumn.TimeTaken => r.TimeTakenMs?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
-        RawColumn.Referrer => r.Referrer ?? "",
-        RawColumn.Agent => agentText ? r.Agent : ParsedAgent(r),
+        RawColumn.Referrer => T(r.Referrer, maskIp),
+        RawColumn.Agent => agentText ? T(r.Agent, maskIp) : ParsedAgent(r),
         RawColumn.Browser => r.Browser,
         RawColumn.BrowserVersion => r.BrowserVersion,
         RawColumn.Os => r.Os,
         RawColumn.Device => r.Device,
         RawColumn.Label => VisitorLabels.Display(r.Label) + (r.LabelOverridden ? "*" : ""),
-        RawColumn.ServerIp => r.ServerIp ?? "",
+        RawColumn.ServerIp => r.ServerIp is { } sip && maskIp ? IpRange.Mask(sip) : r.ServerIp ?? "",
         RawColumn.Port => r.Port?.ToString(CultureInfo.InvariantCulture) ?? "",
-        RawColumn.UserName => r.UserName ?? "",
-        RawColumn.Host => r.Host ?? "",
+        RawColumn.UserName => T(r.UserName, maskIp),
+        RawColumn.Host => T(r.Host, maskIp),
         RawColumn.BytesSent => r.BytesSent?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         RawColumn.BytesReceived => r.BytesReceived?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         _ => "",
     };
+
+    /// <summary>Free text as shown: addresses inside it masked when Mask IP addresses is on (11.8).</summary>
+    public static string T(string? s, bool mask) => s is null ? "" : mask ? IpRange.MaskText(s) : s;
 
     /// <summary>The value a Show only / Hide on a cell uses: the stored value, not the display text.</summary>
     public static string? FilterValue(RawRow r, RawColumn c) => RawLog.FilterFieldFor(c) is null ? null : c switch
@@ -285,18 +309,48 @@ public sealed partial class RawLogViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<RawColumnVM> _columns = Array.Empty<RawColumnVM>();
     [ObservableProperty] private double _tableWidth;
 
+    /// <summary>Fields this site's logs have that NetLogEyes doesn't know (Core's RawLog.ExtraFields).</summary>
+    private IReadOnlyList<string> _extraFields = Array.Empty<string>();
+
     private void LoadColumns()
     {
         _loadingColumns = true;
-        var saved = (_settings.RawColumns ?? new List<string>())
-            .Select(n => Enum.TryParse<RawColumn>(n, out var c) ? c : (RawColumn?)null)
-            .OfType<RawColumn>().Distinct().ToList();
-        if (saved.Count == 0) saved = RawColumns.Defaults.ToList();
+        var keys = (_settings.RawColumns ?? new List<string>()).Distinct().ToList();
+        var saved = new List<RawColumnVM>();
+        foreach (var k in keys)
+        {
+            if (k.StartsWith("extra:", StringComparison.Ordinal))
+            {
+                // Kept only while this site's logs have the field.
+                var name = k["extra:".Length..];
+                if (_extraFields.Contains(name)) saved.Add(new RawColumnVM(this, name) { IsVisible = true });
+            }
+            else if (Enum.TryParse<RawColumn>(k, out var c) && Enum.IsDefined(c))
+                saved.Add(new RawColumnVM(this, c) { IsVisible = true });
+        }
+        if (saved.Count == 0) saved = RawColumns.Defaults.Select(c => new RawColumnVM(this, c) { IsVisible = true }).ToList();
         AllColumns.Clear();
-        foreach (var c in saved) AllColumns.Add(new RawColumnVM(this, c) { IsVisible = true });
-        foreach (var c in Enum.GetValues<RawColumn>().Except(saved)) AllColumns.Add(new RawColumnVM(this, c));
+        foreach (var c in saved) AllColumns.Add(c);
+        foreach (var c in Enum.GetValues<RawColumn>().Where(c => !saved.Any(s => !s.IsExtra && s.Column == c)))
+            AllColumns.Add(new RawColumnVM(this, c));
+        foreach (var x in _extraFields.Where(x => !saved.Any(s => s.Extra == x)))
+            AllColumns.Add(new RawColumnVM(this, x));
+        foreach (var c in AllColumns) c.SortGlyph = !c.IsExtra && c.Column == SortBy ? (SortDescending ? "▼" : "▲") : "";
         _loadingColumns = false;
         ColumnsChanged(save: false);
+    }
+
+    /// <summary>The site's extra fields are known (or changed with the site): the column chooser offers them.</summary>
+    private void SetExtraFields(IReadOnlyList<string> names)
+    {
+        if (names.SequenceEqual(_extraFields)) return;
+        // Keep what's on screen now (the saved list may not have been written yet).
+        _settings.RawColumns = Columns.Select(c => c.Key).Concat(
+            (_settings.RawColumns ?? new List<string>()).Where(k => k.StartsWith("extra:", StringComparison.Ordinal)
+                && !Columns.Any(c => c.Key == k))).ToList();
+        _extraFields = names;
+        LoadColumns();
+        FiltersChanged();
     }
 
     /// <summary>A column was shown, hidden or moved (REQUIREMENTS 10.3, 10.4).</summary>
@@ -312,7 +366,7 @@ public sealed partial class RawLogViewModel : ObservableObject
         }
         Columns = AllColumns.Where(c => c.IsVisible).ToList();
         TableWidth = Columns.Sum(c => c.Width) + 8;
-        if (save) _settings.RawColumns = Columns.Select(c => c.Column.ToString()).ToList();
+        if (save) _settings.RawColumns = Columns.Select(c => c.Key).ToList();
         RebuildCells();
     }
 
@@ -364,7 +418,7 @@ public sealed partial class RawLogViewModel : ObservableObject
         var active = _main.Filters.Where(c => c.Enabled).Select(c => c.Filter.Field).ToHashSet();
         foreach (var c in AllColumns) c.IsFiltered = c.Field is { } f && active.Contains(f);
         // The time column follows the global range.
-        foreach (var c in AllColumns.Where(c => c.Column == RawColumn.Time)) c.IsFiltered = _main.SelectedRange.Days > 0;
+        foreach (var c in AllColumns.Where(c => c.Column == RawColumn.Time)) c.IsFiltered = _main.SelectedRange.Days > 0 || HasTimeRange;
     }
 
     // ---------------------------------------------------------------- sort
@@ -449,8 +503,9 @@ public sealed partial class RawLogViewModel : ObservableObject
     public async Task<long?> ExportCsvAsync(string path)
     {
         if (_info is not { } info) return null;
-        var q = new RawLogQuery { Scope = info.RawLog, SortBy = SortBy, Descending = SortDescending, Offset = 0, Limit = int.MaxValue };
-        var columns = Columns.Select(c => c.Column).ToList();
+        var q = Query(info.RawLog, 0, int.MaxValue);
+        var columns = Columns.Where(c => !c.IsExtra).Select(c => c.Column).ToList();
+        var extras = Columns.Where(c => c.IsExtra).Select(c => c.Extra!).ToList();
         var zone = CsvUtc ? TimeZoneInfo.Utc : _main.Zone;
         bool mask = CsvMask;
         // Stop, or closing the app, cancels it.
@@ -470,7 +525,7 @@ public sealed partial class RawLogViewModel : ObservableObject
                 {
                     using (var w = new StreamWriter(temp, false, new System.Text.UTF8Encoding(false)))
                     {
-                        long lines = CsvExport.WriteRawLog(d.RawLog, q, columns, zone, mask, w, cts.Token);
+                        long lines = CsvExport.WriteRawLog(d.RawLog, q, columns, zone, mask, w, cts.Token, extras);
                         w.Flush();
                         cts.Token.ThrowIfCancellationRequested();
                         return lines;
@@ -486,7 +541,7 @@ public sealed partial class RawLogViewModel : ObservableObject
             done = true;
             CsvText = null;
             CsvOpen = false;
-            _main.Status = $"Saved {n:N0} lines to {Path.GetFileName(path)}.";
+            _main.JobDone($"Saved {n:N0} lines to {Path.GetFileName(path)}.");
             return n;
         }
         catch (OperationCanceledException)
@@ -519,24 +574,85 @@ public sealed partial class RawLogViewModel : ObservableObject
     [RelayCommand]
     private void ShowHidden() => _main.PeopleOnly = false;
 
+    // ------------------------------------------------------- time range
+
+    /// <summary>
+    /// The raw log's own from/to (10.9.6), inside the global date range: it
+    /// only narrows it. A session filter: shown as a chip, gone on Clear
+    /// filters, not saved.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimeRange), nameof(TimeRangeText))]
+    private DateTime? _fromUtc;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTimeRange), nameof(TimeRangeText))]
+    private DateTime? _toUtc;
+
+    public bool HasTimeRange => FromUtc is not null || ToUtc is not null;
+
+    /// <summary>The app's time zone changed: the chip's text follows.</summary>
+    public void ZoneChanged() => OnPropertyChanged(nameof(TimeRangeText));
+
+    /// <summary>The chip: "Time: Dec 9 14:00 to Dec 9 15:00", in the app's zone.</summary>
+    public string? TimeRangeText
+    {
+        get
+        {
+            if (!HasTimeRange) return null;
+            var zone = _main.Zone;
+            string Show(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone)
+                .ToString("MMM d HH:mm", CultureInfo.CurrentCulture);
+            return FromUtc is { } f && ToUtc is { } t ? $"Time: {Show(f)} to {Show(t)}"
+                : FromUtc is { } f2 ? $"Time: from {Show(f2)}" : $"Time: before {Show(ToUtc!.Value)}";
+        }
+    }
+
+    /// <summary>Sets (or with nulls, clears) the raw log's time range and reloads.</summary>
+    public void SetTimeRange(DateTime? fromUtc, DateTime? toUtc)
+    {
+        FromUtc = fromUtc;
+        ToUtc = toUtc;
+        FiltersChanged();
+        if (_info is { } info) _ = RefreshAsync(info, resetPage: true);
+        _main.TimeRangeChanged();
+    }
+
+    [RelayCommand]
+    public void ClearTimeRange()
+    {
+        if (HasTimeRange) SetTimeRange(null, null);
+    }
+
+    /// <summary>The query for these rows: scope, sort, page and time range.</summary>
+    public RawLogQuery Query(QueryScope scope, int offset, int limit) => new()
+    {
+        Scope = scope, SortBy = SortBy, Descending = SortDescending, Offset = offset, Limit = limit,
+        FromUtc = FromUtc, ToUtc = ToUtc,
+    };
+
+    /// <summary>For column menus: the scope inside the time range, so their values match the rows.</summary>
+    public QueryScope MenuScope(ScopeInfo info) => Query(info.RawLog, 0, 1).ScopeInRange;
+
     public async Task RefreshAsync(ScopeInfo info, bool resetPage)
     {
         _info = info;
         if (resetPage) Offset = 0;
         int version = ++_version;
-        var q = new RawLogQuery
-        {
-            Scope = info.RawLog, SortBy = SortBy, Descending = SortDescending, Offset = Offset, Limit = PageSize,
-        };
+        var q = Query(info.RawLog, Offset, PageSize);
+        var withBots = Query(info.RawLogWithBots, 0, 1);
         bool people = q.Scope.PeopleOnly;
-        var (rows, total, all) = await _data.RunAsync(d => (
+        long siteId = info.Scope.SiteId;
+        var (rows, total, all, extras) = await _data.RunAsync(d => (
             Panel.Try(() => d.RawLog.Rows(q)),
-            Panel.TryValue(() => d.RawLog.Count(q.Scope)),
+            Panel.TryValue(() => d.RawLog.Count(q)),
             // People only hides bot lines here too: say how many (same scope, bots in).
-            people ? Panel.TryValue(() => d.RawLog.Count(info.RawLogWithBots)) : null));
+            people ? Panel.TryValue(() => d.RawLog.Count(withBots)) : null,
+            Panel.Try(() => d.RawLog.ExtraFields(siteId))));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
+            SetExtraFields(extras ?? Array.Empty<string>());
             Total = total;
             long hidden = total is { } shown && all is { } every ? every - shown : 0;
             HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by People only" : null;
@@ -579,8 +695,8 @@ public sealed partial class RawLogViewModel : ObservableObject
         var cols = Columns;
         foreach (var row in Rows)
             row.Cells = cols.Select(c => new RawCellVM(row, c,
-                RawColumns.Text(row.Row, c.Column, zone, AgentText, MaskIps),
-                RawColumns.FilterValue(row.Row, c.Column))).ToList();
+                c.Extra is { } x ? RawColumns.T(row.Row.Extra?.GetValueOrDefault(x), MaskIps) : RawColumns.Text(row.Row, c.Column, zone, AgentText, MaskIps),
+                c.IsExtra ? null : RawColumns.FilterValue(row.Row, c.Column))).ToList();
     }
 
     /// <summary>Click a line: show or hide its full detail (REQUIREMENTS 10.7).</summary>
@@ -602,7 +718,7 @@ public sealed partial class RawLogViewModel : ObservableObject
             });
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                row.Detail = detail is null ? null : new RawDetailVM(detail, zone, _main.ShowIp);
+                row.Detail = detail is null ? null : new RawDetailVM(detail, zone, _main.MaskIps);
                 row.DetailMessage = detail is not null ? null
                     : available ? "This line is no longer in the database; try Refresh."
                     : "The full line is " + Panel.NotAvailable.ToLowerInvariant();

@@ -33,7 +33,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="10" Height="10" CornerRadius="2" Margin="0,0,8,0" VerticalAlignment="Center"
                               Classes.sw0="{Binding Sw0}" Classes.sw1="{Binding Sw1}" Classes.sw2="{Binding Sw2}"/>
-                      <TextBlock Grid.Column="1" Classes="td" Text="{Binding Name}"/>
+                      <TextBlock Grid.Column="1" Classes="td" Text="{Binding Shown}"/>
                       <TextBlock Grid.Column="2" Classes="td" FontWeight="SemiBold" Text="{Binding CountText}"/>
                     </Grid>
                   </Border>

@@ -39,9 +39,82 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         _owner = owner;
         Column = column;
         IsTime = column.Column == RawColumn.Time;
-        if (IsTime) Message = null;
+        if (IsTime) StartTimeRange();
+        else if (column.IsExtra) Message = "This field is shown as the log wrote it; it can't be sorted or filtered.";
         else if (column.Field is null) Message = "This column can't be filtered yet; sort it instead.";
         else _ = LoadAsync();
+    }
+
+    /// <summary>Sort buttons: every column but the site's extra fields.</summary>
+    public bool CanSort => !Column.IsExtra;
+
+    // -------------------------------------------------- time range (10.9.6)
+
+    private const string TimeFormat = "yyyy-MM-dd HH:mm";
+    private static readonly string[] TimeFormats = { "yyyy-MM-dd HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd H:mm", "yyyy-MM-dd" };
+
+    [ObservableProperty] private string _fromText = "";
+    [ObservableProperty] private string _toText = "";
+    [ObservableProperty] private string? _rangeError;
+    public string ZoneHint => "In " + ScopeInfo.ZoneName(Main.Zone) + ", as yyyy-mm-dd hh:mm. Leave one empty for no limit; the end is not included.";
+
+    private void StartTimeRange()
+    {
+        FromText = _owner.FromUtc is { } f ? Local(f) : "";
+        ToText = _owner.ToUtc is { } t ? Local(t) : "";
+    }
+
+    private string Local(DateTime utc) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Main.Zone)
+            .ToString(TimeFormat, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Text in the app's zone to UTC; null if empty. False if it can't be read.</summary>
+    private bool TryUtc(string text, out DateTime? utc)
+    {
+        utc = null;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+        if (!DateTime.TryParseExact(text.Trim(), TimeFormats, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var local)) return false;
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        // A time skipped by a daylight saving change: the first one that exists.
+        for (int i = 0; i < 240 && Main.Zone.IsInvalidTime(local); i++) local = local.AddMinutes(1);
+        utc = TimeZoneInfo.ConvertTimeToUtc(local, Main.Zone);
+        return true;
+    }
+
+    /// <summary>Show the lines from/to the typed times. True = applied (the menu can close).</summary>
+    public bool ApplyRange()
+    {
+        if (!TryUtc(FromText, out var from)) { RangeError = $"\"{FromText}\" isn't a time like 2026-12-09 14:00."; return false; }
+        if (!TryUtc(ToText, out var to)) { RangeError = $"\"{ToText}\" isn't a time like 2026-12-09 15:00."; return false; }
+        if (from is { } f && to is { } t && t <= f) { RangeError = "The end must be after the start."; return false; }
+        RangeError = null;
+        _owner.SetTimeRange(from, to);
+        return true;
+    }
+
+    /// <summary>A quick choice: "hour", "day" (last 24 hours), "today" or "yesterday".</summary>
+    public void Quick(string which)
+    {
+        var now = DateTime.UtcNow;
+        var (from, to) = which switch
+        {
+            "hour" => RawLogRange.LastHour(now),
+            "day" => RawLogRange.LastHours(now, 24),
+            "today" => RawLogRange.Today(Main.Zone, now),
+            _ => RawLogRange.Yesterday(Main.Zone, now),
+        };
+        FromText = Local(from);
+        ToText = Local(to);
+        RangeError = null;
+        _owner.SetTimeRange(from, to);
+    }
+
+    public void ClearRange()
+    {
+        FromText = ToText = "";
+        RangeError = null;
+        _owner.ClearTimeRange();
     }
 
     public RawColumnVM Column { get; }
@@ -73,7 +146,7 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         if (_owner.Info is not { } info || Column.Field is not { } field) { Message = "Nothing loaded yet."; return; }
         Loading = true;
         var col = Column.Column;
-        var values = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.DistinctValues(info.RawLog, col)));
+        var values = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.DistinctValues(_owner.MenuScope(info), col)));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Loading = false;
@@ -168,7 +241,7 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         }
         if (_owner.Info is not { } info) return;
         var col = Column.Column;
-        var found = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.Search(info.RawLog, col, text)));
+        var found = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.Search(_owner.MenuScope(info), col, text)));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (ct.IsCancellationRequested) return;

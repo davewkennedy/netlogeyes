@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -39,6 +40,42 @@ public partial class MainWindow : Window
         // lines handle their own presses, so they never get here.
         DataArea.AddHandler(PointerPressedEvent, DataArea_PointerPressed, RoutingStrategies.Bubble);
         DataContextChanged += (_, _) => { if (DataContext is MainViewModel vm) ProvideServices(vm); };
+        // Esc and Ctrl+F first, before the focused control sees them.
+        AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
+        // A dialog that opens takes the keyboard focus (and Tab cycles in it).
+        foreach (var overlay in this.GetLogicalDescendants().OfType<Border>().Where(b => b.Classes.Contains("overlay")))
+            overlay.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == IsVisibleProperty && e.NewValue is true)
+                    Dispatcher.UIThread.Post(() => FocusFirst(overlay), DispatcherPriority.Background);
+            };
+    }
+
+    private static void FocusFirst(Control container) =>
+        container.GetVisualDescendants().OfType<InputElement>()
+            .FirstOrDefault(c => c.Focusable && c.IsEffectivelyEnabled && c.IsEffectivelyVisible && c is not ScrollViewer)
+            ?.Focus(NavigationMethod.Tab);
+
+    /// <summary>
+    /// Esc closes the dialog on top (the Cancel or Close button's job);
+    /// Ctrl+F goes to the search where the screen has one.
+    /// </summary>
+    private void Window_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+        if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            if (vm.Confirm is not null) vm.ConfirmNoCommand.Execute(null);
+            else if (vm.RawLog.CsvOpen) vm.RawLog.CloseCsvCommand.Execute(null);
+            else if (vm.Import.IsOpen) vm.Import.CancelCommand.Execute(null);
+            else if (vm.Pdf.IsOpen) vm.Pdf.CancelCommand.Execute(null);
+            else return;   // flyouts and menus close themselves
+            e.Handled = true;
+        }
+        else if (e.Key == Key.F && e.KeyModifiers == KeyModifiers.Control)
+        {
+            e.Handled = vm.IsSettings ? SettingsPage.FocusSearch() : vm.IsRawLog && RawLogPage.OpenSearch();
+        }
     }
 
     // ---------------------------------------------- services for the view model
@@ -74,6 +111,8 @@ public partial class MainWindow : Window
         };
         vm.CopyText = async text => { if (Clipboard is { } c) await c.SetTextAsync(text); };
         vm.RenderLight = RenderLightAsync;
+        vm.OpenFolder = async folder => await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
+        vm.OpenUrl = async url => await Launcher.LaunchUriAsync(new Uri(url));
     }
 
     /// <summary>
@@ -153,6 +192,9 @@ public partial class MainWindow : Window
         e.Handled = true;
         chip.Enabled = !chip.Enabled;
     }
+
+    /// <summary>A press on the time chip is not a click on empty space.</summary>
+    private void TimeChip_Pressed(object? sender, PointerPressedEventArgs e) => e.Handled = true;
 
     private async void AddFolder_Click(object? sender, RoutedEventArgs e)
     {

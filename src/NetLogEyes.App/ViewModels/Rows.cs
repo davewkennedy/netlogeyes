@@ -49,6 +49,7 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
         MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null)
     {
         Name = name;
+        Shown = main.MaskIps ? IpRange.MaskText(name) : name;
         Count = count;
         Share = max == 0 ? 0 : (double)count / max;
         Total = total;
@@ -61,11 +62,13 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
     public RowFilter Filter { get; }
 
     public string Name { get; }
+    /// <summary>The name as shown: addresses in it masked when Mask IP addresses is on (referrers can be bare addresses).</summary>
+    public string Shown { get; }
     public long Count { get; }
     /// <summary>When set, the count shows as a share of this total.</summary>
     public long Total { get; }
     public string CountText => Total > 0 ? ((double)Count / Total).ToString("P0") : Count.ToString("N0");
-    public string ToolTip => Total > 0 ? $"{Name}: {Count:N0}" : Name;
+    public string ToolTip => Total > 0 ? $"{Shown}: {Count:N0}" : Shown;
     /// <summary>0..1, for the bar behind the row.</summary>
     public double Share { get; }
     public double BarWidth => Math.Max(2, Share * 160);
@@ -126,11 +129,11 @@ public sealed partial class RankedPanel : ObservableObject
             var w = new StringWriter();
             CsvExport.WriteRanked(items, Title, char.ToUpperInvariant(Unit[0]) + Unit[1..], w);
             if (main.CopyText is { } copy) await copy(w.ToString());
-            main.Status = $"Copied {Title.ToLowerInvariant()} ({items.Count} rows) as CSV.";
+            main.JobDone($"Copied {Title.ToLowerInvariant()} ({items.Count} rows) as CSV.");
         }
         catch (NotImplementedException)
         {
-            main.Status = "CSV export is " + Panel.NotAvailable.ToLowerInvariant();
+            main.JobDone("CSV export is " + Panel.NotAvailable.ToLowerInvariant());
         }
     }
 }
@@ -184,7 +187,20 @@ public sealed partial class FilterChip : ObservableObject
 
     public string Text => (Filter.Action == FilterAction.Hide ? "Hide " : "Only ")
         + FilterDefinition.FieldName(Filter.Field).ToLowerInvariant() + ": "
-        + (Filter.Label is { Length: > 0 } l ? l : Filter.Value);
+        + (Filter.Label is { Length: > 0 } l ? l : DisplayValue);
+
+    /// <summary>The value as shown: a single address is masked when Mask IP addresses is on (11.8).</summary>
+    public string DisplayValue =>
+        Filter.Field == FilterField.Ip && _owner.MaskIps && System.Net.IPAddress.TryParse(Filter.Value, out _)
+            ? IpRange.Mask(Filter.Value) : _owner.MaskIps ? IpRange.MaskText(Filter.Value) : Filter.Value;
+
+    /// <summary>Mask IP addresses was switched: the text follows.</summary>
+    public void MaskChanged()
+    {
+        OnPropertyChanged(nameof(Text));
+        OnPropertyChanged(nameof(DisplayValue));
+        OnPropertyChanged(nameof(ToolTip));
+    }
 
     /// <summary>
     /// Includes "off for this session" when an Always On filter is turned off
@@ -220,8 +236,11 @@ public sealed partial class FilterChip : ObservableObject
 public sealed record Kpi(string Title, string Value, string Note);
 
 /// <summary>A recent visitor's address in the Exclude picker (8.8.2).</summary>
-public sealed record RecentAddressItem(string Ip, string Ago, string Agent, string Requests, bool Hidden = false)
+public sealed record RecentAddressItem(string Ip, string Ago, string Agent, string Requests, bool Hidden = false, string? Shown = null)
 {
     /// <summary>"hidden" when an Exclude (or Hide) filter that is on already covers it.</summary>
     public string? HiddenText => Hidden ? "hidden" : null;
+
+    /// <summary>The address as shown (masked when Mask IP addresses is on); picking it uses the full one.</summary>
+    public string ShownIp => Shown ?? Ip;
 }

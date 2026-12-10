@@ -321,26 +321,28 @@ Check(!File.Exists(pdfPath + ".part"), "no .part file left after the PDF");
 foreach (var (p, i) in (report?.Panels ?? Array.Empty<NetLogEyes.Core.Export.PdfPanel>()).Select((p, i) => (p, i)))
     if (p.Png is not null && (p.Title is "Visits per day" or "Visits by hour of day" or "Top pages"))
         File.WriteAllBytes(Path.Combine(args[1], $"25-pdf-picture-{i}.png"), p.Png);
-Check(File.Exists(pdfPath) ? File.ReadAllText(pdfPath).StartsWith("%PDF") : Stub(vm.Status) && !File.Exists(pdfPath + ".part"),
-    "PDF written, or 'not available yet' and no file: " + vm.Status);
+Check(File.Exists(pdfPath) ? File.ReadAllText(pdfPath).StartsWith("%PDF") : Stub(vm.JobStatus) && !File.Exists(pdfPath + ".part"),
+    "PDF written, or 'not available yet' and no file: " + vm.JobStatus);
 // A PDF that can't be written says so (no throw) and leaves nothing behind.
-// (A page refresh finishing meanwhile may set the status again: keep every one.)
+// The message has its own slot: a refresh finishing meanwhile (here, a
+// filter change) must not replace it.
 var badPdf = Path.Combine(m3, "no-such-folder", "x.pdf");
-var statuses = new List<string>();
-void OnStatus(object? s, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(vm.Status) && vm.Status is { Length: > 0 } t) statuses.Add(t); }
-vm.PropertyChanged += OnStatus;
-bool badOk = Wait(vm.Pdf.ExportAsync(badPdf));
-vm.PropertyChanged -= OnStatus;
-var badMsg = statuses.LastOrDefault(t => t.StartsWith("Couldn't"));
-Check(!badOk && badMsg?.StartsWith("Couldn't make the PDF") == true && !File.Exists(badPdf + ".part"),
-    "an unwritable PDF path: " + badMsg);
+var badRun = vm.Pdf.ExportAsync(badPdf);
+vm.AddFilter(FilterField.Method, "OPTIONS", FilterAction.Hide);
+bool badOk = Wait(badRun);
+Pump(vm.RefreshNowAsync(), 300);
+Check(!badOk && vm.JobStatus?.StartsWith("Couldn't make the PDF") == true && !File.Exists(badPdf + ".part"),
+    $"an unwritable PDF path, still shown after a refresh: {vm.JobStatus} (refresh status '{vm.Status}')");
+Shot("25b-job-status");
+foreach (var c in vm.Filters.Where(c => c.Filter.Value == "OPTIONS").ToList()) vm.RemoveFilter(c);
+vm.DismissJobCommand.Execute(null);
 
 // CSV: ranked panel to the clipboard; the raw log to a file.
 var copy = vm.TopPages.Rows[0].Filter.Menu.Last();
 Check(copy.Header == "Copy this table as CSV", "ranked rows' menus end with Copy this table as CSV");
 copy.Command!.Execute(null);
 Pump(ms: 300);
-Check(clipboard is { Length: > 0 } || Stub(vm.Status), "copied as CSV, or not available yet: " + (clipboard?.Split('\n')[0] ?? vm.Status));
+Check(clipboard is { Length: > 0 } || Stub(vm.JobStatus), "copied as CSV, or not available yet: " + (clipboard?.Split('\n')[0] ?? vm.JobStatus));
 Page(() => vm.ShowRawLogCommand.Execute(null));
 vm.RawLog.OpenCsvCommand.Execute(null);
 Shot("26-csv-dialog");
@@ -451,6 +453,157 @@ foreach (var keep in new[] { "report.pdf", "raw.csv" })
 Directory.Delete(m3, recursive: true);
 
 foreach (var c in vm.Filters.Where(c => c.Filter.Value == "203.0.113.250").ToList()) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
+
+// ---------------------------------------------------------- milestone 4
+// Settings (REQUIREMENTS 11), the keyboard, masking in chips.
+void Press(Key key, RawInputModifiers mods = RawInputModifiers.None)
+{
+    win.KeyPress(key, mods, PhysicalKey.None, null);
+    win.KeyRelease(key, mods, PhysicalKey.None, null);
+    Pump(ms: 300);
+}
+vm.ShowSettingsCommand.Execute(null);
+vm.DismissJobCommand.Execute(null);   // the CSV toast from the last check
+Shot("32-settings");
+vm.ThemeSystem = true;
+Check(Application.Current!.RequestedThemeVariant == Avalonia.Styling.ThemeVariant.Default && settings.Theme == "System" && !vm.IsLight,
+    "Match Windows follows the system theme and is saved: " + settings.Theme);
+vm.ThemeDark = true;
+vm.Settings.ZoneOther = true;
+Pump(ms: 300);
+Press(Key.F, RawInputModifiers.Control);
+Check(win.FocusManager?.GetFocusedElement() is TextBox, "Ctrl+F on Settings goes to the time zone search");
+vm.Settings.ZoneSearch = "tokyo";
+var tokyo = vm.Settings.ZoneList.FirstOrDefault();
+if (tokyo is not null) vm.Settings.SelectedZone = tokyo;
+Check(tokyo is not null && vm.Zone.BaseUtcOffset == TimeSpan.FromHours(9) && settings.TimeZone == tokyo.Id && !tokyo.Id.Contains(' '),
+    $"a chosen zone is used and saved by its IANA id: {settings.TimeZone} ({tokyo?.Name})");
+Shot("33-settings-time-zone");
+Page(() => vm.ShowRawLogCommand.Execute(null));
+var firstRow = vm.RawLog.Rows.FirstOrDefault();
+var tokyoTime = firstRow is null ? null
+    : DateTime.SpecifyKind(firstRow.Row.TimestampUtc, DateTimeKind.Utc).AddHours(9).ToString("MMM d HH:mm:ss", System.Globalization.CultureInfo.CurrentCulture);
+Check(vm.ZoneText.Contains(ScopeInfo.ZoneName(vm.Zone)) && firstRow?.Cells.Any(c => c.Text == tokyoTime) == true,
+    $"screens follow the zone: {vm.ZoneText}; first line at {tokyoTime}");
+Press(Key.F, RawInputModifiers.Control);
+for (int wait = 0; wait < 40 && !vm.RawLog.Columns.Any(c => c.Menu?.IsSearch == true); wait++) Pump(ms: 250);
+Pump(ms: 500);
+// Page has few values in the generated logs (a checkbox list), so Ctrl+F
+// moves on to the first column that has a search.
+var searchHeading = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext is RawColumnVM rc && rc.Menu?.IsSearch == true && b.Flyout?.IsOpen == true);
+var pageSearch = ((searchHeading?.Flyout as Flyout)?.Content as Control)?.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.IsEffectivelyVisible);
+Check(pageSearch?.IsFocused == true,
+    $"Ctrl+F in the raw log opens a column search, cursor in the box: {(searchHeading?.DataContext as RawColumnVM)?.Name}; menus: {string.Join(", ", vm.RawLog.Columns.Where(c => c.Menu is not null).Select(c => $"{c.Name} search={c.Menu!.IsSearch} list={c.Menu.IsList} loading={c.Menu.Loading}"))}");
+if (pageSearch is not null && TopLevel.GetTopLevel(pageSearch) is { } searchPopup) Shot("35-raw-log-ctrl-f", searchPopup);
+Press(Key.Escape);
+vm.ZoneChoice = NetLogEyes.App.Services.Zones.Local;
+vm.Settings.ZoneSearch = "";
+
+// Masking: chips and the Excluded addresses list.
+vm.AddFilter(FilterField.Ip, "198.51.100.23", FilterAction.Hide);
+vm.MaskIps = true;
+var maskedChip = vm.Filters.First(c => c.Filter.Value == "198.51.100.23");
+Check(maskedChip.Text.EndsWith("198.51.100.x") && maskedChip.Filter.Value == "198.51.100.23", "chips mask addresses: " + maskedChip.Text);
+Page(() => vm.ShowOverviewCommand.Execute(null));
+Shot("34-chips-masked");
+vm.MaskIps = false;
+vm.RemoveFilter(maskedChip);
+
+// Esc closes a dialog; an opened dialog takes the focus.
+vm.OpenPdfCommand.Execute(null);
+Pump(ms: 400);
+var focused = win.FocusManager?.GetFocusedElement() as Visual;
+Check(focused?.GetVisualAncestors().OfType<PdfExportView>().Any() == true, "the PDF dialog takes the keyboard focus: " + focused?.GetType().Name);
+Press(Key.Escape);
+Check(!vm.Pdf.IsOpen, "Esc closes the PDF dialog");
+vm.RawLog.OpenCsvCommand.Execute(null);
+Press(Key.Escape);
+Check(!vm.RawLog.CsvOpen, "Esc closes the CSV dialog");
+
+// The raw log's own time range (10.9.6): a quick choice, the chip, clear
+// and undo.
+Page(() => vm.ShowRawLogCommand.Execute(null));
+long? allLines = vm.RawLog.Total;
+var timeCol = vm.RawLog.AllColumns.First(c => c.Column == RawColumn.Time);
+timeCol.OpenCommand.Execute(null);
+timeCol.Menu!.Quick("yesterday");
+Pump(vm.RefreshNowAsync(), 300);
+long? dayLines = vm.RawLog.Total;
+Check(vm.ShowTimeChip && vm.RawLog.TimeRangeText?.StartsWith("Time: ") == true && dayLines > 0 && dayLines < allLines && timeCol.IsFiltered,
+    $"Yesterday narrows the raw log ({dayLines:N0} of {allLines:N0} lines), shown as a chip: {vm.RawLog.TimeRangeText}");
+var timeHeading = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == timeCol);
+if (timeHeading?.Flyout is Flyout timeFlyout)
+{
+    timeCol.OpenCommand.Execute(null);
+    timeFlyout.ShowAt(timeHeading);
+    Pump(ms: 600);
+    if (timeFlyout.Content is Control tc && TopLevel.GetTopLevel(tc) is { } timePopup) Shot("36-raw-log-time-range", timePopup);
+    timeFlyout.Hide();
+}
+Shot("37-raw-log-time-chip");
+timeCol.Menu!.FromText = "2026-12-09 15:00";
+timeCol.Menu.ToText = "2026-12-09 14:00";
+Check(!timeCol.Menu.ApplyRange() && timeCol.Menu.RangeError?.Contains("after") == true, "an end before the start is refused: " + timeCol.Menu.RangeError);
+timeCol.Menu.FromText = "yesterday at noon";
+Check(!timeCol.Menu.ApplyRange() && timeCol.Menu.RangeError?.Contains("isn't a time") == true, "text that isn't a time is refused: " + timeCol.Menu.RangeError);
+vm.ClearAllFilters();
+Pump(vm.RefreshNowAsync(), 300);
+Check(!vm.RawLog.HasTimeRange && vm.RawLog.Total == allLines, "Clear filters removes the time range too");
+vm.UndoClear();
+Pump(vm.RefreshNowAsync(), 300);
+Check(vm.RawLog.HasTimeRange && vm.RawLog.Total == dayLines, "Undo brings it back");
+vm.RawLog.ClearTimeRange();
+Pump(vm.RefreshNowAsync(), 300);
+
+// Masking inside free text (agents, referrers, queries) and the expanded line.
+vm.MaskIps = true;
+vm.RawLog.AgentText = true;
+Pump(vm.RefreshNowAsync(), 300);
+var textCols = new[] { RawColumn.Agent, RawColumn.Referrer, RawColumn.Query };
+bool allMasked = vm.RawLog.Rows.All(r => r.Cells.Where(c => textCols.Contains(c.Column.Column))
+    .All(c => c.Text == NetLogEyes.App.ViewModels.RawColumns.T(c.Column.Column switch
+    {
+        RawColumn.Agent => r.Row.Agent, RawColumn.Referrer => r.Row.Referrer, _ => r.Row.Query,
+    }, true)));
+Check(allMasked, "agent, referrer and query cells mask addresses inside the text");
+vm.RawLog.AgentText = false;
+vm.MaskIps = false;
+
+// A field NetLogEyes doesn't know becomes a plain column (no sort, no filter).
+var extraDir = Path.Combine(Path.GetTempPath(), "nle-shots-extra-" + Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(extraDir);
+var when = DateTime.UtcNow.AddHours(-3);
+File.WriteAllText(Path.Combine(extraDir, $"u_ex{when:yyMMdd}.log"),
+    "#Software: Microsoft Internet Information Services 10.0\n#Version: 1.0\n" +
+    $"#Date: {when:yyyy-MM-dd HH:mm:ss}\n" +
+    "#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken cs(Cookie)\n" +
+    $"{when:yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET / - 443 - 203.0.113.9 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/120.0.0.0+Safari/537.36 - 200 0 0 12 theme=dark\n");
+var homeSite = vm.SelectedSite;
+vm.PeopleOnly = false;   // the one line is a script: a bot
+vm.NewSiteName = "extras.example";
+Pump(vm.AddFolderAsync(extraDir), 600);
+Page(() => vm.ShowRawLogCommand.Execute(null));
+var cookie = vm.RawLog.AllColumns.FirstOrDefault(c => c.Extra == "cs(Cookie)");
+if (cookie is not null) cookie.IsVisible = true;
+Pump(ms: 300);
+Check(cookie is not null && vm.RawLog.Rows.FirstOrDefault()?.Cells.Any(c => c.Column == cookie && c.Text == "theme=dark") == true,
+    $"an extra field is offered as a column and shows its values ({vm.SelectedSite?.Name}): {string.Join(", ", vm.RawLog.AllColumns.Where(c => c.IsExtra).Select(c => c.Header))}; shown {string.Join(",", vm.RawLog.Columns.Select(c => c.Key))}; rows {vm.RawLog.Rows.Count}");
+if (cookie is not null)
+{
+    cookie.OpenCommand.Execute(null);
+    Check(cookie.Menu?.CanSort == false && cookie.Menu.HasMessage, "an extra column offers no sort or filter: " + cookie.Menu?.Message);
+}
+var narrow = vm.RawLog.AllColumns.Where(c => c.IsVisible && c.Column is RawColumn.Query or RawColumn.Referrer or RawColumn.Method).ToList();
+foreach (var c in narrow) c.IsVisible = false;
+Pump(ms: 300);
+Shot("38-raw-log-extra-field");
+if (cookie is not null) cookie.IsVisible = false;
+foreach (var c in narrow) c.IsVisible = true;
+vm.SelectedSite = vm.Sites.First(s => s.Name == homeSite!.Name);   // the list was reloaded
+vm.PeopleOnly = true;
+Pump(vm.RefreshNowAsync(), 300);
+Check(vm.SelectedSite?.Name == homeSite!.Name && vm.RawLog.Rows.Count > 0, $"back on the first site with its lines ({vm.SelectedSite?.Name})");
+Directory.Delete(extraDir, recursive: true);
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 
 // Milestone 2 screens, dark then light.
@@ -475,14 +628,14 @@ foreach (var (column, name, search) in new[] { (RawColumn.Status, "10-raw-log-au
 {
     var heading = win.GetVisualDescendants().OfType<Button>()
         .FirstOrDefault(b => b.DataContext is RawColumnVM c && c.Column == column);
-    if (heading?.DataContext is not RawColumnVM col || heading.Flyout is not Flyout flyout) continue;
+    if (heading?.DataContext is not RawColumnVM col || heading.Flyout is not Flyout flyout) { Console.WriteLine($"SKIP {name}: heading {heading is not null}; site {vm.SelectedSite?.Name}"); continue; }
     col.OpenCommand.Execute(null);
     flyout.ShowAt(heading);
     Pump(ms: 800);
     if (search.Length > 0 && col.Menu is { IsSearch: true } menu) menu.SearchText = search;
     Pump(ms: 800);
     // The menu is a popup: capture its own top level.
-    if (flyout.Content is ContentControl content && TopLevel.GetTopLevel(content) is { } popup) Shot(name, popup);
+    if (flyout.Content is ContentControl content && TopLevel.GetTopLevel(content) is { } popup) Shot(name, popup); else Console.WriteLine($"SKIP {name}: open {flyout.IsOpen} content {flyout.Content?.GetType().Name}");
     flyout.Hide();
 }
 

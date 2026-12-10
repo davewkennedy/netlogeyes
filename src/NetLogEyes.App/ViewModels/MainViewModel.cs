@@ -29,8 +29,9 @@ public sealed partial class MainViewModel : ObservableObject
         _data = data;
         _settings = settings;
         _peopleOnly = settings.PeopleOnly;
-        _useUtc = settings.UseUtc;
-        _isLight = settings.Theme == "Light";
+        _themeChoice = settings.Theme is "Light" or "System" ? settings.Theme : "Dark";
+        _zoneChoice = Zones.Known(settings.TimeZone) ? settings.TimeZone ?? Zones.Local : Zones.Local;
+        _zone = Zones.Resolve(_zoneChoice);
         _maskIps = settings.MaskIps;
         _selectedRange = Ranges.FirstOrDefault(r => r.Days == settings.RangeDays) ?? Ranges[1];
         Audience = new AudienceViewModel(this, data);
@@ -38,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
         RawLog = new RawLogViewModel(this, data, settings);
         Pdf = new PdfExportViewModel(this, data);
         Import = new FilterImportViewModel(this);
+        Settings = new SettingsViewModel(this);
         ApplyTheme();
     }
 
@@ -46,6 +48,7 @@ public sealed partial class MainViewModel : ObservableObject
     public RawLogViewModel RawLog { get; }
     public PdfExportViewModel Pdf { get; }
     public FilterImportViewModel Import { get; }
+    public SettingsViewModel Settings { get; }
 
     /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
     [RelayCommand]
@@ -55,13 +58,14 @@ public sealed partial class MainViewModel : ObservableObject
     // ---------------------------------------------------------------- pages
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", BotsPage = "Bots",
-        RawLogPage = "Raw log", SourcesPage = "Sources";
+        RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings";
     private static readonly string[] DataPages = { OverviewPage, AudiencePage, BotsPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsBots), nameof(IsRawLog),
-        nameof(IsSources), nameof(IsDataPage), nameof(CanExportPdf))]
+        nameof(IsSources), nameof(IsSettings), nameof(IsDataPage), nameof(CanExportPdf),
+        nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
 
     public bool IsOverview => Page == OverviewPage;
@@ -69,14 +73,16 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsBots => Page == BotsPage;
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
+    public bool IsSettings => Page == SettingsPage;
     /// <summary>Pages that share the top bar and filter chips.</summary>
-    public bool IsDataPage => !IsSources;
+    public bool IsDataPage => !IsSources && !IsSettings;
 
     [RelayCommand] private void ShowOverview() => Page = OverviewPage;
     [RelayCommand] private void ShowAudience() => Page = AudiencePage;
     [RelayCommand] private void ShowBots() => Page = BotsPage;
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
+    [RelayCommand] private void ShowSettings() => Page = SettingsPage;
 
     partial void OnPageChanged(string value)
     {
@@ -93,28 +99,82 @@ public sealed partial class MainViewModel : ObservableObject
     };
 
     [ObservableProperty] private RangeOption _selectedRange;
+
+    /// <summary>
+    /// This session's scope (the top bar's People only). Each run starts
+    /// with Settings' default scope; the top bar doesn't change the default.
+    /// </summary>
     [ObservableProperty] private bool _peopleOnly;
-    [ObservableProperty] private bool _useUtc;
-    [ObservableProperty] private bool _isLight;
 
     partial void OnSelectedRangeChanged(RangeOption value) { _settings.RangeDays = value.Days; RawLog?.FiltersChanged(); Refresh(); }
-    partial void OnPeopleOnlyChanged(bool value) { _settings.PeopleOnly = value; Refresh(); }
-    partial void OnUseUtcChanged(bool value) { _settings.UseUtc = value; Refresh(); }
-    partial void OnIsLightChanged(bool value) { _settings.Theme = value ? "Light" : "Dark"; ApplyTheme(); }
+    partial void OnPeopleOnlyChanged(bool value) => Refresh();
+
+    /// <summary>Settings: the scope each run starts with (true = People only).</summary>
+    public bool DefaultPeopleOnly
+    {
+        get => _settings.PeopleOnly;
+        set { if (_settings.PeopleOnly == value) return; _settings.PeopleOnly = value; OnPropertyChanged(); }
+    }
+
+    // Theme (11.1-11.3): "Dark", "Light" or "System" (Match Windows, which
+    // Avalonia follows live when the Windows setting changes).
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLight), nameof(ThemeDark), nameof(ThemeLight), nameof(ThemeSystem))]
+    private string _themeChoice;
+
+    partial void OnThemeChoiceChanged(string value) { _settings.Theme = value; ApplyTheme(); }
+
+    /// <summary>Light chosen (Shots and older code); setting it picks Light or Dark.</summary>
+    public bool IsLight { get => ThemeChoice == "Light"; set => ThemeChoice = value ? "Light" : "Dark"; }
+    public bool ThemeDark { get => ThemeChoice == "Dark"; set { if (value) ThemeChoice = "Dark"; } }
+    public bool ThemeLight { get => ThemeChoice == "Light"; set { if (value) ThemeChoice = "Light"; } }
+    public bool ThemeSystem { get => ThemeChoice == "System"; set { if (value) ThemeChoice = "System"; } }
+
+    // Time zone (11.4-11.7): "Local", "UTC" or a zone id; every timestamp,
+    // day and hour grouping and export default follows it.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UseUtc), nameof(Zone), nameof(ZoneText))]
+    private string _zoneChoice;
+
+    private TimeZoneInfo _zone = TimeZoneInfo.Local;
+
+    partial void OnZoneChoiceChanged(string value)
+    {
+        _zone = Zones.Resolve(value);
+        _settings.TimeZone = value;
+        RawLog?.ZoneChanged();
+        Refresh();
+    }
+
+    /// <summary>UTC chosen; setting it picks UTC or Local.</summary>
+    public bool UseUtc { get => ZoneChoice == Zones.Utc; set => ZoneChoice = value ? Zones.Utc : Zones.Local; }
 
     /// <summary>Mask the last part of addresses on screen: saved, used by the Bots and Raw log screens (REQUIREMENTS 11.8).</summary>
     [ObservableProperty] private bool _maskIps;
-    partial void OnMaskIpsChanged(bool value) { _settings.MaskIps = value; RawLog?.MaskChanged(); Bots?.MaskChanged(); }
+    partial void OnMaskIpsChanged(bool value)
+    {
+        _settings.MaskIps = value;
+        RawLog?.MaskChanged();
+        Bots?.MaskChanged();
+        foreach (var c in Filters) c.MaskChanged();
+        if (RecentAddresses.Count > 0) _ = LoadRecentAsync();
+        Refresh();   // ranked lists show addresses in their names masked too
+    }
     public string ShowIp(string ip) => MaskIps ? IpRange.Mask(ip) : ip;
 
     private void ApplyTheme()
     {
         if (Application.Current is { } app)
-            app.RequestedThemeVariant = IsLight ? ThemeVariant.Light : ThemeVariant.Dark;
+            app.RequestedThemeVariant = ThemeChoice switch
+            {
+                "Light" => ThemeVariant.Light,
+                "System" => ThemeVariant.Default,
+                _ => ThemeVariant.Dark,
+            };
     }
 
     public string ZoneText => "Times in " + ScopeInfo.ZoneName(Zone);
-    public TimeZoneInfo Zone => UseUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
+    public TimeZoneInfo Zone => _zone;
 
     // ---------------------------------------------------------------- sites
 
@@ -139,7 +199,41 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<Kpi> _kpis = Array.Empty<Kpi>();
     [ObservableProperty] private IReadOnlyList<DayCount> _days = Array.Empty<DayCount>();
     [ObservableProperty] private string _rangeText = "";
+    /// <summary>Screen refreshes: "Working...", or why a screen couldn't update.</summary>
     [ObservableProperty] private string _status = "";
+
+    /// <summary>
+    /// Long jobs (exports, copies, imports) have their own slot, so a
+    /// refresh finishing meanwhile can't overwrite "Saved report.pdf" or
+    /// an error. A finished job's message stays about 20 s, or until
+    /// dismissed or the next job starts.
+    /// </summary>
+    [ObservableProperty] private string? _jobStatus;
+
+    private DispatcherTimer? _jobTimer;
+
+    /// <summary>A job is under way: its progress, kept until it finishes.</summary>
+    public void Job(string text)
+    {
+        _jobTimer?.Stop();
+        JobStatus = text;
+    }
+
+    /// <summary>A job finished: its result, kept for a while.</summary>
+    public void JobDone(string text)
+    {
+        JobStatus = text;
+        _jobTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(20), DispatcherPriority.Background, (_, _) => { _jobTimer!.Stop(); JobStatus = null; });
+        _jobTimer.Stop();
+        _jobTimer.Start();
+    }
+
+    [RelayCommand]
+    private void DismissJob()
+    {
+        _jobTimer?.Stop();
+        JobStatus = null;
+    }
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _hasData;
     [ObservableProperty] private string? _filterFileError;
@@ -154,7 +248,20 @@ public sealed partial class MainViewModel : ObservableObject
     // -------------------------------------------------------------- filters
 
     public ObservableCollection<FilterChip> Filters { get; } = new();
-    public bool HasFilters => Filters.Count > 0;
+    public bool HasFilters => Filters.Count > 0 || ShowTimeChip;
+
+    /// <summary>The raw log's own time range, as a chip in the filter bar while the raw log is showing.</summary>
+    public bool ShowTimeChip => IsRawLog && RawLog?.HasTimeRange == true;
+
+    /// <summary>The raw log's time range was set or cleared.</summary>
+    public void TimeRangeChanged()
+    {
+        _undo = null;
+        CanUndo = false;
+        OnPropertyChanged(nameof(ShowTimeChip));
+        OnPropertyChanged(nameof(HasFilters));
+        OnPropertyChanged(nameof(HasClearable));
+    }
 
     private void LoadFilterFile()
     {
@@ -491,11 +598,12 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Something "Clear all" would change: a session filter, or an On Demand one that is on.</summary>
-    public bool HasClearable => Filters.Any(c => c.IsSession
+    public bool HasClearable => ShowTimeChip || Filters.Any(c => c.IsSession
         || (c.Filter.Lifetime == FilterLifetime.OnDemand && c.Enabled));
 
     // Undo for the last clear: every filter as it was, with its on/off state.
     private List<(FilterDefinition Filter, bool Enabled)>? _undo;
+    private (DateTime? From, DateTime? To) _undoRange;
     private DispatcherTimer? _undoTimer;
     [ObservableProperty] private bool _canUndo;
 
@@ -509,6 +617,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!HasClearable) return;
         var before = Filters.Select(c => (c.Filter.Clone(), c.Enabled)).ToList();
+        var range = (RawLog.FromUtc, RawLog.ToUtc);
+        if (ShowTimeChip) RawLog.SetTimeRange(null, null);
         BeginBatch();
         try
         {
@@ -522,6 +632,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // After FiltersChanged, which forgets any older undo.
         _undo = before;
+        _undoRange = range;
         CanUndo = true;
         _undoTimer?.Stop();
         _undoTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
@@ -535,6 +646,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (_undo is not { } before) return;
         _undo = null;
+        var (from, to) = _undoRange;
+        if (from is not null || to is not null) RawLog.SetTimeRange(from, to);
         BeginBatch();
         try
         {
@@ -615,7 +728,7 @@ public sealed partial class MainViewModel : ObservableObject
             var hides = Filters.Where(c => c.Enabled && c.IsHide && c.Filter.Field == FilterField.Ip && !c.IsRawLogOnly)
                 .Select(c => IpRange.TryParse(c.Filter.Value, out var r) ? r : null).OfType<IpRange>().ToList();
             RecentAddresses = list.Select(r => new RecentAddressItem(r.Ip, Ago(r.LastSeenUtc, now),
-                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)))).ToList();
+                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)), ShowIp(r.Ip))).ToList();
             RecentText = list.Count == 0 ? "No visits by people yet."
                 : "Visiting your own site? Open it in a browser, press Import new lines, and your visit will be near the top.";
         }
@@ -732,14 +845,14 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 var names = string.Join(", ", subs.Take(6).Select(s => Path.GetRelativePath(folder, s)))
                             + (subs.Count > 6 ? $" and {subs.Count - 6} more" : "");
-                Ask($"There are no log files directly in {folder}, but {subs.Count} sub-folder"
+                Ask($"There are no log files directly in {SettingsViewModel.Short(folder)}, but {subs.Count} sub-folder"
                     + (subs.Count == 1 ? " has" : "s have") + $" some: {names}. Add "
                     + (subs.Count == 1 ? "it" : "them") + $" to {siteName}?",
                     subs.Count == 1 ? "Add the sub-folder" : $"Add {subs.Count} sub-folders",
                     () => _ = AddFoldersAsync(siteName, subs));
                 return;
             }
-            ImportText = $"No log files (u_ex*.log) found in {folder} or its sub-folders. Added anyway; "
+            ImportText = $"No log files (u_ex*.log) found in {SettingsViewModel.Short(folder)} or its sub-folders. Added anyway; "
                          + "new files there are read on the next import.";
         }
         await AddFoldersAsync(siteName, new[] { folder });
@@ -828,7 +941,7 @@ public sealed partial class MainViewModel : ObservableObject
                                        or Microsoft.Data.Sqlite.SqliteException)
         {
             ImportText = "Import stopped: " + e.Message;
-            Status = "Import stopped (see Log sources)";
+            JobDone("Import stopped (see Log sources)");
         }
         finally
         {
@@ -909,7 +1022,7 @@ public sealed partial class MainViewModel : ObservableObject
                                            or Microsoft.Data.Sqlite.SqliteException)
             {
                 ImportText = "Updating bot detection stopped: " + e.Message;
-                Status = "Updating bot detection stopped (see Log sources)";
+                JobDone("Updating bot detection stopped (see Log sources)");
             }
             finally
             {
@@ -948,7 +1061,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RefreshPageAsync(string page, int version)
     {
-        if (page == SourcesPage) return;
+        if (page is SourcesPage or SettingsPage) return;
         var inputs = CaptureScope();
         if (inputs is null) { HasData = false; return; }
         Status = "Working...";
@@ -1007,6 +1120,10 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Open-file picker: (title, extension) to a path, or null if cancelled.</summary>
     public Func<string, string, Task<string?>>? PickOpenPath { get; set; }
     public Func<string, Task>? CopyText { get; set; }
+    /// <summary>Opens a folder in the file manager.</summary>
+    public Func<string, Task>? OpenFolder { get; set; }
+    /// <summary>Opens a web address in the browser (the About link only: never a visitor lookup).</summary>
+    public Func<string, Task>? OpenUrl { get; set; }
     /// <summary>Renders a control off-screen in the Light theme at the given width; PNG bytes.</summary>
     public Func<Avalonia.Controls.Control, double, Task<byte[]?>>? RenderLight { get; set; }
 

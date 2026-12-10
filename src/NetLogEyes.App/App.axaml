@@ -47,7 +47,7 @@
           <SolidColorBrush x:Key="NavTextBrush" Color="#D5DCE6"/>
           <SolidColorBrush x:Key="AccBrush" Color="#0F766E"/>
           <SolidColorBrush x:Key="Acc2Brush" Color="#3B6FD8"/>
-          <SolidColorBrush x:Key="BotBrush" Color="#E58A4E"/>
+          <SolidColorBrush x:Key="BotBrush" Color="#D06A2E"/>
           <SolidColorBrush x:Key="WarnBgBrush" Color="#FFF4E0"/>
           <SolidColorBrush x:Key="WarnFgBrush" Color="#8A5A00"/>
           <SolidColorBrush x:Key="HoverBrush" Color="#EEF6F5"/>
@@ -59,7 +59,7 @@
           <SolidColorBrush x:Key="LikelyBgBrush" Color="#F1E6FB"/>
           <SolidColorBrush x:Key="UnsureBgBrush" Color="#EEF1F5"/>
           <SolidColorBrush x:Key="CodeBgBrush" Color="#F1F3F6"/>
-          <SolidColorBrush x:Key="KnownFgBrush" Color="#B4561A"/>
+          <SolidColorBrush x:Key="KnownFgBrush" Color="#A04D16"/>
           <SolidColorBrush x:Key="SelBgBrush" Color="#D7F1EE"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
@@ -263,7 +263,7 @@
                   <Grid ColumnDefinitions="*,Auto">
                     <Border HorizontalAlignment="Left" Width="{Binding BarWidth}" Height="18"
                             CornerRadius="3" Background="{DynamicResource RowBrush}"/>
-                    <TextBlock Margin="6,0" VerticalAlignment="Center" Text="{Binding Name}"
+                    <TextBlock Margin="6,0" VerticalAlignment="Center" Text="{Binding Shown}"
                                TextTrimming="CharacterEllipsis" FontSize="12.5"
                                Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding CountText}"
