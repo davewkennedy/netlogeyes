@@ -1,6 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="PDFsharp-MigraDoc" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Inter 3.19 (SIL OFL 1.1, see Fonts/LICENSE-Inter.txt), the same
+         font the app uses, so PDFs need no system fonts (Linux may have
+         none) and look like the app. -->
+    <EmbeddedResource Include="Export\Fonts\Inter-Regular.ttf" LogicalName="NetLogEyes.Fonts.Inter-Regular.ttf" />
+    <EmbeddedResource Include="Export\Fonts\Inter-Bold.ttf" LogicalName="NetLogEyes.Fonts.Inter-Bold.ttf" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NetLogEyes.Core.Tests" />

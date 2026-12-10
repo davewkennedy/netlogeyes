@@ -9,6 +9,31 @@ public sealed partial class Analytics
     /// Addresses of Person/Unsure visitors, most recently seen first, one
     /// row per address (latest browser/OS), ignoring filters and range.
     /// </summary>
-    public IReadOnlyList<RecentAddress> RecentAddresses(long siteId, int limit) =>
-        throw new NotImplementedException();
+    /// <remarks>
+    /// Read from the visitors table (an address with several browsers is
+    /// several visitors), so it is quick at any size. Requests counts all of
+    /// the address's people-like visitors; Browser and OS are those of the
+    /// one seen last. Bot visitors from the same address are left out of
+    /// both, and an address seen only as a bot isn't listed.
+    /// </remarks>
+    public IReadOnlyList<RecentAddress> RecentAddresses(long siteId, int limit)
+    {
+        using var cmd = _store.Cmd($"""
+            SELECT i.text, g.last_ts, a.browser, a.os, g.total FROM (
+                SELECT v.ip_id, v.agent_id, v.last_ts,
+                    SUM(v.requests) OVER (PARTITION BY v.ip_id) AS total,
+                    ROW_NUMBER() OVER (PARTITION BY v.ip_id ORDER BY v.last_ts DESC, v.id DESC) AS rn
+                FROM visitors v
+                WHERE v.site_id = @s AND {EffectiveLabel} <= 1 AND v.last_ts IS NOT NULL AND v.requests > 0
+            ) g JOIN ips i ON i.id = g.ip_id JOIN agents a ON a.id = g.agent_id
+            WHERE g.rn = 1
+            ORDER BY g.last_ts DESC, i.text LIMIT @limit
+            """, ("@s", siteId), ("@limit", Math.Max(0, limit)));
+        var list = new List<RecentAddress>();
+        using var r = cmd.ExecuteReader();
+        while (r.Read())
+            list.Add(new RecentAddress(r.GetString(0), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)).UtcDateTime,
+                r.GetString(2), r.GetString(3), r.GetInt64(4)));
+        return list;
+    }
 }

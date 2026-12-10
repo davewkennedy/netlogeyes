@@ -149,6 +149,122 @@ public sealed class RawLog
             .Take(Math.Max(0, limit)).ToList();
     }
 
+    // ---------- every row, for export ----------
+
+    /// <summary>
+    /// Every line in the query's scope and sort, ignoring Offset and Limit,
+    /// read as the caller goes. Time order (the default) streams straight
+    /// off the (site_id, ts) index. Any other order first collects the
+    /// sorted ids (8 bytes a line: about 10 MB for 1.3 M lines), then reads
+    /// the rows in chunks. Nothing else may use the store until the
+    /// enumeration ends, as with any open reader.
+    /// </summary>
+    internal IEnumerable<RawRow> AllRows(RawLogQuery q, CancellationToken ct = default)
+    {
+        var (where, args) = new FilterSql(_store).Where(q.Scope.With(forRawLog: true));
+        var dir = q.Descending ? "DESC" : "ASC";
+        if (q.SortBy == RawColumn.Time)
+        {
+            using var cmd = _store.Cmd($"""
+                SELECT {RowColumns} {FilterSql.InsertJoins(where, RowJoinsBesidesVisitor)}
+                ORDER BY r.ts {dir}, r.id {dir}
+                """);
+            FilterSql.Bind(cmd, args);
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return ReadRow(r);
+            }
+            yield break;
+        }
+
+        var ids = new List<long>();
+        var (sortExpr, sortJoin) = ExportSortKey(q.SortBy);
+        if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
+        using (var cmd = _store.Cmd($"SELECT r.id {where} ORDER BY {sortExpr} {dir}, r.id {dir}"))
+        {
+            FilterSql.Bind(cmd, args);
+            using var r = cmd.ExecuteReader();
+            while (r.Read()) ids.Add(r.GetInt64(0));
+        }
+        const int chunk = 2000;
+        var rows = new Dictionary<long, RawRow>(chunk);
+        for (int i = 0; i < ids.Count; i += chunk)
+        {
+            ct.ThrowIfCancellationRequested();
+            var part = ids.GetRange(i, Math.Min(chunk, ids.Count - i));
+            rows.Clear();
+            using (var cmd = _store.Cmd($"SELECT {RowColumns} FROM requests r {RowJoins} WHERE r.id IN ({string.Join(',', part)})"))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                {
+                    var row = ReadRow(r);
+                    rows[row.Id] = row;
+                }
+            foreach (var id in part)
+                if (rows.TryGetValue(id, out var row)) yield return row;
+        }
+    }
+
+    // Like SortKey, but text held in the dictionary tables is replaced by
+    // its rank in that table, worked out in C#, so SQLite sorts 1.3 M small
+    // integers rather than 1.3 M copies of user agents (and, with temp
+    // storage in memory, holds them all in RAM to do it).
+    private (string Expr, string? Join) ExportSortKey(RawColumn c)
+    {
+        (string Table, string Text, string Ref)? dict = c switch
+        {
+            RawColumn.Ip => ("ips", "text", "r.ip_id"),
+            RawColumn.Page => ("uris", "text", "r.uri_id"),
+            RawColumn.Query => ("queries", "text", "r.query_id"),
+            RawColumn.Referrer => ("referers", "text", "r.referer_id"),
+            RawColumn.Agent => ("agents", "text", "r.agent_id"),
+            RawColumn.Browser => ("agents", "browser", "r.agent_id"),
+            RawColumn.BrowserVersion => ("agents", "browser_version", "r.agent_id"),
+            RawColumn.Os => ("agents", "os", "r.agent_id"),
+            RawColumn.Device => ("agents", "device", "r.agent_id"),
+            _ => null,
+        };
+        if (dict is not { } d) return SortKey(c);
+
+        var values = new List<(long Id, string Key)>();
+        using (var cmd = _store.Cmd($"SELECT id, {d.Text} FROM {d.Table}"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) values.Add((r.GetInt64(0), NoCase(r.GetString(1))));
+        values.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+
+        _store.Exec("CREATE TEMP TABLE IF NOT EXISTS sort_rank(id INTEGER PRIMARY KEY, rk INTEGER NOT NULL)");
+        _store.Exec("DELETE FROM sort_rank");
+        using (var tx = _store.Connection.BeginTransaction())
+        using (var ins = _store.Cmd("INSERT INTO sort_rank(id, rk) VALUES (@id, @rk)", tx, ("@id", 0L), ("@rk", 0L)))
+        {
+            ins.Prepare();
+            long rank = 0;
+            string? last = null;
+            foreach (var (id, key) in values)
+            {
+                // Equal text, equal rank, so ties fall back to the id.
+                if (key != last) { rank++; last = key; }
+                ins.Parameters["@id"].Value = id;
+                ins.Parameters["@rk"].Value = rank;
+                ins.ExecuteNonQuery();
+            }
+            tx.Commit();
+        }
+        // A line with no query or referrer sorts first going up, as NULL does.
+        return ("COALESCE(srk.rk, 0)", $"LEFT JOIN temp.sort_rank srk ON srk.id = {d.Ref}");
+    }
+
+    // SQLite's NOCASE: ASCII letters folded, everything else as is.
+    private static string NoCase(string s)
+    {
+        var chars = s.ToCharArray();
+        for (int i = 0; i < chars.Length; i++)
+            if (chars[i] is >= 'A' and <= 'Z') chars[i] = (char)(chars[i] + 32);
+        return new string(chars);
+    }
+
     // ---------- rows ----------
 
     private const string RowColumns = """
@@ -159,8 +275,11 @@ public sealed class RawLog
         """;
     private const int RowColumnCount = 26;
 
-    private const string RowJoins = """
-        JOIN visitors v ON v.id = r.visitor_id JOIN ips i ON i.id = r.ip_id JOIN uris u ON u.id = r.uri_id
+    private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
+
+    // For queries whose FROM (from FilterSql) already joins visitors v.
+    private const string RowJoinsBesidesVisitor = """
+        JOIN ips i ON i.id = r.ip_id JOIN uris u ON u.id = r.uri_id
         JOIN agents a ON a.id = r.agent_id LEFT JOIN queries q ON q.id = r.query_id
         LEFT JOIN referers rf ON rf.id = r.referer_id
         """;

@@ -1,4 +1,11 @@
+using System.Globalization;
+using System.Text;
+using MigraDoc.DocumentObjectModel;
+using MigraDoc.DocumentObjectModel.Tables;
+using MigraDoc.Rendering;
 using NetLogEyes.Core.Analysis;
+using NetLogEyes.Core.Storage;
+using PdfSharp.Fonts;
 
 namespace NetLogEyes.Core.Export;
 
@@ -9,7 +16,29 @@ namespace NetLogEyes.Core.Export;
 public static class Iso8601
 {
     /// <summary>2026-12-09T17:58:41-06:00, or ...Z for UTC.</summary>
-    public static string Format(DateTime utc, TimeZoneInfo zone) => throw new NotImplementedException();
+    /// <remarks>
+    /// The offset is the one in force at that moment, so a summer time
+    /// and a winter time in the same zone differ (11.7). "Z" is used for
+    /// UTC itself and zones with UTC's rules; a zone that is merely at +0
+    /// for part of the year (London in winter) writes "+00:00". Seconds
+    /// only: log times have no fractions.
+    /// </remarks>
+    public static string Format(DateTime utc, TimeZoneInfo zone)
+    {
+        var u = utc.Kind switch
+        {
+            DateTimeKind.Local => utc.ToUniversalTime(),
+            DateTimeKind.Unspecified => DateTime.SpecifyKind(utc, DateTimeKind.Utc),
+            _ => utc,
+        };
+        var inv = CultureInfo.InvariantCulture;
+        if (zone.HasSameRules(TimeZoneInfo.Utc)) return u.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", inv);
+        var offset = zone.GetUtcOffset(u);
+        var local = u + offset;
+        var sign = offset < TimeSpan.Zero ? '-' : '+';
+        var abs = offset.Duration();
+        return local.ToString("yyyy-MM-dd'T'HH:mm:ss", inv) + sign + abs.ToString("hh\\:mm", inv);
+    }
 }
 
 public static class CsvExport
@@ -21,13 +50,132 @@ public static class CsvExport
     /// IpRange.Mask in IP-valued columns when <paramref name="maskIps"/>.
     /// Returns the number of lines written.
     /// </summary>
+    /// <remarks>
+    /// Lines end with CRLF (RFC 4180). The Agent column is the full agent
+    /// text. A missing value is an empty field. Runs on the store's thread
+    /// and holds it until done; memory stays flat in time order (see
+    /// RawLog.AllRows for other orders).
+    /// <para>
+    /// Text that came from visitors (page, query, referrer, agent, user,
+    /// host, method) and starts with = + - @ or a tab gets a leading
+    /// apostrophe. Anyone can send such text to a web server, and a
+    /// spreadsheet opening the CSV would otherwise run it as a formula.
+    /// </para>
+    /// </remarks>
     public static long WriteRawLog(RawLog log, RawLogQuery query, IReadOnlyList<RawColumn> columns,
-        TimeZoneInfo zone, bool maskIps, TextWriter output, CancellationToken ct = default) =>
-        throw new NotImplementedException();
+        TimeZoneInfo zone, bool maskIps, TextWriter output, CancellationToken ct = default)
+    {
+        var line = new StringBuilder(512);
+        for (int i = 0; i < columns.Count; i++)
+        {
+            if (i > 0) line.Append(',');
+            AppendField(line, ColumnName(columns[i]));
+        }
+        output.Write(line.Append("\r\n"));
+
+        var inv = CultureInfo.InvariantCulture;
+        string? N(long? v) => v?.ToString(inv);
+        string? Ip(string? ip) => ip is null ? null : maskIps ? IpRange.Mask(ip) : ip;
+        long count = 0;
+        foreach (var row in log.AllRows(query, ct))
+        {
+            line.Clear();
+            for (int i = 0; i < columns.Count; i++)
+            {
+                if (i > 0) line.Append(',');
+                var c = columns[i];
+                string? value = c switch
+                {
+                    RawColumn.Time => Iso8601.Format(row.TimestampUtc, zone),
+                    RawColumn.Ip => Ip(row.Ip),
+                    RawColumn.Method => Safe(row.Method),
+                    RawColumn.Page => Safe(row.Page),
+                    RawColumn.Query => Safe(row.Query),
+                    RawColumn.Status => N(row.Status),
+                    RawColumn.SubStatus => N(row.SubStatus),
+                    RawColumn.Win32Status => N(row.Win32Status),
+                    RawColumn.TimeTaken => N(row.TimeTakenMs),
+                    RawColumn.Referrer => Safe(row.Referrer),
+                    RawColumn.Agent => Safe(row.Agent),
+                    RawColumn.Browser => row.Browser,
+                    RawColumn.BrowserVersion => row.BrowserVersion,
+                    RawColumn.Os => row.Os,
+                    RawColumn.Device => row.Device,
+                    RawColumn.Label => VisitorLabels.Display(row.Label),
+                    RawColumn.ServerIp => Ip(row.ServerIp),
+                    RawColumn.Port => N(row.Port),
+                    RawColumn.UserName => Safe(row.UserName),
+                    RawColumn.Host => Safe(row.Host),
+                    RawColumn.BytesSent => N(row.BytesSent),
+                    RawColumn.BytesReceived => N(row.BytesReceived),
+                    _ => null,
+                };
+                AppendField(line, value);
+            }
+            output.Write(line.Append("\r\n"));
+            count++;
+        }
+        return count;
+    }
 
     /// <summary>A ranked table (any panel) as CSV: Name,Count.</summary>
-    public static void WriteRanked(IReadOnlyList<Ranked> rows, string nameHeader, string countHeader, TextWriter output) =>
-        throw new NotImplementedException();
+    public static void WriteRanked(IReadOnlyList<Ranked> rows, string nameHeader, string countHeader, TextWriter output)
+    {
+        var line = new StringBuilder(256);
+        AppendField(line, nameHeader);
+        line.Append(',');
+        AppendField(line, countHeader);
+        output.Write(line.Append("\r\n"));
+        foreach (var r in rows)
+        {
+            line.Clear();
+            AppendField(line, Safe(r.Name));
+            line.Append(',').Append(r.Count.ToString(CultureInfo.InvariantCulture));
+            output.Write(line.Append("\r\n"));
+        }
+    }
+
+    /// <summary>The CSV heading for a column.</summary>
+    internal static string ColumnName(RawColumn c) => c switch
+    {
+        RawColumn.Time => "Date and time",
+        RawColumn.Ip => "IP address",
+        RawColumn.Query => "Query string",
+        RawColumn.SubStatus => "Sub-status",
+        RawColumn.Win32Status => "Win32 status",
+        RawColumn.TimeTaken => "Time taken (ms)",
+        RawColumn.Agent => "User agent",
+        RawColumn.BrowserVersion => "Browser version",
+        RawColumn.Os => "Operating system",
+        RawColumn.ServerIp => "Server IP",
+        RawColumn.UserName => "User name",
+        RawColumn.BytesSent => "Bytes sent",
+        RawColumn.BytesReceived => "Bytes received",
+        _ => c.ToString(),
+    };
+
+    // RFC 4180: quote a field holding a comma, quote or line break, and
+    // double the quotes inside.
+    internal static void AppendField(StringBuilder sb, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return;
+        if (value.AsSpan().IndexOfAny(",\"\r\n") < 0)
+        {
+            sb.Append(value);
+            return;
+        }
+        sb.Append('"');
+        foreach (var ch in value)
+        {
+            if (ch == '"') sb.Append('"');
+            sb.Append(ch);
+        }
+        sb.Append('"');
+    }
+
+    // Formula injection guard (see WriteRawLog).
+    internal static string? Safe(string? value) =>
+        value is { Length: > 0 } && value[0] is '=' or '+' or '-' or '@' or '\t' or '\r' ? "'" + value : value;
 }
 
 public enum PaperSize { Letter, A4 }
@@ -61,5 +209,267 @@ public static class PdfExport
     /// table. Light background, fonts embedded, works on Windows and Linux,
     /// no network. Masking is the caller's job (it supplies the strings).
     /// </summary>
-    public static void Write(PdfReport report, Stream output) => throw new NotImplementedException();
+    /// <remarks>
+    /// Built with MigraDoc (PDFsharp 6.2, MIT) in the Inter font, which is
+    /// embedded in this library and in each PDF, so no system font is
+    /// needed. Table headings repeat on every page a table spans; each page
+    /// has the site and page numbers at the foot. Very long cell text (a
+    /// user agent, say) is shortened with "…" to fit its column: the PDF is
+    /// a report, and the CSV export has every character.
+    /// </remarks>
+    public static void Write(PdfReport report, Stream output)
+    {
+        InterFontResolver.Install();
+        var doc = Build(report);
+        var renderer = new PdfDocumentRenderer { Document = doc };
+        renderer.RenderDocument();
+        renderer.PdfDocument.Info.Title = report.Title;
+        renderer.PdfDocument.Info.Creator = "NetLogEyes";
+        renderer.PdfDocument.Save(output, false);
+    }
+
+    // Light, quiet colours: dark grey text, one blue accent, pale rules.
+    private static readonly Color Ink = new(0x22, 0x26, 0x2E);
+    private static readonly Color Muted = new(0x6B, 0x72, 0x80);
+    private static readonly Color Accent = new(0x25, 0x63, 0xEB);
+    private static readonly Color Rule = new(0xD9, 0xDD, 0xE3);
+    private static readonly Color HeadFill = new(0xF1, 0xF3, 0xF6);
+
+    private const double BodyPt = 9;
+
+    private static Document Build(PdfReport report)
+    {
+        var doc = new Document();
+        doc.Info.Title = report.Title;
+
+        var normal = doc.Styles[StyleNames.Normal]!;
+        normal.Font.Name = InterFontResolver.Family;
+        normal.Font.Size = BodyPt;
+        normal.Font.Color = Ink;
+        var h1 = doc.Styles[StyleNames.Heading1]!;
+        h1.Font.Size = 22;
+        h1.Font.Bold = true;
+        h1.ParagraphFormat.SpaceAfter = Unit.FromPoint(6);
+        var h2 = doc.Styles[StyleNames.Heading2]!;
+        h2.Font.Size = 13;
+        h2.Font.Bold = true;
+        h2.ParagraphFormat.SpaceBefore = Unit.FromPoint(14);
+        h2.ParagraphFormat.SpaceAfter = Unit.FromPoint(6);
+        h2.ParagraphFormat.KeepWithNext = true;
+
+        var section = doc.AddSection();
+        var setup = section.PageSetup;
+        setup.PageFormat = report.Paper == PaperSize.A4 ? PageFormat.A4 : PageFormat.Letter;
+        PageSetup.GetPageSize(setup.PageFormat, out var pageWidth, out var pageHeight);
+        setup.PageWidth = pageWidth;
+        setup.PageHeight = pageHeight;
+        setup.TopMargin = setup.BottomMargin = Unit.FromCentimeter(2);
+        setup.LeftMargin = setup.RightMargin = Unit.FromCentimeter(1.8);
+        setup.FooterDistance = Unit.FromCentimeter(0.9);
+        double contentWidth = pageWidth.Point - setup.LeftMargin.Point - setup.RightMargin.Point;
+
+        var footer = section.Footers.Primary.AddParagraph();
+        footer.Format.Font.Size = 7.5;
+        footer.Format.Font.Color = Muted;
+        footer.Format.AddTabStop(Unit.FromPoint(contentWidth), TabAlignment.Right);
+        footer.AddText($"{report.Title} · {report.Site}");
+        footer.AddTab();
+        footer.AddText("Page ");
+        footer.AddPageField();
+        footer.AddText(" of ");
+        footer.AddNumPagesField();
+
+        Cover(section, report, contentWidth);
+        // The cover is a page of its own; the panels then flow on from
+        // page 2, each heading kept with what follows it.
+        if (report.Panels.Count > 0) section.AddPageBreak();
+        foreach (var panel in report.Panels)
+            Panel(section, panel, contentWidth);
+        return doc;
+    }
+
+    private static void Cover(Section section, PdfReport report, double width)
+    {
+        var brand = section.AddParagraph("NetLogEyes");
+        brand.Format.Font.Color = Accent;
+        brand.Format.Font.Bold = true;
+        brand.Format.SpaceAfter = Unit.FromPoint(18);
+        section.AddParagraph(report.Title, StyleNames.Heading1);
+        var site = section.AddParagraph(report.Site);
+        site.Format.Font.Size = 13;
+        site.Format.SpaceAfter = Unit.FromPoint(18);
+
+        var facts = new List<(string, string)>
+        {
+            ("Date range", report.RangeText),
+            ("Time zone", report.ZoneText),
+            ("Generated", Iso8601.Format(report.GeneratedUtc, TimeZoneInfo.Utc)),
+        };
+        var t = section.AddTable();
+        t.Borders.Visible = false;
+        t.AddColumn(Unit.FromPoint(width * 0.25));
+        t.AddColumn(Unit.FromPoint(width * 0.75));
+        foreach (var (label, value) in facts) KeyValueRow(t, label, value);
+
+        section.AddParagraph("Filters", StyleNames.Heading2);
+        if (report.Filters.Count == 0)
+            Quiet(section.AddParagraph("None: every request in the range is included."));
+        foreach (var f in report.Filters)
+        {
+            var p = section.AddParagraph("•  " + f);
+            p.Format.LeftIndent = Unit.FromPoint(8);
+        }
+
+        if (report.Headlines.Count > 0)
+        {
+            section.AddParagraph("At a glance", StyleNames.Heading2);
+            var h = section.AddTable();
+            h.Borders.Visible = false;
+            h.AddColumn(Unit.FromPoint(width * 0.45));
+            h.AddColumn(Unit.FromPoint(width * 0.25));
+            foreach (var kv in report.Headlines) KeyValueRow(h, kv.Key, kv.Value);
+        }
+    }
+
+    private static void KeyValueRow(Table t, string label, string value)
+    {
+        var row = t.AddRow();
+        row.TopPadding = row.BottomPadding = Unit.FromPoint(2);
+        Quiet(row.Cells[0].AddParagraph(label));
+        var v = row.Cells[1].AddParagraph(value);
+        v.Format.Font.Bold = true;
+    }
+
+    private static void Quiet(Paragraph p) => p.Format.Font.Color = Muted;
+
+    private static void Panel(Section section, PdfPanel panel, double width)
+    {
+        section.AddParagraph(panel.Title, StyleNames.Heading2);
+        if (panel.Png is { Length: > 0 } png)
+        {
+            var img = section.AddParagraph().AddImage("base64:" + Convert.ToBase64String(png));
+            img.LockAspectRatio = true;
+            // Full width, unless that would make a tall picture taller than
+            // most of a page; the size is in the PNG's header.
+            double maxHeight = section.PageSetup.PageHeight.Point * 0.6;
+            bool tall = false;
+            if (png.Length > 24 && png[12] == 'I' && png[13] == 'H' && png[14] == 'D' && png[15] == 'R')
+            {
+                double pw = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16));
+                double ph = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20));
+                tall = pw > 0 && ph > 0 && width * ph / pw > maxHeight;
+            }
+            if (tall) img.Height = Unit.FromPoint(maxHeight);
+            else img.Width = Unit.FromPoint(width);
+        }
+        if (panel.TableHeaders is not { Count: > 0 } headers || panel.TableRows is not { } rows) return;
+        if (panel.Png is not null) section.AddParagraph().Format.SpaceAfter = Unit.FromPoint(6);
+
+        var widths = ColumnWidths(headers, rows, width);
+        var numeric = Enumerable.Range(0, headers.Count)
+            .Select(i => rows.Count > 0 && rows.All(r => i >= r.Count || LooksNumeric(r[i]))).ToArray();
+        var t = section.AddTable();
+        t.Borders.Color = Rule;
+        t.Borders.Width = 0.5;
+        t.Borders.Left.Visible = t.Borders.Right.Visible = false;
+        t.LeftPadding = t.RightPadding = Unit.FromPoint(4);
+        foreach (var w in widths) t.AddColumn(Unit.FromPoint(w));
+
+        var head = t.AddRow();
+        head.HeadingFormat = true; // repeated at the top of every page
+        head.Shading.Color = HeadFill;
+        head.Format.Font.Bold = true;
+        for (int i = 0; i < headers.Count; i++)
+            Cell(head.Cells[i], headers[i], widths[i], numeric[i]);
+        foreach (var r in rows)
+        {
+            var row = t.AddRow();
+            row.TopPadding = row.BottomPadding = Unit.FromPoint(1.5);
+            for (int i = 0; i < headers.Count; i++)
+                Cell(row.Cells[i], i < r.Count ? r[i] : "", widths[i], numeric[i]);
+        }
+    }
+
+    private static void Cell(Cell cell, string text, double width, bool right)
+    {
+        var p = cell.AddParagraph(Fit(text, width));
+        if (right) p.Format.Alignment = ParagraphAlignment.Right;
+    }
+
+    // Shortens text that can't wrap (no spaces) and wouldn't fit. Inter at
+    // 9 pt averages about 5 pt a character; erring short is fine.
+    private static string Fit(string text, double width)
+    {
+        int max = Math.Max(4, (int)((width - 8) / (BodyPt * 0.58)));
+        var longest = text.Split(' ').Max(w => w.Length);
+        if (longest <= max) return text;
+        return string.Join(' ', text.Split(' ').Select(w => w.Length <= max ? w : w[..(max - 1)] + "…"));
+    }
+
+    private static bool LooksNumeric(string s) =>
+        s.Length > 0 && s.All(c => char.IsDigit(c) || c is ',' or '.' or '%' or ' ' or '-' or '+');
+
+    // Numbers get what they need; text columns share the rest, the first
+    // (usually the name) getting the most.
+    private static double[] ColumnWidths(IReadOnlyList<string> headers, IReadOnlyList<IReadOnlyList<string>> rows, double width)
+    {
+        int n = headers.Count;
+        var need = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int chars = Math.Max(headers[i].Length, rows.Count == 0 ? 0 : rows.Max(r => i < r.Count ? r[i].Length : 0));
+            need[i] = Math.Clamp(chars, 4, 80) * BodyPt * 0.6 + 10;
+        }
+        double total = need.Sum();
+        if (total <= width)
+        {
+            // Spare room goes to the first column.
+            need[0] += width - total;
+            return need;
+        }
+        // Too wide: numbers keep their width, text shrinks in proportion.
+        var isText = Enumerable.Range(0, n).Select(i => need[i] > 12 * BodyPt * 0.6 + 10).ToArray();
+        double fixedW = Enumerable.Range(0, n).Where(i => !isText[i]).Sum(i => need[i]);
+        double textW = total - fixedW;
+        double scale = textW > 0 ? Math.Max(0.1, (width - fixedW) / textW) : 1;
+        for (int i = 0; i < n; i++) if (isText[i]) need[i] *= scale;
+        double sum = need.Sum();
+        if (sum > width) for (int i = 0; i < n; i++) need[i] *= width / sum;
+        return need;
+    }
+}
+
+/// <summary>
+/// Gives PDFsharp the Inter font from this assembly for every font it asks
+/// for, so a PDF looks the same on a Linux box with no fonts at all.
+/// </summary>
+internal sealed class InterFontResolver : IFontResolver
+{
+    public const string Family = "Inter";
+    private static readonly object Gate = new();
+    private static bool _installed;
+
+    // PDFsharp allows one resolver per process, set before first use.
+    public static void Install()
+    {
+        lock (Gate)
+        {
+            if (_installed) return;
+            if (GlobalFontSettings.FontResolver is null) GlobalFontSettings.FontResolver = new InterFontResolver();
+            _installed = true;
+        }
+    }
+
+    public FontResolverInfo ResolveTypeface(string familyName, bool bold, bool italic) =>
+        // No italic face is shipped; PDFsharp slants the upright one.
+        new(bold ? "Inter-Bold" : "Inter-Regular", false, italic);
+
+    public byte[] GetFont(string faceName)
+    {
+        using var s = typeof(InterFontResolver).Assembly.GetManifestResourceStream($"NetLogEyes.Fonts.{faceName}.ttf")
+            ?? throw new InvalidOperationException($"Font {faceName} is missing from the build");
+        var bytes = new byte[s.Length];
+        s.ReadExactly(bytes);
+        return bytes;
+    }
 }
