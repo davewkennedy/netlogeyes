@@ -46,16 +46,18 @@ public sealed class LabelTile : LabelStyled
 /// <summary>A row of the top bots table.</summary>
 public sealed class BotItem : LabelStyled, IFilterableRow
 {
-    public BotItem(BotRow row, string lastSeen, RowFilter menu)
+    public BotItem(BotRow row, string lastSeen, RowFilter menu, string shown)
     {
         Row = row;
         LastSeen = lastSeen;
         Filter = menu;
+        Name = shown;
     }
 
     public BotRow Row { get; }
     protected override VisitorLabel StyleLabel => Row.Label;
-    public string Name => Row.Name;
+    /// <summary>The name as shown (MainViewModel.Display: a name made from an odd agent can hold an address).</summary>
+    public string Name { get; }
     public string VisitorsText => Row.Visitors.ToString("N0");
     public string RequestsText => Row.Requests.ToString("N0");
     public string LastSeen { get; }
@@ -97,15 +99,16 @@ public sealed partial class VisitorItem : ObservableObject, IFilterableRow
     public VisitorRow Row { get; }
     public string Name => Row.Browser is { Length: > 0 } b && b != "Other"
         ? (Row.Os is { Length: > 0 } os && os != "Unknown" ? $"{b} · {os}" : b)
-        : Short(Row.Agent);
+        : Short(_owner.Main.Display(Row.Agent));
     public string Ip { get; }
-    public string AgentToolTip => Row.Agent;
+    // Agents and reasons are free text: an address in them is masked too (11.8).
+    public string AgentToolTip => _owner.Main.Display(Row.Agent);
     public string LabelText => VisitorLabels.Display(Row.Label) + (Row.Overridden ? " (yours)" : "");
     public bool IsPerson => Row.Label == VisitorLabel.Person;
     public bool IsUnsure => Row.Label == VisitorLabel.Unsure;
     public bool IsLikely => Row.Label == VisitorLabel.LikelyBot;
     public bool IsKnown => Row.Label == VisitorLabel.KnownBot;
-    public string Reason => Row.Overridden ? "You set this label. " + Row.Reason : Row.Reason;
+    public string Reason => _owner.Main.Display(Row.Overridden ? "You set this label. " + Row.Reason : Row.Reason);
     public string RequestsText => Row.Requests.ToString("N0");
     public string PagesText => Row.Pages.ToString("N0");
     public string LastSeen { get; }
@@ -208,7 +211,7 @@ public sealed partial class BotsViewModel : ObservableObject
             Tiles = MakeTiles(labels ?? Array.Empty<LabelCount>());
             TopBotsUnavailable = bots is null;
             TopBots = (bots ?? Array.Empty<BotRow>()).Select(b => new BotItem(b, When(b.LastSeenUtc, info.Zone),
-                TopBotFilter(b))).ToList();
+                TopBotFilter(b), main.Display(b.Name))).ToList();
             Reasons.Set(reasons, null, main);
         });
         await LoadVisitorsAsync(info, append: false, version);
@@ -226,8 +229,8 @@ public sealed partial class BotsViewModel : ObservableObject
     {
         string browser = b.Name == "No user agent" ? "None" : b.Name;
         string label = VisitorLabels.Display(b.Label);
-        return _main.RowGroup($"{label.ToLowerInvariant()}s: {b.Name}",
-            (FilterField.Label, label), (FilterField.Browser, browser));
+        return _main.RowGroup($"{label.ToLowerInvariant()}s: {_main.Display(b.Name)}",
+            (FilterField.Label, label), (FilterField.Browser, browser)).WithSeeLines(_main, b.Label is VisitorLabel.KnownBot or VisitorLabel.LikelyBot);
     }
 
     public MainViewModel Main => _main;
@@ -308,7 +311,7 @@ public sealed partial class BotsViewModel : ObservableObject
             foreach (var (l, n) in offsets) _labelOffsets[l] = n;
             var items = (rows ?? Array.Empty<VisitorRow>())
                 .Select(r => new VisitorItem(this, r, _main.ShowIp(r.Ip), When(r.LastUtc, info.Zone),
-                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent))))
+                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent)).WithSeeLines(_main, r.Label is VisitorLabel.KnownBot or VisitorLabel.LikelyBot)))
                 .ToList();
             Visitors = append ? Visitors.Concat(items).ToList() : items;
             CanLoadMore = more;

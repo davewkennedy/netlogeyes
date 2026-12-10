@@ -34,6 +34,24 @@ public sealed class RowFilter
 
     /// <summary>The same, with one more menu entry at the end.</summary>
     public RowFilter With(MenuChoice extra) => new(Menu.Append(extra).ToList(), IsSelected, _click);
+
+    /// <summary>
+    /// The same, with "See its lines in the raw log" first: Show only this
+    /// row (as a left-click would, unless it already is) and go to the raw
+    /// log, in one step. A bot row also turns People only off for the
+    /// session, or the raw log would hide every one of its lines.
+    /// </summary>
+    public RowFilter WithSeeLines(MainViewModel main, bool isBot = false)
+    {
+        if (_click is null) return this;
+        var see = new MenuChoice("See its lines in the raw log", new RelayCommand(() =>
+        {
+            if (!IsSelected) Click(false);
+            if (isBot) main.PeopleOnly = false;   // else People only would hide every one of its lines
+            main.ShowRawLogCommand.Execute(null);
+        }));
+        return new(Menu.Prepend(see).ToList(), IsSelected, _click);
+    }
 }
 
 /// <summary>A row that filters when clicked (see Controls.RowClick).</summary>
@@ -49,7 +67,7 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
         MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null)
     {
         Name = name;
-        Shown = main.MaskIps ? IpRange.MaskText(name) : name;
+        Shown = main.Display(field, name);
         Count = count;
         Share = max == 0 ? 0 : (double)count / max;
         Total = total;
@@ -149,14 +167,15 @@ public static class FilterMenu
 {
     public static readonly IReadOnlyList<MenuChoice> None = new[] { new MenuChoice("Can't filter by this", null) };
 
-    public static string ShowOnlyText(FilterField f, string value) =>
-        $"Show only {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(value)}\"";
+    // The value goes through MainViewModel.Display: masked when Mask IP addresses is on.
+    public static string ShowOnlyText(MainViewModel main, FilterField f, string value) =>
+        $"Show only {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(main.Display(f, value))}\"";
 
-    public static string HideText(FilterField f, string value) =>
-        $"Hide {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(value)}\"";
+    public static string HideText(MainViewModel main, FilterField f, string value) =>
+        $"Hide {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(main.Display(f, value))}\"";
 
-    public static string ClearText(FilterField f, string value) =>
-        $"Clear the filter on {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(value)}\"";
+    public static string ClearText(MainViewModel main, FilterField f, string value) =>
+        $"Clear the filter on {FilterDefinition.FieldName(f).ToLowerInvariant()} \"{Short(main.Display(f, value))}\"";
 
     public static string Short(string s) => s.Length <= 40 ? s : s[..37] + "...";
 }
@@ -187,12 +206,10 @@ public sealed partial class FilterChip : ObservableObject
 
     public string Text => (Filter.Action == FilterAction.Hide ? "Hide " : "Only ")
         + FilterDefinition.FieldName(Filter.Field).ToLowerInvariant() + ": "
-        + (Filter.Label is { Length: > 0 } l ? l : DisplayValue);
+        + (Filter.Label is { Length: > 0 } l ? _owner.Display(l) : DisplayValue);   // a label can name an address too
 
     /// <summary>The value as shown: a single address is masked when Mask IP addresses is on (11.8).</summary>
-    public string DisplayValue =>
-        Filter.Field == FilterField.Ip && _owner.MaskIps && System.Net.IPAddress.TryParse(Filter.Value, out _)
-            ? IpRange.Mask(Filter.Value) : _owner.MaskIps ? IpRange.MaskText(Filter.Value) : Filter.Value;
+    public string DisplayValue => _owner.Display(Filter.Field, Filter.Value);
 
     /// <summary>Mask IP addresses was switched: the text follows.</summary>
     public void MaskChanged()

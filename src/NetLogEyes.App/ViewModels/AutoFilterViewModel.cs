@@ -10,15 +10,18 @@ namespace NetLogEyes.App.ViewModels;
 /// <summary>A value in an autofilter checkbox list, with how many lines have it.</summary>
 public sealed partial class ValueChoice : ObservableObject
 {
-    public ValueChoice(string value, long count, bool isChecked)
+    public ValueChoice(string value, long count, bool isChecked, string? shown = null)
     {
         Value = value;
         Count = count;
         _isChecked = isChecked;
+        Shown = shown ?? value;
     }
 
     public string Value { get; }
-    public string Text => Value.Length == 0 ? "(empty)" : Value;
+    /// <summary>The value as shown (MainViewModel.Display: masked when Mask IP addresses is on).</summary>
+    public string Shown { get; }
+    public string Text => Value.Length == 0 ? "(empty)" : Shown;
     public long Count { get; }
     public string CountText => Count.ToString("N0");
     [ObservableProperty] private bool _isChecked;
@@ -56,7 +59,7 @@ public sealed partial class AutoFilterViewModel : ObservableObject
     [ObservableProperty] private string _fromText = "";
     [ObservableProperty] private string _toText = "";
     [ObservableProperty] private string? _rangeError;
-    public string ZoneHint => "In " + ScopeInfo.ZoneName(Main.Zone) + ", as yyyy-mm-dd hh:mm. Leave one empty for no limit; the end is not included.";
+    public string ZoneHint => "In " + ScopeInfo.ZoneName(Main.Zone) + ", as yyyy-mm-dd hh:mm. Leave one empty for no limit; the end is not included. A time that happens twice (when daylight saving ends) takes in both.";
 
     private void StartTimeRange()
     {
@@ -68,16 +71,33 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Main.Zone)
             .ToString(TimeFormat, System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>Text in the app's zone to UTC; null if empty. False if it can't be read.</summary>
-    private bool TryUtc(string text, out DateTime? utc)
+    /// <summary>
+    /// Text in the app's zone to UTC; null if empty, false if it can't be read.
+    /// A typed time in the app's zone, as UTC. A time that happens twice
+    /// (the repeated hour when daylight saving ends) is read the widest way:
+    /// a start is the first one, an end the second, so the range covers
+    /// both and no line in that hour is left out (<paramref name="twice"/>: it
+    /// did). The chip then shows each such time with its UTC offset.
+    /// </summary>
+    private bool TryUtc(string text, bool isEnd, out DateTime? utc, out bool twice)
     {
         utc = null;
+        twice = false;
         if (string.IsNullOrWhiteSpace(text)) return true;
         if (!DateTime.TryParseExact(text.Trim(), TimeFormats, System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.None, out var local)) return false;
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         // A time skipped by a daylight saving change: the first one that exists.
         for (int i = 0; i < 240 && Main.Zone.IsInvalidTime(local); i++) local = local.AddMinutes(1);
+        if (Main.Zone.IsAmbiguousTime(local))
+        {
+            var offsets = Main.Zone.GetAmbiguousTimeOffsets(local);
+            // The first time has the larger offset (daylight time), the second the smaller.
+            var offset = isEnd ? offsets.Min() : offsets.Max();
+            utc = DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
+            twice = true;
+            return true;
+        }
         utc = TimeZoneInfo.ConvertTimeToUtc(local, Main.Zone);
         return true;
     }
@@ -85,8 +105,8 @@ public sealed partial class AutoFilterViewModel : ObservableObject
     /// <summary>Show the lines from/to the typed times. True = applied (the menu can close).</summary>
     public bool ApplyRange()
     {
-        if (!TryUtc(FromText, out var from)) { RangeError = $"\"{FromText}\" isn't a time like 2026-12-09 14:00."; return false; }
-        if (!TryUtc(ToText, out var to)) { RangeError = $"\"{ToText}\" isn't a time like 2026-12-09 15:00."; return false; }
+        if (!TryUtc(FromText, false, out var from, out _)) { RangeError = $"\"{FromText}\" isn't a time like 2026-12-09 14:00."; return false; }
+        if (!TryUtc(ToText, true, out var to, out _)) { RangeError = $"\"{ToText}\" isn't a time like 2026-12-09 15:00."; return false; }
         if (from is { } f && to is { } t && t <= f) { RangeError = "The end must be after the start."; return false; }
         RangeError = null;
         _owner.SetTimeRange(from, to);
@@ -160,12 +180,12 @@ public sealed partial class AutoFilterViewModel : ObservableObject
             var mine = Main.Filters.Where(c => c.Enabled && c.Filter.Field == field).Select(c => c.Filter).ToList();
             var shown = mine.Where(f => f.Action == FilterAction.ShowOnly).Select(f => f.Value).ToList();
             var hidden = mine.Where(f => f.Action == FilterAction.Hide).Select(f => f.Value).ToList();
-            RawLogOnly = mine.Count > 0 && mine.All(f => f.Scope == FilterScope.RawLogOnly);
+            RawLogOnly = mine.Count > 0 ? mine.All(f => f.Scope == FilterScope.RawLogOnly) : Main.DefaultScope == FilterScope.RawLogOnly;
             foreach (var v in values)
             {
                 bool on = (shown.Count == 0 || shown.Contains(v.Value, StringComparer.OrdinalIgnoreCase))
                           && !hidden.Contains(v.Value, StringComparer.OrdinalIgnoreCase);
-                Values.Add(new ValueChoice(v.Value, v.Count, on));
+                Values.Add(new ValueChoice(v.Value, v.Count, on, Main.Display(field, v.Value)));
             }
             IsList = true;
         });
@@ -246,11 +266,11 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         {
             if (ct.IsCancellationRequested) return;
             if (found is null) { MatchText = "Search is " + Panel.NotAvailable.ToLowerInvariant(); return; }
-            Matches = found;
+            Matches = found.Select(m => m with { Value = Main.Display(Column.Field, m.Value) }).ToList();   // for the screen only
             long lines = found.Sum(m => m.Count);
             string more = found.Count >= 200 ? "200+" : found.Count.ToString("N0");
             MatchText = found.Count == 0 ? "No values contain that." : $"{more} values, {lines:N0} lines";
-            AllMatchesText = $"All {more} matching values (\"*{text}*\")";
+            AllMatchesText = $"All {more} matching values (\"*{Main.Display(text)}*\")";
             AllMatches = found.Count > 0;
         });
     }

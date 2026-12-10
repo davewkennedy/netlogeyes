@@ -58,7 +58,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Esc closes the dialog on top (the Cancel or Close button's job);
-    /// Ctrl+F goes to the search where the screen has one.
+    /// Ctrl+F goes to the search where the screen has one. (Ctrl+Z, Undo
+    /// Clear filters, is a KeyBinding in MainWindow.axaml.)
     /// </summary>
     private void Window_KeyDown(object? sender, KeyEventArgs e)
     {

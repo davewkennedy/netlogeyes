@@ -116,6 +116,13 @@ public sealed partial class MainViewModel : ObservableObject
         set { if (_settings.PeopleOnly == value) return; _settings.PeopleOnly = value; OnPropertyChanged(); }
     }
 
+    /// <summary>The scope new filters get (8.7.3, set in Settings): Everywhere unless changed.</summary>
+    public FilterScope DefaultScope
+    {
+        get => _settings.NewFiltersRawLogOnly ? FilterScope.RawLogOnly : FilterScope.Everywhere;
+        set { _settings.NewFiltersRawLogOnly = value == FilterScope.RawLogOnly; OnPropertyChanged(); }
+    }
+
     // Theme (11.1-11.3): "Dark", "Light" or "System" (Match Windows, which
     // Avalonia follows live when the Windows setting changes).
     [ObservableProperty]
@@ -157,10 +164,27 @@ public sealed partial class MainViewModel : ObservableObject
         RawLog?.MaskChanged();
         Bots?.MaskChanged();
         foreach (var c in Filters) c.MaskChanged();
+        OnPropertyChanged(nameof(FilterFileErrorShown));
         if (RecentAddresses.Count > 0) _ = LoadRecentAsync();
         Refresh();   // ranked lists show addresses in their names masked too
     }
-    public string ShowIp(string ip) => MaskIps ? IpRange.Mask(ip) : ip;
+    public string ShowIp(string ip) => Display(FilterField.Ip, ip);
+
+    /// <summary>
+    /// The one way a log value reaches the screen (11.8): with Mask IP
+    /// addresses on, an address is masked, and so is any address inside
+    /// free text (referrers, agents, queries, filter values, ranges).
+    /// Menus, lists, chips, tooltips and dialogs all go through here.
+    /// </summary>
+    public string Display(FilterField? field, string? value)
+    {
+        if (string.IsNullOrEmpty(value) || !MaskIps) return value ?? "";
+        if (field is FilterField.Ip && System.Net.IPAddress.TryParse(value, out _)) return IpRange.Mask(value);
+        return IpRange.MaskText(value);
+    }
+
+    /// <summary>Free text for the screen (no field): addresses in it masked when Mask IP addresses is on.</summary>
+    public string Display(string? text) => Display(null, text);
 
     private void ApplyTheme()
     {
@@ -236,7 +260,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _hasData;
-    [ObservableProperty] private string? _filterFileError;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FilterFileErrorShown))] private string? _filterFileError;
+
+    /// <summary>The banner text: a skipped filter's reason can quote an address.</summary>
+    public string? FilterFileErrorShown => FilterFileError is null ? null : Display(FilterFileError);
 
     public RankedPanel TopPages { get; } = new("Top pages", "views");
     public RankedPanel SourcesPanel { get; } = new("Where visits come from", "visits");
@@ -263,10 +290,34 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HasClearable));
     }
 
+    /// <summary>
+    /// The app's own filter file: a bad item is left out (and listed) so one
+    /// broken entry can't switch off every exclusion. While anything was
+    /// left out or the file is broken, FilterFileError is set, and that
+    /// pauses saving and importing until the user fixes the file (9.4).
+    /// </summary>
+    private FilterFileLoad LoadOwnFilterFile()
+    {
+        var load = FilterFile.Load(AppPaths.FilterFile, skipBadItems: true);
+        FilterFileError = load.Error is not null
+            ? load.Error + " Fix filters.json, then restart. Saving filters is paused until then."
+            : load.Skipped.Count > 0
+                ? (load.Skipped.Count == 1 ? "1 saved filter was skipped: " : $"{load.Skipped.Count} saved filters were skipped: ")
+                  + string.Join("; ", load.Skipped.Select(s => s.ToString().TrimEnd('.'))) + ". "
+                  + "Fix filters.json, then restart. Saving filters is paused until then."
+                : null;
+        return load;
+    }
+
+    [RelayCommand]
+    private async Task OpenFilterFolder()
+    {
+        if (OpenFolder is { } open && Path.GetDirectoryName(AppPaths.FilterFile) is { } dir) await open(dir);
+    }
+
     private void LoadFilterFile()
     {
-        var load = FilterFile.Load(AppPaths.FilterFile);
-        FilterFileError = load.Error;
+        var load = LoadOwnFilterFile();
         foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(HasClearable));
@@ -281,8 +332,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public void ReloadSavedFilters()
     {
-        var load = FilterFile.Load(AppPaths.FilterFile);
-        FilterFileError = load.Error;
+        var load = LoadOwnFilterFile();
         if (load.Error is not null) return;
         BeginBatch();
         try
@@ -330,7 +380,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Right-click "Show only this" / "Hide this" from any panel.</summary>
     public void AddFilter(FilterField field, string value, FilterAction action) =>
-        AddFilter(field, value, action, FilterScope.Everywhere);
+        AddFilter(field, value, action, DefaultScope);
 
     /// <summary>
     /// Adds a This session filter with the given scope (REQUIREMENTS 8.6.1,
@@ -484,12 +534,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (values.Count == 0) return RowFilter.None;
         var menu = new List<MenuChoice>();
         foreach (var (f, v) in values.Where(i => IsFiltered(i.Field, i.Value)))
-            menu.Add(new MenuChoice(FilterMenu.ClearText(f, v), new RelayCommand(() => ClearFilter(f, v))));
+            menu.Add(new MenuChoice(FilterMenu.ClearText(this, f, v), new RelayCommand(() => ClearFilter(f, v))));
         menu.Add(new MenuChoice("Clear all filters", HasClearable ? new RelayCommand(ClearAllFilters) : null));
         foreach (var (f, v) in values)
         {
-            menu.Add(new MenuChoice(FilterMenu.ShowOnlyText(f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.ShowOnly))));
-            menu.Add(new MenuChoice(FilterMenu.HideText(f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.Hide))));
+            menu.Add(new MenuChoice(FilterMenu.ShowOnlyText(this, f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.ShowOnly))));
+            menu.Add(new MenuChoice(FilterMenu.HideText(this, f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.Hide))));
         }
         var (field, value) = values[0];
         return new RowFilter(menu, IsShownOnly(field, value), add => ClickFilter(field, value, add));
@@ -565,7 +615,7 @@ public sealed partial class MainViewModel : ObservableObject
                     && c.Filter.Action == FilterAction.ShowOnly && Same(c.Filter.Value, value));
                 if (off is not null) off.Enabled = true;
                 else Filters.Add(new FilterChip(new FilterDefinition
-                    { Field = field, Value = value, Action = FilterAction.ShowOnly }, this));
+                    { Field = field, Value = value, Action = FilterAction.ShowOnly, Scope = DefaultScope }, this));
             }
             FiltersChanged(saveFile: false);
         }

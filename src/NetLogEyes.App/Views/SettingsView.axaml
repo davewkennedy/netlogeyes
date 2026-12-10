@@ -17,7 +17,7 @@
           <StackPanel Orientation="Horizontal" Spacing="16">
             <RadioButton GroupName="theme" Content="Dark" IsChecked="{Binding Main.ThemeDark}"/>
             <RadioButton GroupName="theme" Content="Light" IsChecked="{Binding Main.ThemeLight}"/>
-            <RadioButton GroupName="theme" Content="Match Windows" IsChecked="{Binding Main.ThemeSystem}"
+            <RadioButton GroupName="theme" Content="{Binding MatchSystemText}" IsChecked="{Binding Main.ThemeSystem}"
                          ToolTip.Tip="Follows the system's light or dark setting, also when it changes"/>
           </StackPanel>
           <TextBlock Classes="muted" TextWrapping="Wrap" Text="PDFs always print light, whatever the theme."/>
@@ -63,6 +63,21 @@
                      Text="The People only box in the top bar changes this session only."/>
           <CheckBox Content="Mask IP addresses on screen (198.51.100.x)" IsChecked="{Binding Main.MaskIps}"
                     ToolTip.Tip="For screenshots and screen sharing. Filters still use the full address."/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Filters"/>
+          <TextBlock Classes="muted" Text="New filters apply"/>
+          <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="newscope" Content="Everywhere" IsChecked="{Binding NewEverywhere}"
+                         ToolTip.Tip="Every screen follows a new filter"/>
+            <RadioButton GroupName="newscope" Content="Raw log only" IsChecked="{Binding NewRawLogOnly}"
+                         ToolTip.Tip="A new filter narrows the raw log; the other screens ignore it"/>
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Any filter's scope can still be changed by right-clicking its chip. Excluded addresses always apply everywhere."/>
         </StackPanel>
       </Border>
 

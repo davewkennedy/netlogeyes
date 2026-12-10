@@ -11,13 +11,13 @@ public sealed record DescPart(string Text, bool IsDiff);
 /// <summary>A conflict: yours and the imported version side by side (9.11).</summary>
 public sealed partial class ImportConflictItem : ObservableObject
 {
-    public ImportConflictItem(FilterConflict conflict)
+    public ImportConflictItem(FilterConflict conflict, MainViewModel main)
     {
         Conflict = conflict;
-        Name = FilterImportViewModel.Name(conflict.Current);
+        Name = FilterImportViewModel.Name(conflict.Current, main);
         var diff = conflict.Differences.Select(d => d.ToLowerInvariant()).ToHashSet();
-        Yours = FilterImportViewModel.Describe(conflict.Current, diff);
-        Imported = FilterImportViewModel.Describe(conflict.Imported, diff);
+        Yours = FilterImportViewModel.Describe(conflict.Current, diff, main);
+        Imported = FilterImportViewModel.Describe(conflict.Imported, diff, main);
         DifferencesText = conflict.Differences.Count == 0 ? "" : "Differs in " + string.Join(", ", conflict.Differences);
     }
 
@@ -33,11 +33,11 @@ public sealed partial class ImportConflictItem : ObservableObject
 /// <summary>A filter only in the imported file.</summary>
 public sealed partial class ImportNewItem : ObservableObject
 {
-    public ImportNewItem(FilterDefinition filter)
+    public ImportNewItem(FilterDefinition filter, MainViewModel main)
     {
         Filter = filter;
-        Name = FilterImportViewModel.Name(filter);
-        Text = string.Join(", ", FilterImportViewModel.Describe(filter, new HashSet<string>()).Select(p => p.Text));
+        Name = FilterImportViewModel.Name(filter, main);
+        Text = string.Join(", ", FilterImportViewModel.Describe(filter, new HashSet<string>(), main).Select(p => p.Text));
     }
 
     public FilterDefinition Filter { get; }
@@ -141,8 +141,8 @@ public sealed partial class FilterImportViewModel : ObservableObject
             return;
         }
         Title = "Import " + Path.GetFileName(path);
-        Conflicts = _plan.Conflicts.Select(c => new ImportConflictItem(c)).ToList();
-        NewItems = _plan.New.Select(f => new ImportNewItem(f)).ToList();
+        Conflicts = _plan.Conflicts.Select(c => new ImportConflictItem(c, _main)).ToList();
+        NewItems = _plan.New.Select(f => new ImportNewItem(f, _main)).ToList();
         int n = NewItems.Count, c = Conflicts.Count, same = _plan.IdenticalSkipped;
         Summary = $"{n} new filter{(n == 1 ? "" : "s")}, {c} conflict{(c == 1 ? "" : "s")} with yours, "
                   + $"{same} identical (skipped)"
@@ -214,16 +214,18 @@ public sealed partial class FilterImportViewModel : ObservableObject
 
     // ------------------------------------------------------------ wording
 
-    internal static string Name(FilterDefinition f) =>
-        $"{FilterDefinition.FieldName(f.Field)} {f.Value}" + (f.Label is { Length: > 0 } l && l != f.Value ? $" · {l}" : "");
+    // Values and labels go through MainViewModel.Display: masked when Mask IP addresses is on.
+    internal static string Name(FilterDefinition f, MainViewModel main) =>
+        $"{FilterDefinition.FieldName(f.Field)} {main.Display(f.Field, f.Value)}"
+        + (f.Label is { Length: > 0 } l && l != f.Value ? $" · {main.Display(l)}" : "");
 
     /// <summary>"Hide, Always On, everywhere, label Office", each part marked if it differs.</summary>
-    internal static IReadOnlyList<DescPart> Describe(FilterDefinition f, ISet<string> diff) => new List<DescPart>
+    internal static IReadOnlyList<DescPart> Describe(FilterDefinition f, ISet<string> diff, MainViewModel main) => new List<DescPart>
     {
         new(f.Action == FilterAction.Hide ? "Hide" : "Show only", diff.Contains("action")),
         new(f.Lifetime switch { FilterLifetime.AlwaysOn => "Always On", FilterLifetime.OnDemand => "On Demand", _ => "This session" },
             diff.Contains("lifetime")),
         new(f.Scope == FilterScope.RawLogOnly ? "raw log only" : "everywhere", diff.Contains("scope")),
-        new(f.Label is { Length: > 0 } l ? $"label \"{l}\"" : "no label", diff.Contains("label")),
+        new(f.Label is { Length: > 0 } l ? $"label \"{main.Display(l)}\"" : "no label", diff.Contains("label")),
     };
 }

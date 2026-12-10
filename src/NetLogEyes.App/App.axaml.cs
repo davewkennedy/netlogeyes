@@ -21,6 +21,7 @@ public partial class App : Application
             var vm = new MainViewModel(data, settings);
             desktop.MainWindow = new MainWindow { DataContext = vm };
             AppLog.Write("start");
+            var autoSave = SettingsAutoSave.Start(settings, AppPaths.SettingsFile);   // kept alive by the handler below
             desktop.ShutdownRequested += (_, _) =>
             {
                 // Closing must never hang (Peggy, milestone 3): running work
@@ -29,6 +30,7 @@ public partial class App : Application
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 AppLog.Write("shutdown requested" + (vm.Busy ? " (busy)" : ""));
                 vm.Shutdown();
+                autoSave.Dispose();
                 try { settings.Save(AppPaths.SettingsFile); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write("settings not saved: " + e.Message); }
                 bool closed = data.Close(TimeSpan.FromSeconds(5));

@@ -22,12 +22,14 @@ internal static class Program
             if (!BringOtherCopyForward()) TellAlreadyRunning();
             return 0;
         }
+        WriteOwner();
         try
         {
             BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         }
         finally
         {
+            try { File.Delete(OwnerFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             single.ReleaseMutex();
             AppLog.Write("exit");
         }
@@ -51,31 +53,44 @@ internal static class Program
 
     // ------------------------------------------------- the copy already running
 
+    // The copy holding a database writes its process id next to it, so a
+    // second copy brings forward that one and not any NetLogEyes (another
+    // copy may be open on another database via NETLOGEYES_DATA).
+    private static string OwnerFile => AppPaths.Database + ".owner";
+
+    private static void WriteOwner()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(OwnerFile))!);
+            File.WriteAllText(OwnerFile, Environment.ProcessId.ToString());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     private static bool BringOtherCopyForward()
     {
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
+            if (!int.TryParse(File.ReadAllText(OwnerFile).Trim(), out int pid)) return false;
             using var me = Process.GetCurrentProcess();
-            foreach (var p in Process.GetProcessesByName(me.ProcessName))
-            {
-                using (p)
-                {
-                    if (p.Id == me.Id || p.MainWindowHandle == IntPtr.Zero) continue;
-                    if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9 /* SW_RESTORE */);
-                    return SetForegroundWindow(p.MainWindowHandle);
-                }
-            }
+            using var p = Process.GetProcessById(pid);
+            // A stale file can name a process id that is now something else.
+            if (p.Id == me.Id || p.ProcessName != me.ProcessName || p.MainWindowHandle == IntPtr.Zero) return false;
+            if (IsIconic(p.MainWindowHandle)) ShowWindow(p.MainWindowHandle, 9 /* SW_RESTORE */);
+            return SetForegroundWindow(p.MainWindowHandle);
         }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+                                       or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            return false;
         }
-        return false;
     }
 
     private static void TellAlreadyRunning()
     {
-        const string text = "NetLogEyes is already running. Switch to the open window.";
+        const string text = "NetLogEyes is already running with this database. Switch to the open window.";
         if (OperatingSystem.IsWindows()) MessageBoxW(IntPtr.Zero, text, "NetLogEyes", 0x40 /* MB_ICONINFORMATION */);
         else Console.Error.WriteLine(text);
     }

@@ -601,8 +601,17 @@ public sealed partial class RawLogViewModel : ObservableObject
         {
             if (!HasTimeRange) return null;
             var zone = _main.Zone;
-            string Show(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone)
-                .ToString("MMM d HH:mm", CultureInfo.CurrentCulture);
+            // A time in the hour that happens twice (daylight saving ends)
+            // shows its UTC offset, so the chip says which one it is.
+            string Show(DateTime utc)
+            {
+                var u = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+                var local = TimeZoneInfo.ConvertTimeFromUtc(u, zone);
+                var text = local.ToString("MMM d HH:mm", CultureInfo.CurrentCulture);
+                if (!zone.IsAmbiguousTime(local)) return text;
+                var off = zone.GetUtcOffset(u);
+                return text + $" (UTC{(off < TimeSpan.Zero ? "-" : "+")}{off.Duration():hh\\:mm})";
+            }
             return FromUtc is { } f && ToUtc is { } t ? $"Time: {Show(f)} to {Show(t)}"
                 : FromUtc is { } f2 ? $"Time: from {Show(f2)}" : $"Time: before {Show(ToUtc!.Value)}";
         }
@@ -737,14 +746,14 @@ public sealed partial class RawLogViewModel : ObservableObject
         void Add(FilterAction a, FilterScope s) => _main.AddFilter(f, v, a, s);
         var menu = new List<MenuChoice>();
         if (_main.IsFiltered(f, v))
-            menu.Add(new MenuChoice(FilterMenu.ClearText(f, v), new RelayCommand(() => _main.ClearFilter(f, v))));
+            menu.Add(new MenuChoice(FilterMenu.ClearText(_main, f, v), new RelayCommand(() => _main.ClearFilter(f, v))));
         menu.Add(new MenuChoice("Clear all filters", _main.HasClearable ? new RelayCommand(_main.ClearAllFilters) : null));
         menu.AddRange(new[]
         {
-            new MenuChoice(FilterMenu.ShowOnlyText(f, v), new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.Everywhere))),
-            new MenuChoice(FilterMenu.HideText(f, v), new RelayCommand(() => Add(FilterAction.Hide, FilterScope.Everywhere))),
-            new MenuChoice(FilterMenu.ShowOnlyText(f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.RawLogOnly))),
-            new MenuChoice(FilterMenu.HideText(f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.Hide, FilterScope.RawLogOnly))),
+            new MenuChoice(FilterMenu.ShowOnlyText(_main, f, v), new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.Everywhere))),
+            new MenuChoice(FilterMenu.HideText(_main, f, v), new RelayCommand(() => Add(FilterAction.Hide, FilterScope.Everywhere))),
+            new MenuChoice(FilterMenu.ShowOnlyText(_main, f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.RawLogOnly))),
+            new MenuChoice(FilterMenu.HideText(_main, f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.Hide, FilterScope.RawLogOnly))),
         });
         return menu;
     }

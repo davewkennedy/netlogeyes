@@ -29,6 +29,9 @@ public sealed class AppSettings
     /// <summary>Show addresses with the last part masked, on every screen (REQUIREMENTS 11.8).</summary>
     public bool MaskIps { get; set; }
 
+    /// <summary>New filters apply to the raw log only (else everywhere, the default; 8.7.2, 8.7.3).</summary>
+    public bool NewFiltersRawLogOnly { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)
@@ -48,16 +51,35 @@ public sealed class AppSettings
         }
     }
 
-    public void Save(string path)
+    // What the file holds now, so an unchanged setting isn't written again.
+    private string? _saved;
+
+    public void Save(string path) => SaveIfChanged(path);
+
+    /// <summary>
+    /// Writes the file when a setting changed since the last write (or the
+    /// load). The app calls this about once a second, so a change is kept
+    /// even if the app is killed (Peggy's bug 4). Written to a .tmp and
+    /// moved into place: a crash mid-write can't leave half a file.
+    /// Returns false when the write failed.
+    /// </summary>
+    public bool SaveIfChanged(string path)
     {
+        var json = JsonSerializer.Serialize(this, Options);
+        if (json == _saved) return true;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(this, Options));
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, path, overwrite: true);
+            _saved = json;
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // Settings are a convenience; never crash on the way out.
+            // Settings are a convenience; never crash over them.
+            return false;
         }
     }
 }

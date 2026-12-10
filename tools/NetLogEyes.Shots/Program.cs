@@ -569,6 +569,108 @@ Check(allMasked, "agent, referrer and query cells mask addresses inside the text
 vm.RawLog.AgentText = false;
 vm.MaskIps = false;
 
+// Mask IP addresses hides every full address on screen (11.8; Peggy's bug
+// 1): each page, every right-click menu, the autofilter lists and
+// searches, an expanded line and the filter import dialog. Only text the
+// user typed (a search box, the Exclude box) may still hold one.
+var fullIp = new System.Text.RegularExpressions.Regex(
+    @"(?<![\d.])(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}(?![\d.])|(?>2001:db8[0-9a-fA-F:]*)(?!x)");   // masked v6 ends ":x"
+Check(new[] { "198.51.100.7", "x 203.0.113.250)", "2001:db8::5", "2001:db8:85a3::1" }.All(s => fullIp.IsMatch(s))
+      && !new[] { "198.51.100.x", "2001:db8:0:x", "Chrome/120.0.0.0", "203.0.113.x/24" }.Any(s => fullIp.IsMatch(s)),
+    "the leak finder finds full addresses and passes masked ones");
+var leaks = new List<string>();
+int scanned = 0;
+void Scan(string where, IEnumerable<string?> texts)
+{
+    foreach (var t in texts)
+    {
+        if (string.IsNullOrEmpty(t)) continue;
+        scanned++;
+        if (fullIp.Match(t) is { Success: true } m) leaks.Add($"{where}: {m.Value} in \"{(t.Length > 90 ? t[..90] : t)}\"");
+    }
+}
+IEnumerable<string?> OnScreen(Visual root) => root.GetVisualDescendants()
+    .Where(v => v is not TextBox && !v.GetVisualAncestors().OfType<TextBox>().Any())
+    .SelectMany(v => v switch
+    {
+        TextBlock tb => new[] { tb.Text ?? string.Concat(tb.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text) ?? Array.Empty<string>()),
+                                ToolTip.GetTip(tb) as string },
+        Control c => new[] { ToolTip.GetTip(c) as string },
+        _ => Array.Empty<string?>(),
+    });
+IEnumerable<string?> RowMenus(Visual root) => root.GetVisualDescendants().OfType<Control>()
+    .Select(c => c.DataContext).OfType<IFilterableRow>().Distinct()
+    .SelectMany(r => r.Filter.Menu.Select(m => m.Header));
+void MaskWalk(string tag)
+{
+    bool people = vm.PeopleOnly;
+    vm.PeopleOnly = false;   // bots too: their agents and reasons
+    vm.MaskIps = true;
+    foreach (var (name, show) in new (string, Action)[]
+    {
+        ("Overview", () => vm.ShowOverviewCommand.Execute(null)), ("Audience", () => vm.ShowAudienceCommand.Execute(null)),
+        ("Bots", () => vm.ShowBotsCommand.Execute(null)), ("Log sources", () => vm.ShowSourcesCommand.Execute(null)),
+        ("Raw log", () => vm.ShowRawLogCommand.Execute(null)),
+    })
+    {
+        Page(show);
+        Pump(ms: 300);
+        Scan($"{tag} {name}", OnScreen(win));
+        Scan($"{tag} {name} menu", RowMenus(win));
+    }
+    // The raw log: agents as written, every cell's menu, an expanded line.
+    vm.RawLog.AgentText = true;
+    Pump(vm.RefreshNowAsync(), 300);
+    if (vm.RawLog.Rows.Count > 0) Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[0]), 300);
+    Scan($"{tag} raw log, line open", OnScreen(win));
+    Scan($"{tag} raw log cell menu", vm.RawLog.Rows.SelectMany(r => r.Cells).SelectMany(c => vm.RawLog.CellMenu(c).Select(m => m.Header)));
+    // Every autofilter: its value list, or a search that matches most values.
+    foreach (var col in vm.RawLog.Columns.Where(c => c.Field is not null && !c.IsExtra).ToList())
+    {
+        col.OpenCommand.Execute(null);
+        for (int i = 0; i < 40 && col.Menu is { } m0 && (m0.Loading || !(m0.IsList || m0.IsSearch || m0.HasMessage)); i++) Pump(ms: 100);
+        if (col.Menu is not { } menu) continue;
+        Scan($"{tag} {col.Name} list", menu.Values.Select(v => v.Text));
+        if (menu.IsSearch)
+        {
+            foreach (var probe in new[] { ".", "1" })
+            {
+                menu.SearchText = probe;
+                Pump(ms: 700);
+                Scan($"{tag} {col.Name} search \"{probe}\"", menu.Matches.Select(v => v.Value).Append(menu.AllMatchesText));
+            }
+            menu.SearchText = "";
+        }
+    }
+    if (vm.RawLog.Rows.Count > 0 && vm.RawLog.Rows[0].IsExpanded) Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[0]), 300);
+    vm.RawLog.AgentText = false;
+    // The filter import dialog: values and labels.
+    var withIps = Path.Combine(Path.GetTempPath(), "nle-shots-mask-" + Guid.NewGuid().ToString("N")[..8] + ".json");
+    FilterFile.Save(withIps, new[]
+    {
+        new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.23", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn, Label = "gateway 198.51.100.1" },
+        new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.77", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn, Label = "lab 203.0.113.9" },
+        new FilterDefinition { Field = FilterField.Referrer, Value = "*203.0.113.5*", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand },
+    });
+    vm.Import.Start(withIps);
+    if (vm.Import.IsOpen)
+    {
+        Pump(ms: 300);
+        Scan($"{tag} import dialog", OnScreen(win));
+        Scan($"{tag} import items", vm.Import.Conflicts.SelectMany(c => c.Yours.Concat(c.Imported).Select(p => p.Text).Append(c.Name))
+            .Concat(vm.Import.NewItems.SelectMany(n => new[] { n.Name, n.Text })).Append(vm.Import.Summary));
+        vm.Import.DecideCommand.Execute(null);
+        Pump(ms: 300);
+        Scan($"{tag} import, deciding", OnScreen(win));
+        vm.Import.CancelCommand.Execute(null);
+    }
+    else leaks.Add($"{tag}: the import dialog didn't open: {vm.Import.Message}");
+    File.Delete(withIps);
+    vm.MaskIps = false;
+    vm.PeopleOnly = people;
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
 // A field NetLogEyes doesn't know becomes a plain column (no sort, no filter).
 var extraDir = Path.Combine(Path.GetTempPath(), "nle-shots-extra-" + Guid.NewGuid().ToString("N")[..8]);
 Directory.CreateDirectory(extraDir);
@@ -577,7 +679,8 @@ File.WriteAllText(Path.Combine(extraDir, $"u_ex{when:yyMMdd}.log"),
     "#Software: Microsoft Internet Information Services 10.0\n#Version: 1.0\n" +
     $"#Date: {when:yyyy-MM-dd HH:mm:ss}\n" +
     "#Fields: date time s-ip cs-method cs-uri-stem cs-uri-query s-port cs-username c-ip cs(User-Agent) cs(Referer) sc-status sc-substatus sc-win32-status time-taken cs(Cookie)\n" +
-    $"{when:yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET / - 443 - 203.0.113.9 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/120.0.0.0+Safari/537.36 - 200 0 0 12 theme=dark\n");
+    $"{when:yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET / next=203.0.113.5 443 - 203.0.113.9 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/120.0.0.0+Safari/537.36 http://198.51.100.77/admin/ 200 0 0 12 theme=dark\n" +
+    $"{when.AddMinutes(-1):yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET /admin/ - 443 - 203.0.113.66 Scanner/1.0+(+http://203.0.113.66/bot) - 404 0 0 3 -\n");
 var homeSite = vm.SelectedSite;
 vm.PeopleOnly = false;   // the one line is a script: a bot
 vm.NewSiteName = "extras.example";
@@ -599,11 +702,105 @@ Pump(ms: 300);
 Shot("38-raw-log-extra-field");
 if (cookie is not null) cookie.IsVisible = false;
 foreach (var c in narrow) c.IsVisible = true;
+// Addresses in this site's query, referrer and agent: the mask walk.
+var showAll = vm.RawLog.AllColumns.Where(c => !c.IsVisible && !c.IsExtra).ToList();
+foreach (var c in showAll) c.IsVisible = true;
+MaskWalk("extras.example");
+foreach (var c in showAll) c.IsVisible = false;
 vm.SelectedSite = vm.Sites.First(s => s.Name == homeSite!.Name);   // the list was reloaded
 vm.PeopleOnly = true;
 Pump(vm.RefreshNowAsync(), 300);
 Check(vm.SelectedSite?.Name == homeSite!.Name && vm.RawLog.Rows.Count > 0, $"back on the first site with its lines ({vm.SelectedSite?.Name})");
+MaskWalk("demo");
+Check(leaks.Count == 0 && scanned > 1000,
+    $"with Mask IP addresses on, no full address anywhere on screen ({scanned:N0} texts): " + string.Join(" | ", leaks.Take(8)));
 Directory.Delete(extraDir, recursive: true);
+
+// Settings are saved about a second after a change, not only at shutdown
+// (Peggy's bug 4); the default scope for new filters (8.7.3) is one.
+var autosave = SettingsAutoSave.Start(settings, NetLogEyes.Core.AppPaths.SettingsFile);
+bool SettingsSay(string v) => File.Exists(NetLogEyes.Core.AppPaths.SettingsFile)
+    && File.ReadAllText(NetLogEyes.Core.AppPaths.SettingsFile).Contains("\"NewFiltersRawLogOnly\": " + v);
+vm.Settings.NewRawLogOnly = true;
+var savedAt = System.Diagnostics.Stopwatch.StartNew();
+for (int i = 0; i < 60 && !SettingsSay("true"); i++) Pump(ms: 100);
+Console.WriteLine($"settings file written after {savedAt.ElapsedMilliseconds} ms");
+Check(File.Exists(NetLogEyes.Core.AppPaths.SettingsFile)
+      && File.ReadAllText(NetLogEyes.Core.AppPaths.SettingsFile).Contains("\"NewFiltersRawLogOnly\": true"),
+    "a setting is in the settings file about a second after it changes");
+vm.AddFilter(FilterField.Method, "HEAD", FilterAction.Hide);
+Page(() => vm.ShowOverviewCommand.Execute(null));
+var topPage = win.GetVisualDescendants().OfType<Control>().Select(c => c.DataContext).OfType<RankedRow>()
+    .FirstOrDefault(r => r.Field == FilterField.Page);
+topPage?.Filter.Click(false);
+Pump(ms: 300);
+Check(vm.Filters.First(c => c.Filter.Value == "HEAD").IsRawLogOnly
+      && topPage is not null && vm.Filters.First(c => c.Filter.Value == topPage.Name).IsRawLogOnly,
+    "with \"New filters apply: Raw log only\", a right-click filter and a click filter are raw log only: " + Chips());
+vm.ClearAllFilters();
+vm.Settings.NewEverywhere = true;
+vm.AddFilter(FilterField.Method, "HEAD", FilterAction.Hide);
+Check(!vm.Filters.First(c => c.Filter.Value == "HEAD").IsRawLogOnly, "and back to Everywhere");
+vm.ClearAllFilters();
+for (int i = 0; i < 60 && !SettingsSay("false"); i++) Pump(ms: 100);
+autosave.Dispose();
+Check(File.ReadAllText(NetLogEyes.Core.AppPaths.SettingsFile).Contains("\"NewFiltersRawLogOnly\": false"), "the change back is saved too");
+
+// "See its lines": Show only that bot's address and go to the raw log, in
+// one step; People only is turned off, or every line would be hidden.
+Page(() => vm.ShowBotsCommand.Execute(null));
+var botRow = vm.Bots.Visitors.FirstOrDefault(v => v.IsKnown || v.IsLikely);
+var see = botRow?.Filter.Menu.FirstOrDefault(m => m.Header.StartsWith("See its lines"));
+see?.Command?.Execute(null);
+Pump(vm.RefreshNowAsync(), 300);
+Check(botRow is not null && see is not null && vm.IsRawLog && !vm.PeopleOnly && vm.RawLog.Rows.Count > 0
+      && vm.RawLog.Rows.All(r => r.Row.Ip == botRow.Row.Ip),
+    $"\"See its lines\" on a bot shows only its lines in the raw log ({vm.RawLog.Total:N0}): " + Chips());
+var topBot = vm.Bots.TopBots.FirstOrDefault();
+Check(topBot?.Filter.Menu.FirstOrDefault()?.Header.StartsWith("See its lines") == true, "top bots offer it too");
+vm.ClearAllFilters();
+vm.PeopleOnly = true;
+Pump(vm.RefreshNowAsync(), 300);
+
+// The hour that happens twice when daylight saving ends (New York,
+// 2026-11-01 01:00-02:00): a start is the first one, an end the second.
+vm.ZoneChoice = "America/New_York";
+Page(() => vm.ShowRawLogCommand.Execute(null));
+var fallCol = vm.RawLog.AllColumns.First(c => c.Column == RawColumn.Time);
+fallCol.OpenCommand.Execute(null);
+fallCol.Menu!.FromText = "2026-11-01 01:30";
+fallCol.Menu.ToText = "2026-11-01 01:45";
+bool fallApplied = fallCol.Menu.ApplyRange();
+Check(fallApplied && vm.RawLog.FromUtc == new DateTime(2026, 11, 1, 5, 30, 0) && vm.RawLog.ToUtc == new DateTime(2026, 11, 1, 6, 45, 0)
+      && vm.RawLog.TimeRangeText?.Contains("UTC-04:00") == true && vm.RawLog.TimeRangeText.Contains("UTC-05:00"),
+    $"01:30 to 01:45 on fall-back day takes in both repeated hours: {vm.RawLog.FromUtc:u} to {vm.RawLog.ToUtc:u}; {vm.RawLog.TimeRangeText}");
+vm.RawLog.ClearTimeRange();
+vm.ZoneChoice = NetLogEyes.App.Services.Zones.Local;
+Pump(vm.RefreshNowAsync(), 300);
+
+// One bad item in the app's own filter file: the rest load, the banner
+// says what was skipped, and saving is paused so the file isn't lost.
+var ownFile = NetLogEyes.Core.AppPaths.FilterFile;
+var ownBefore = File.Exists(ownFile) ? File.ReadAllText(ownFile) : null;
+FilterFile.Save(ownFile, new[]
+{
+    new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.200", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
+    new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.201", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
+});
+File.WriteAllText(ownFile, File.ReadAllText(ownFile).Replace("198.51.100.201", "198.51.100"));
+var badText = File.ReadAllText(ownFile);
+vm.ReloadSavedFilters();
+var kept = vm.Filters.FirstOrDefault(c => c.Filter.Value == "198.51.100.200");
+if (kept is not null) vm.SetLifetime(kept, FilterLifetime.OnDemand);   // would save the file
+Pump(ms: 300);
+Check(kept is not null && vm.FilterFileError?.StartsWith("1 saved filter was skipped: Filter 2") == true
+      && vm.FilterFileError.Contains("Saving filters is paused") && File.ReadAllText(ownFile) == badText,
+    "a bad item in filters.json is skipped and named, the rest load, and the file isn't saved over: " + vm.FilterFileError);
+Page(() => vm.ShowOverviewCommand.Execute(null));
+Shot("39-filter-file-skipped");
+if (ownBefore is null) File.Delete(ownFile); else File.WriteAllText(ownFile, ownBefore);
+vm.ReloadSavedFilters();
+Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.51.100.200"), "fixed: the banner goes and the filters are the file's again");
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
 
 // Milestone 2 screens, dark then light.

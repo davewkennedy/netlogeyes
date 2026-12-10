@@ -227,15 +227,13 @@ public sealed partial class PdfExportViewModel : ObservableObject
                     table ? p.Headers : null, table ? p.Rows : null));
             }
 
-            // Core's "Generated" line is in UTC; the zone line also gives it
-            // in the report's zone, so the cover reads in one zone.
+            // The cover's "Generated" line is in the report's zone too.
             var now = DateTime.UtcNow;
-            string zoneText = "Times in " + ScopeInfo.ZoneName(info.Zone)
-                              + (info.Zone == TimeZoneInfo.Utc ? "" : $" (made {Time(now, info.Zone)})");
+            string zoneText = "Times in " + ScopeInfo.ZoneName(info.Zone);
             var report = new PdfReport(title, _main.SelectedSite?.Name ?? "", info.RangeText,
                 zoneText, filters,
                 kpis.Select(k => new KeyValuePair<string, string>(k.Title, k.Value)).ToList(),
-                panels, paper, now);
+                panels, paper, now) { Zone = info.Zone };
             LastReport = report;
             _main.Job("Making the PDF: writing the file...");
             await Task.Run(() =>

@@ -13,7 +13,7 @@ public sealed record VersionItem(string Browser, string Version, long Visits, st
     public string VisitsText => Visits.ToString("N0");
 }
 
-/// <summary>A row of the errors table (REQUIREMENTS 6.6). Click = that page.</summary>
+/// <summary>A row of the errors table (REQUIREMENTS 6.6). Click = that page. Page is as shown (masked when Mask IP addresses is on); the filter has the real one.</summary>
 public sealed record ErrorItem(string Page, int Status, long Count, long FromBots, RowFilter Filter) : IFilterableRow
 {
     public string StatusText => Status.ToString();
@@ -136,7 +136,7 @@ public sealed partial class AudienceViewModel : ObservableObject
                 main.Row((FilterField.Browser, v.Browser)))).ToList();
 
             ErrorsUnavailable = snap.Errors is null;
-            Errors = (snap.Errors ?? Array.Empty<ErrorRow>()).Select(e => new ErrorItem(e.Page, e.Status, e.Count,
+            Errors = (snap.Errors ?? Array.Empty<ErrorRow>()).Select(e => new ErrorItem(main.Display(FilterField.Page, e.Page), e.Status, e.Count,   // shown masked; the filter keeps the real page
                 e.FromBots, main.Row((FilterField.Page, e.Page), (FilterField.Status, e.Status.ToString())))).ToList();
         });
     }

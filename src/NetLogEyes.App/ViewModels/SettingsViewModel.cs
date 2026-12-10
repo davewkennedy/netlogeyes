@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core;
+using NetLogEyes.Core.Filtering;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -115,6 +116,13 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     public bool StartPeopleOnly { get => _main.DefaultPeopleOnly; set { if (value) { _main.DefaultPeopleOnly = true; OnPropertyChanged(nameof(StartEveryone)); } } }
     public bool StartEveryone { get => !_main.DefaultPeopleOnly; set { if (value) { _main.DefaultPeopleOnly = false; OnPropertyChanged(nameof(StartPeopleOnly)); } } }
+
+    /// <summary>"Match Windows" on Windows, "Match system" elsewhere (Linux).</summary>
+    public static string MatchSystemText => OperatingSystem.IsWindows() ? "Match Windows" : "Match system";
+
+    // New filters apply (8.7.3).
+    public bool NewEverywhere { get => _main.DefaultScope == FilterScope.Everywhere; set { if (value) { _main.DefaultScope = FilterScope.Everywhere; OnPropertyChanged(nameof(NewRawLogOnly)); } } }
+    public bool NewRawLogOnly { get => _main.DefaultScope == FilterScope.RawLogOnly; set { if (value) { _main.DefaultScope = FilterScope.RawLogOnly; OnPropertyChanged(nameof(NewEverywhere)); } } }
 
     // ---------------------------------------------------------------- files
 
