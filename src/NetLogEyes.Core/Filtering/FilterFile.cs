@@ -4,7 +4,27 @@ using System.Text.Json.Serialization;
 namespace NetLogEyes.Core.Filtering;
 
 /// <summary>The result of reading a filter file.</summary>
-public sealed record FilterFileLoad(IReadOnlyList<FilterDefinition> Filters, string? Error);
+public sealed record FilterFileLoad(IReadOnlyList<FilterDefinition> Filters, string? Error)
+{
+    /// <summary>
+    /// Items left out because they can't be used (only when loading with
+    /// skipBadItems): 1-based position in the file and why.
+    /// </summary>
+    public IReadOnlyList<FilterFileSkip> Skipped { get; init; } = Array.Empty<FilterFileSkip>();
+
+    /// <summary>
+    /// True when saving would lose something the user wrote: the file was
+    /// broken, or items were skipped. Don't save over it then; let the
+    /// user fix the file (the messages say what to fix).
+    /// </summary>
+    public bool ReadOnlyBecauseOfProblems => Error is not null || Skipped.Count > 0;
+}
+
+/// <summary>A filter left out of a load: its 1-based position in the file and why.</summary>
+public sealed record FilterFileSkip(int Index, string Reason)
+{
+    public override string ToString() => $"Filter {Index} {Reason}";
+}
 
 /// <summary>
 /// Saved filters (Always On and On Demand) in one hand-editable JSON file
@@ -35,12 +55,19 @@ public static class FilterFile
     /// returns an error naming the line, and no filters; the file itself is
     /// left alone (REQUIREMENTS 9.4).
     /// </summary>
-    public static FilterFileLoad Load(string path)
+    /// <remarks>
+    /// With <paramref name="skipBadItems"/> (the app's own file), an item
+    /// that can't be used is left out and listed in Skipped, and the rest
+    /// load: one bad entry in an older file must not switch off every
+    /// exclusion. Without it (an import), any bad item refuses the file.
+    /// A file that isn't valid JSON is refused either way.
+    /// </remarks>
+    public static FilterFileLoad Load(string path, bool skipBadItems = false)
     {
         if (!File.Exists(path)) return new FilterFileLoad(Array.Empty<FilterDefinition>(), null);
         try
         {
-            return Parse(File.ReadAllText(path));
+            return Parse(File.ReadAllText(path), skipBadItems);
         }
         catch (IOException e)
         {
@@ -48,7 +75,8 @@ public static class FilterFile
         }
     }
 
-    public static FilterFileLoad Parse(string json)
+    /// <inheritdoc cref="Load"/>
+    public static FilterFileLoad Parse(string json, bool skipBadItems = false)
     {
         try
         {
@@ -59,16 +87,22 @@ public static class FilterFile
             // can still be reported.
             if (shape.Filters is null) return Broken("\"filters\" is null; it should be a list, even an empty one []");
             var list = new List<FilterDefinition>();
+            var skipped = new List<FilterFileSkip>();
             for (int i = 0; i < shape.Filters.Count; i++)
             {
                 var f = shape.Filters[i];
-                if (Problem(f) is { } problem) return Broken($"filter {i + 1} {problem}");
+                if (Problem(f) is { } problem)
+                {
+                    if (!skipBadItems) return Broken($"filter {i + 1} {problem}");
+                    skipped.Add(new FilterFileSkip(i + 1, problem));
+                    continue;
+                }
                 if (string.IsNullOrWhiteSpace(f.Id)) f.Id = new FilterDefinition().Id;
                 if (f.Lifetime == FilterLifetime.Session) continue;
                 f.Enabled = f.Lifetime == FilterLifetime.AlwaysOn;
                 list.Add(f);
             }
-            return new FilterFileLoad(list, null);
+            return new FilterFileLoad(list, null) { Skipped = skipped };
         }
         catch (JsonException e)
         {

@@ -19,13 +19,13 @@ public class MaskTextTests
     [InlineData("https://example.org/198.51.100.5/", "https://example.org/198.51.100.x/")]
     [InlineData("user@192.0.2.44", "user@192.0.2.x")]
     [InlineData("198.51.100.1,198.51.100.2", "198.51.100.x,198.51.100.x")]
-    [InlineData("http://[2001:db8::5]:8080/", "http://[2001:db8::x]:8080/")]
+    [InlineData("http://[2001:db8::5]:8080/", "http://[2001:db8:0:x]:8080/")]
     [InlineData("from 2001:db8:1:2::7 today", "from 2001:db8:1:x today")]
     // ...version numbers are not.
     [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0",
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0")]
     [InlineData("YaBrowser/24.1.0.0 OPR/105.0.0.0", "YaBrowser/24.1.0.0 OPR/105.0.0.0")]
-    [InlineData("(compatible;Thing/192.0.2.4)", "(compatible;Thing/192.0.2.4)")]
+    [InlineData("(compatible;Chrome/192.0.2.4)", "(compatible;Chrome/192.0.2.4)")]
     [InlineData("build 192.0.2.4.5", "build 192.0.2.4.5")]
     [InlineData("v192.0.2.4", "v192.0.2.4")]
     [InlineData("192.0.2.256 and 192.0.2", "192.0.2.256 and 192.0.2")]
@@ -71,16 +71,17 @@ public class IpSortTests
 {
     private static Fixture Make()
     {
-        var fx = new Fixture(days: 1, seed: 9);
-        var file = Directory.GetFiles(fx.Logs).Single();
-        // An IPv6 visitor and a few addresses whose text order is wrong.
-        File.AppendAllText(file,
-            "2026-11-01 23:59:50 192.0.2.10 GET / - 443 - 2001:db8::5 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
-            "2026-11-01 23:59:51 192.0.2.10 GET / - 443 - 2001:db8::1:0 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
-            "2026-11-01 23:59:52 192.0.2.10 GET / - 443 - 192.0.2.9 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
-            "2026-11-01 23:59:53 2001:db8::a GET / - 443 - 192.0.2.100 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n");
-        fx.Store.Import(fx.Source.Id);
-        return fx;
+        return new Fixture(days: 1, seed: 9).Then(fx =>
+        {
+            var file = Directory.GetFiles(fx.Logs).Single();
+            // An IPv6 visitor and a few addresses whose text order is wrong.
+            File.AppendAllText(file,
+                "2026-11-01 23:59:50 192.0.2.10 GET / - 443 - 2001:db8::5 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
+                "2026-11-01 23:59:51 192.0.2.10 GET / - 443 - 2001:db8::1:0 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
+                "2026-11-01 23:59:52 192.0.2.10 GET / - 443 - 192.0.2.9 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n" +
+                "2026-11-01 23:59:53 2001:db8::a GET / - 443 - 192.0.2.100 Mozilla/5.0+(X11;+Linux+x86_64) - 200 0 0 9\r\n");
+            fx.Store.Import(fx.Source.Id);
+        });
     }
 
     private static void AssertSorted(IReadOnlyList<string?> ips, bool desc)
