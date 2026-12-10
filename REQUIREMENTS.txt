@@ -113,8 +113,10 @@ Session       One run of the application, from start to close.
 
 8.8  Excluded addresses
 8.8.1  Excluding an IP address or range shall be done with a Hide filter.
-8.8.2  The application shall offer a one-click "Hide my current IP" that
-       creates an Always On filter.
+8.8.2  The application shall offer the addresses that most recently browsed
+       the site like a person, so the user can hide theirs in one click
+       with an Always On filter, without any network lookup (13.5). The
+       chosen address may be adjusted to a prefix or range before saving.
 8.8.3  IP filters shall accept single addresses, prefixes and CIDR
        ranges.
 

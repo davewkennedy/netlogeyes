@@ -17,6 +17,9 @@ public sealed record VisitorRow(
 public sealed record ErrorRow(string Page, int Status, long Count, long FromBots);
 public sealed record VersionRow(string Browser, string Version, long Visits);
 
+/// <summary>A recent address that browsed the site like a person (for "Hide my IP", 8.8.2).</summary>
+public sealed record RecentAddress(string Ip, DateTime LastSeenUtc, string Browser, string Os, long Requests);
+
 public sealed partial class Analytics
 {
     // The label the user sees: their own override if they set one.

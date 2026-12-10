@@ -52,3 +52,17 @@ hold the agreed signatures, stubbed with NotImplementedException.
 [done] Hank: merged (a47b8e1); fixed Bots reasons listing people and the
        funnel icon clipped in narrow columns.
 [todo] Peggy: review the milestone.
+
+Milestone 2 closed 2026-12-10: Peggy PASS WITH NOTES; all 11 bugs fixed
+(Dale a8e63d5, Bobby 0b9bb92), click-to-filter course correction from
+David (Bobby 54167b3), automatic recheck when rules change (Dale 33d2f8a,
+Bobby a5f6b20), privacy check hardened + CI (Hank b78294a). 219 tests.
+
+Milestone 3 - Export, filter import/export, recent-IP picker   IN PROGRESS
+-----------------------------------------------------------------------------
+
+Contract (Hank): Filtering/FilterImport.cs, Export/Exports.cs,
+Analysis/RecentAddresses.cs (stubs).
+[wip ] Dale: implement them in Core (PDF via an MIT-licensed library).
+[wip ] Bobby: PDF export dialog, CSV export, filter import/export with
+       conflict review (mockups 05b/05c), recent-IP picker on Exclude.
