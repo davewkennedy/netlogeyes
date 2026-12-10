@@ -17,6 +17,8 @@ static class Cli
             Import new lines from a folder of IIS logs.
         netlogeyes stats [--site name] [--days 30] [--people] [--hide-ip x] [--mask] [--db path]
             Print headline numbers, top pages and sources.
+        netlogeyes recheck [--force] [--db path]
+            Re-apply the current bot and page rules to imported data.
         """;
 
     public static int Run(string[] args)
@@ -30,6 +32,7 @@ static class Cli
                 "generate" => Generate(positional, opts),
                 "import" => Import(positional, opts),
                 "stats" => Stats(opts),
+                "recheck" => Recheck(opts),
                 _ => Fail($"Unknown command '{args[0]}'.\n{Usage}"),
             };
         }
@@ -60,7 +63,7 @@ static class Cli
         var source = store.AddSource(site.Id, pos[0]);
         var progress = new Progress<ImportProgress>(p =>
             Console.Error.Write($"\r{p.FileIndex}/{p.FileCount} {p.File,-24} {p.NewLines,10:N0} lines"));
-        var result = store.Import(source.Id, new SyncProgress(progress));
+        var result = store.Import(source.Id, new SyncProgress<ImportProgress>(progress));
         Console.Error.WriteLine();
         Console.WriteLine($"Files read: {result.FilesRead}, unchanged: {result.FilesSkipped}");
         Console.WriteLine($"New lines: {result.NewLines:N0}, unreadable lines: {result.SkippedLines:N0}");
@@ -68,6 +71,27 @@ static class Cli
         Console.WriteLine($"Time: {result.Elapsed.TotalSeconds:N1} s");
         foreach (var w in result.Warnings.Take(10)) Console.WriteLine("  warning: " + w);
         if (result.Warnings.Count > 10) Console.WriteLine($"  ...and {result.Warnings.Count - 10} more warnings");
+        return 0;
+    }
+
+    static int Recheck(Dictionary<string, List<string>> o)
+    {
+        using var store = new LogStore(Get(o, "db") ?? AppPaths.Database);
+        bool force = o.ContainsKey("force");
+        foreach (var site in store.Sites())
+        {
+            if (!force && !store.NeedsRecheck(site.Id))
+            {
+                Console.WriteLine($"{site.Name}: up to date (rules version {LogStore.RulesVersion})");
+                continue;
+            }
+            var progress = new Progress<RecheckProgress>(p =>
+                Console.Error.Write($"\r{p.Step,-36} {p.Done,10:N0} / {p.Total:N0}   "));
+            var r = store.Recheck(site.Id, new SyncProgress<RecheckProgress>(progress));
+            Console.Error.WriteLine();
+            Console.WriteLine($"{site.Name}: {r.RequestsChanged:N0} requests and {r.AgentsChanged:N0} agents changed, " +
+                              $"{r.VisitorsRechecked:N0} visitors rechecked in {r.Elapsed.TotalSeconds:N1} s");
+        }
         return 0;
     }
 
@@ -114,7 +138,7 @@ static class Cli
             if (args[i].StartsWith("--"))
             {
                 var key = args[i][2..];
-                var hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--") && key is not ("people" or "mask");
+                var hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--") && key is not ("people" or "mask" or "force");
                 if (!d.TryGetValue(key, out var list)) d[key] = list = new List<string>();
                 if (hasValue) list.Add(args[++i]);
             }
@@ -133,8 +157,8 @@ static class Cli
     }
 
     // Progress<T> posts to the thread pool; this reports inline instead.
-    sealed class SyncProgress(IProgress<ImportProgress> inner) : IProgress<ImportProgress>
+    sealed class SyncProgress<T>(IProgress<T> inner) : IProgress<T>
     {
-        public void Report(ImportProgress value) => inner.Report(value);
+        public void Report(T value) => inner.Report(value);
     }
 }

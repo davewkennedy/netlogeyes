@@ -275,7 +275,7 @@ public sealed class RawLog
     /// there (null if the file has none). Null if the file is gone or the
     /// bytes there are no longer a whole line.
     /// </summary>
-    private static (string Line, string? Header)? ReadOriginal(string path, long offset, int length)
+    private (string Line, string? Header)? ReadOriginal(string path, long offset, int length)
     {
         try
         {
@@ -283,27 +283,15 @@ public sealed class RawLog
             using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (fs.Length < offset + length) return null;
 
-            // Find where each comment line before the line starts. There are
-            // only a few per file (IIS writes a header when it starts a file
-            // or restarts), so the scan is cheap even for a large file.
-            var starts = new List<long>();
-            var buf = new byte[1 << 16];
-            long pos = 0;
-            bool lineStart = true;
-            while (pos < offset)
-            {
-                int n = fs.Read(buf, 0, (int)Math.Min(buf.Length, offset - pos));
-                if (n <= 0) return null;
-                for (int i = 0; i < n; i++)
-                {
-                    if (lineStart && buf[i] == (byte)'#') starts.Add(pos + i);
-                    // A byte-order mark doesn't end the line start.
-                    lineStart = buf[i] == (byte)'\n' || (lineStart && pos + i < 3 && buf[i] is 0xEF or 0xBB or 0xBF);
-                }
-                pos += n;
-            }
             // The line must start a line and end where it ended at import.
-            if (!lineStart) return null;
+            if (offset > 0)
+            {
+                var before = new byte[Math.Min(offset, 3)];
+                fs.Seek(offset - before.Length, SeekOrigin.Begin);
+                fs.ReadExactly(before);
+                bool afterBom = offset == 3 && before is [0xEF, 0xBB, 0xBF];
+                if (before[^1] != (byte)'\n' && !afterBom) return null;
+            }
             var bytes = new byte[length];
             fs.Seek(offset, SeekOrigin.Begin);
             fs.ReadExactly(bytes);
@@ -311,16 +299,68 @@ public sealed class RawLog
             if (after is not ('\r' or '\n') || Array.IndexOf(bytes, (byte)'\n') >= 0) return null;
             var line = Encoding.UTF8.GetString(bytes);
 
+            var headers = Headers(path, fs);
             string? header = null;
-            for (int i = starts.Count - 1; i >= 0 && header is null; i--)
+            foreach (var (start, text) in headers)
             {
-                var text = ReadLineAt(fs, starts[i]);
-                if (text.StartsWith("#Fields:", StringComparison.Ordinal)) header = text;
+                if (start >= offset) break;
+                header = text;
             }
             return (line, header);
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
+    }
+
+    // Where each #Fields line of a file is, found once per file and then
+    // only for bytes added since, so expanding line after line doesn't read
+    // the file from the top each time. Not shared between threads, like
+    // the LogStore this class reads.
+    private sealed class HeaderScan
+    {
+        public long ScannedTo;
+        public readonly List<(long Start, string Text)> Fields = new();
+    }
+
+    private readonly Dictionary<string, HeaderScan> _headerScans = new(StringComparer.OrdinalIgnoreCase);
+
+    private List<(long Start, string Text)> Headers(string path, FileStream fs)
+    {
+        if (!_headerScans.TryGetValue(path, out var scan) || fs.Length < scan.ScannedTo)
+        {
+            if (_headerScans.Count >= 64) _headerScans.Clear();
+            _headerScans[path] = scan = new HeaderScan();
+        }
+        if (scan.ScannedTo == fs.Length) return scan.Fields;
+
+        // Only lines starting with '#' are decoded; IIS writes a header when
+        // it starts a file or restarts, so there are a handful per file.
+        var starts = new List<long>();
+        var buf = new byte[1 << 16];
+        long pos = scan.ScannedTo;
+        bool lineStart = true; // ScannedTo is always the start of a line
+        fs.Seek(pos, SeekOrigin.Begin);
+        long lastLineStart = pos;
+        int n;
+        while ((n = fs.Read(buf, 0, buf.Length)) > 0)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                if (lineStart && buf[i] == (byte)'#') starts.Add(pos + i);
+                // A byte-order mark doesn't end the line start.
+                lineStart = buf[i] == (byte)'\n' || (lineStart && pos + i < 3 && buf[i] is 0xEF or 0xBB or 0xBF);
+                if (buf[i] == (byte)'\n') lastLineStart = pos + i + 1;
+            }
+            pos += n;
+        }
+        foreach (var s in starts)
+        {
+            if (s >= lastLineStart) break; // still being written: next time
+            var text = ReadLineAt(fs, s);
+            if (text.StartsWith("#Fields:", StringComparison.Ordinal)) scan.Fields.Add((s, text));
+        }
+        scan.ScannedTo = lastLineStart;
+        return scan.Fields;
     }
 
     private static string ReadLineAt(FileStream fs, long start)

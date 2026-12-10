@@ -53,9 +53,17 @@ public static class FilterFile
         try
         {
             var shape = JsonSerializer.Deserialize<FileShape>(json, Options) ?? new FileShape();
+            // Valid JSON can still describe filters that would break every
+            // query later ("filters": null, a null item, "value": null, an
+            // action of 7), so each one is checked here, where the problem
+            // can still be reported.
+            if (shape.Filters is null) return Broken("\"filters\" is null; it should be a list, even an empty one []");
             var list = new List<FilterDefinition>();
-            foreach (var f in shape.Filters)
+            for (int i = 0; i < shape.Filters.Count; i++)
             {
+                var f = shape.Filters[i];
+                if (Problem(f) is { } problem) return Broken($"filter {i + 1} {problem}");
+                if (string.IsNullOrWhiteSpace(f.Id)) f.Id = new FilterDefinition().Id;
                 if (f.Lifetime == FilterLifetime.Session) continue;
                 f.Enabled = f.Lifetime == FilterLifetime.AlwaysOn;
                 list.Add(f);
@@ -65,9 +73,31 @@ public static class FilterFile
         catch (JsonException e)
         {
             var line = e.LineNumber is long n ? $"line {n + 1}" : "an unknown line";
-            return new FilterFileLoad(Array.Empty<FilterDefinition>(),
-                $"The filter file has an error on {line}: {e.Message}. Starting with no saved filters; the file was not changed.");
+            return Broken($"there is an error on {line}: {e.Message}");
         }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
+        {
+            return Broken(e.Message);
+        }
+    }
+
+    private static FilterFileLoad Broken(string what) => new(Array.Empty<FilterDefinition>(),
+        $"The filter file can't be used: {what}. Starting with no saved filters; the file was not changed.");
+
+    private static string? Problem(FilterDefinition? f)
+    {
+        if (f is null) return "is null; it should be an object like { \"field\": \"Ip\", \"value\": \"192.0.2.1\", ... }";
+        if (!Enum.IsDefined(f.Field)) return $"has an unknown field ({(int)f.Field})";
+        if (!Enum.IsDefined(f.Action)) return $"has an unknown action ({(int)f.Action})";
+        if (!Enum.IsDefined(f.Lifetime)) return $"has an unknown lifetime ({(int)f.Lifetime})";
+        if (!Enum.IsDefined(f.Scope)) return $"has an unknown scope ({(int)f.Scope})";
+        if (f.Value is null) return "has no value";
+        // An empty query or referrer means "lines that have none", which is
+        // a real choice in the raw log's value list. Empty anything else
+        // would match nothing (or, hidden, nothing would change).
+        if (f.Value.Trim().Length == 0 && f.Field is not (FilterField.Query or FilterField.Referrer))
+            return "has an empty value";
+        return null;
     }
 
     public static string Serialize(IEnumerable<FilterDefinition> filters) =>
