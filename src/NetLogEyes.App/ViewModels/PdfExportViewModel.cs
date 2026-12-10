@@ -23,7 +23,9 @@ public sealed record PdfPanelData(
     IReadOnlyList<string>? BarLabels = null,
     IReadOnlyList<string>? Headers = null,
     IReadOnlyList<IReadOnlyList<string>>? Rows = null,
-    bool Unavailable = false);
+    bool Unavailable = false,
+    /// <summary>After the title: "top 10 of 37" when a table is cut short.</summary>
+    string? Note = null);
 
 /// <summary>A panel the user can tick in the Export PDF dialog.</summary>
 public sealed partial class PdfPanelChoice : ObservableObject
@@ -106,13 +108,13 @@ public sealed partial class PdfExportViewModel : ObservableObject
     {
         get
         {
+            // No page estimate: it depends on how much data each panel has,
+            // which isn't known until the export runs (Peggy: 13 said, 6 made).
             int n = AllPanels.Count(p => p.Selected);
             if (n == 0) return "Choose at least one panel.";
-            // Roughly two panels a page with small tables, one with big ones.
-            double perPage = !IncludeTables ? 2 : RowsPerTable <= 10 ? 1.5 : 1;
-            int pages = 1 + (int)Math.Ceiling(n / perPage);
-            return $"{n} panel{(n == 1 ? "" : "s")}{(IncludeTables ? " with tables" : "")}: about {pages} pages "
-                   + "including the cover. PDFs always print on a white background, whatever the app theme.";
+            return $"{n} panel{(n == 1 ? "" : "s")} after a cover page. "
+                   + (IncludeTables ? "Charts come with their numbers; lists print as tables. " : "Charts and lists print as pictures. ")
+                   + "PDFs always print on a white background, whatever the app theme.";
         }
     }
 
@@ -147,84 +149,126 @@ public sealed partial class PdfExportViewModel : ObservableObject
         await ExportAsync(path);
     }
 
-    /// <summary>Builds the PDF at <paramref name="path"/> (the Shots tool calls this directly).</summary>
+    /// <summary>
+    /// Builds the PDF at <paramref name="path"/> (the Shots tool calls this
+    /// directly). Only the queries hold the database; pictures are drawn on
+    /// the UI thread and the file is written on a worker, outside the gate.
+    /// Closing the app cancels it. Never throws: errors go to the status line.
+    /// </summary>
     public async Task<bool> ExportAsync(string path)
     {
-        var inputs = _main.CaptureScope();
-        if (inputs is null) { _main.Status = "Nothing to export: add a site first."; return false; }
-        if (UseUtc) inputs = inputs with { Zone = TimeZoneInfo.Utc };
-        var chosen = AllPanels.Where(p => p.Selected).ToList();
-        int rows = RowsPerTable;
-        bool mask = MaskIps, tables = IncludeTables;
-        var paper = Paper.Size;
-        var filters = _main.Filters.Where(c => c.Enabled).Select(c => mask && c.Filter.Field == FilterField.Ip
-            ? c.Text.Replace(c.Filter.Value, IpRange.Mask(c.Filter.Value)) + " (" + c.LifetimeText + ")"
-            : c.Text + " (" + c.LifetimeText + ")").ToList();
-        string title = $"{_main.Page} report";
+        var temp = PartFile.For(path);
+        bool done = false;
+        var ct = _main.ShutdownToken;
         try
         {
+            var inputs = _main.CaptureScope();
+            if (inputs is null) { _main.Status = "Nothing to export: add a site first."; return false; }
+            if (UseUtc) inputs = inputs with { Zone = TimeZoneInfo.Utc };
+            var chosen = AllPanels.Where(p => p.Selected).ToList();
+            int rows = RowsPerTable;
+            bool mask = MaskIps, tables = IncludeTables;
+            var paper = Paper.Size;
+            // Every filter on the cover (12.6); raw-log-only ones say they don't apply here.
+            var filters = _main.Filters.Where(c => c.Enabled).Select(c =>
+            {
+                var text = mask && c.Filter.Field == FilterField.Ip ? c.Text.Replace(c.Filter.Value, IpRange.Mask(c.Filter.Value)) : c.Text;
+                return c.IsRawLogOnly
+                    ? $"{text} (raw log only: not applied to this report)"
+                    : $"{text} ({c.LifetimeText})";
+            }).ToList();
+            string title = $"{_main.Page} report";
+
             _main.Status = "Making the PDF: reading the data...";
             var (info, data, kpis) = await _data.RunAsync<(ScopeInfo?, IReadOnlyList<PdfPanelData>?, IReadOnlyList<Kpi>?)>(d =>
             {
                 var info = ScopeInfo.Resolve(d, inputs);
                 if (info is null) return (null, (IReadOnlyList<PdfPanelData>?)null, (IReadOnlyList<Kpi>?)null);
                 var ctx = new PdfContext(d, info, rows, mask);
-                var list = chosen.Select(p =>
+                var list = new List<PdfPanelData>();
+                foreach (var p in chosen)
                 {
-                    try { return p.Load(ctx); }
-                    catch (NotImplementedException) { return new PdfPanelData(p.Title, Unavailable: true); }
-                }).ToList();
-                return (info, (IReadOnlyList<PdfPanelData>?)list, MainViewModel.MakeKpis(d.Analytics.Totals(info.Scope), info.Scope.PeopleOnly));
+                    ct.ThrowIfCancellationRequested();
+                    try { list.Add(p.Load(ctx)); }
+                    catch (NotImplementedException) { list.Add(new PdfPanelData(p.Title, Unavailable: true)); }
+                }
+                return (info, list, MainViewModel.MakeKpis(d.Analytics.Totals(info.Scope), info.Scope.PeopleOnly));
             });
             if (info is null || data is null || kpis is null) { _main.Status = "Nothing to export in this range."; return false; }
 
             var panels = new List<PdfPanel>();
             for (int i = 0; i < data.Count; i++)
             {
+                ct.ThrowIfCancellationRequested();
                 _main.Status = $"Making the PDF: drawing panel {i + 1} of {data.Count}...";
                 var p = data[i];
+                if (p.Unavailable)
+                {
+                    panels.Add(new PdfPanel(p.Title, null, new[] { "" }, new[] { (IReadOnlyList<string>)new[] { Panel.NotAvailable } }));
+                    continue;
+                }
+                // Charts: picture, plus their numbers with tables on. Lists:
+                // a table with tables on (the picture would repeat it), else
+                // the picture.
+                bool picture = p.Ranked is null || !tables;
                 byte[]? png = null;
-                if (!p.Unavailable && Picture(p) is { } control && _main.RenderLight is { } render)
+                if (picture && Picture(p) is { } control && _main.RenderLight is { } render)
                     png = await render(control, 760);
-                var (headers, body) = tables || png is null ? (p.Headers, p.Rows) : (null, null);
-                if (p.Unavailable) (headers, body) = (new[] { "" }, new[] { (IReadOnlyList<string>)new[] { Panel.NotAvailable } });
-                panels.Add(new PdfPanel(p.Title, png, headers, body?.Take(rows).ToList()));
+                bool table = tables || png is null;
+                panels.Add(new PdfPanel(p.Title + (p.Note is { } note ? $" ({note})" : ""), png,
+                    table ? p.Headers : null, table ? p.Rows : null));
             }
 
+            // Core's "Generated" line is in UTC; the zone line also gives it
+            // in the report's zone, so the cover reads in one zone.
+            var now = DateTime.UtcNow;
+            string zoneText = "Times in " + ScopeInfo.ZoneName(info.Zone)
+                              + (info.Zone == TimeZoneInfo.Utc ? "" : $" (made {Time(now, info.Zone)})");
             var report = new PdfReport(title, _main.SelectedSite?.Name ?? "", info.RangeText,
-                "Times in " + ScopeInfo.ZoneName(info.Zone), filters,
+                zoneText, filters,
                 kpis.Select(k => new KeyValuePair<string, string>(k.Title, k.Value)).ToList(),
-                panels, paper, DateTime.UtcNow);
+                panels, paper, now);
             LastReport = report;
             _main.Status = "Making the PDF: writing the file...";
-            await _data.RunAsync(_ =>
+            await Task.Run(() =>
             {
-                var temp = path + ".part";
-                using (var file = File.Create(temp)) PdfExport.Write(report, file);
-                File.Move(temp, path, overwrite: true);
-                return 0;
-            });
+                try
+                {
+                    using (var file = File.Create(temp)) PdfExport.Write(report, file);
+                    ct.ThrowIfCancellationRequested();
+                    File.Move(temp, path, overwrite: true);
+                }
+                catch
+                {
+                    PartFile.Delete(temp);
+                    throw;
+                }
+            }, CancellationToken.None);
+            done = true;
             _main.Status = $"Saved {Path.GetFileName(path)} ({panels.Count} panel{(panels.Count == 1 ? "" : "s")}).";
             return true;
         }
+        catch (OperationCanceledException)
+        {
+            _main.Status = "PDF stopped.";
+        }
         catch (NotImplementedException)
         {
-            TryDelete(path + ".part");
             _main.Status = "PDF export is " + Panel.NotAvailable.ToLowerInvariant();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
-                                       or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception e)
         {
-            TryDelete(path + ".part");
+            // Anything else too: an async command must never throw out.
             _main.Status = "Couldn't make the PDF: " + e.Message;
+            AppLog.Write("PDF export failed: " + e);
+        }
+        finally
+        {
+            if (!done) PartFile.Delete(temp);
         }
         return false;
     }
 
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-    }
 
     private static string Safe(string s) => string.Concat(s.Select(ch => char.IsLetterOrDigit(ch) || ch is '.' or '-' ? ch : '-'));
 
@@ -281,18 +325,40 @@ public sealed partial class PdfExportViewModel : ObservableObject
         return border;
     }
 
+
     // --------------------------------------------------------- the panels
 
     private static IReadOnlyList<IReadOnlyList<string>> Table<T>(IEnumerable<T> rows, Func<T, string[]> cells) =>
         rows.Select(r => (IReadOnlyList<string>)cells(r)).ToList();
 
-    private static PdfPanelData RankedData(string title, string unit, IReadOnlyList<Ranked> items) =>
-        new(title, Ranked: items, Unit: unit, Headers: new[] { title, char.ToUpperInvariant(unit[0]) + unit[1..] },
+    /// <summary>
+    /// Ranked lists: the top <paramref name="rows"/>, and "top N of M" after
+    /// the title when there are more (M counted up to 1,000).
+    /// </summary>
+    private static PdfPanelData RankedData(string title, string unit, Func<int, IReadOnlyList<Ranked>> query, int rows)
+    {
+        var all = query(1000);
+        var items = all.Take(rows).ToList();
+        return new(title, Ranked: items, Unit: unit, Note: Note(all.Count, rows, 1000),
+            Headers: new[] { title, char.ToUpperInvariant(unit[0]) + unit[1..] },
             Rows: Table(items, r => new[] { r.Name, r.Count.ToString("N0") }));
+    }
+
+    /// <summary>Other lists: asked for up to 1,000, the first <paramref name="rows"/> shown.</summary>
+    private static (List<T> Rows, string? Note) Cap<T>(IEnumerable<T> all, int rows)
+    {
+        var list = all.ToList();
+        return (list.Take(rows).ToList(), Note(list.Count, rows, 1000));
+    }
+
+    private static string? Note(int total, int rows, int limit) =>
+        total > rows ? $"top {rows} of {(total >= limit ? limit.ToString("N0") + "+" : total.ToString("N0"))}" : null;
 
     private IReadOnlyList<PdfPanelGroup> BuildGroups()
     {
         const string O = MainViewModel.OverviewPage, A = MainViewModel.AudiencePage, B = MainViewModel.BotsPage;
+        // Time series (day, hour, weekday) are never cut short: a table that
+        // stops at 09:00 reads as "no visits after nine" (Peggy, milestone 3).
         var list = new List<PdfPanelChoice>
         {
             new(O, "Headline numbers", c =>
@@ -307,12 +373,12 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 return new PdfPanelData("Visits per day", Days: days, Headers: new[] { "Day", "People", "Bots" },
                     Rows: Table(days.OrderByDescending(d => d.Day), d => new[] { d.Day.ToString("yyyy-MM-dd"), d.People.ToString("N0"), d.Bots.ToString("N0") }));
             }),
-            new(O, "Top pages", c => RankedData("Top pages", "views", c.Data.Analytics.TopPages(c.Info.Scope, c.Rows))),
-            new(O, "Where visits come from", c => RankedData("Where visits come from", "visits", c.Data.Analytics.Sources(c.Info.Scope, c.Rows))),
-            new(O, "Referring sites", c => RankedData("Referring sites", "visits", c.Data.Analytics.ReferrerHosts(c.Info.Scope, c.Rows))),
-            new(O, "Browsers", c => RankedData("Browsers", "visits", c.Data.Analytics.AgentBreakdown(c.Info.Scope, "browser", c.Rows))),
-            new(O, "Operating systems", c => RankedData("Operating systems", "visits", c.Data.Analytics.AgentBreakdown(c.Info.Scope, "os", c.Rows))),
-            new(O, "Devices", c => RankedData("Devices", "visits", c.Data.Analytics.AgentBreakdown(c.Info.Scope, "device", c.Rows))),
+            new(O, "Top pages", c => RankedData("Top pages", "views", n => c.Data.Analytics.TopPages(c.Info.Scope, n), c.Rows)),
+            new(O, "Where visits come from", c => RankedData("Where visits come from", "visits", n => c.Data.Analytics.Sources(c.Info.Scope, n), c.Rows)),
+            new(O, "Referring sites", c => RankedData("Referring sites", "visits", n => c.Data.Analytics.ReferrerHosts(c.Info.Scope, n), c.Rows)),
+            new(O, "Browsers", c => RankedData("Browsers", "visits", n => c.Data.Analytics.AgentBreakdown(c.Info.Scope, "browser", n), c.Rows)),
+            new(O, "Operating systems", c => RankedData("Operating systems", "visits", n => c.Data.Analytics.AgentBreakdown(c.Info.Scope, "os", n), c.Rows)),
+            new(O, "Devices", c => RankedData("Devices", "visits", n => c.Data.Analytics.AgentBreakdown(c.Info.Scope, "device", n), c.Rows)),
 
             new(A, "Visits by hour of day", c =>
             {
@@ -333,21 +399,36 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 return new PdfPanelData("New vs returning visitors", Headers: new[] { "", "Visitors" },
                     Rows: new[] { (IReadOnlyList<string>)new[] { "New", n.ToString("N0") }, new[] { "Returning", r.ToString("N0") } });
             }),
-            new(A, "Landing pages", c => RankedData("Landing pages", "visits", c.Data.Analytics.LandingPages(c.Info.Scope, c.Rows))),
-            new(A, "Browser versions", c => new PdfPanelData("Browser versions", Headers: new[] { "Browser", "Version", "Visits" },
-                Rows: Table(c.Data.Analytics.BrowserVersions(c.Info.Scope, c.Rows), v => new[] { v.Browser, v.Version, v.Visits.ToString("N0") }))),
-            new(A, "Errors", c => new PdfPanelData("Errors (4xx and 5xx)", Headers: new[] { "Page", "Status", "Requests", "From bots" },
-                Rows: Table(c.Data.Analytics.Errors(c.Info.Scope, c.Rows), e => new[] { e.Page, e.Status.ToString(), e.Count.ToString("N0"), e.FromBots.ToString("N0") }))),
+            new(A, "Landing pages", c => RankedData("Landing pages", "visits", n => c.Data.Analytics.LandingPages(c.Info.Scope, n), c.Rows)),
+            new(A, "Browser versions", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.BrowserVersions(c.Info.Scope, 1000), c.Rows);
+                return new PdfPanelData("Browser versions", Note: note, Headers: new[] { "Browser", "Version", "Visits" },
+                    Rows: Table(rows, v => new[] { v.Browser, v.Version, v.Visits.ToString("N0") }));
+            }),
+            new(A, "Errors", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.Errors(c.Info.Scope, 1000), c.Rows);
+                return new PdfPanelData("Errors (4xx and 5xx)", Note: note, Headers: new[] { "Page", "Status", "Requests", "From bots" },
+                    Rows: Table(rows, e => new[] { e.Page, e.Status.ToString(), e.Count.ToString("N0"), e.FromBots.ToString("N0") }));
+            }),
 
             new(B, "Who's visiting (labels)", c => new PdfPanelData("Visitors by label", Headers: new[] { "Label", "Visitors", "Requests" },
                 Rows: Table(c.Data.Analytics.LabelBreakdown(c.Info.WithBots), l => new[] { VisitorLabels.Display(l.Label), l.Visitors.ToString("N0"), l.Requests.ToString("N0") }))),
-            new(B, "Top bots", c => new PdfPanelData("Top bots", Headers: new[] { "Name", "Label", "Visitors", "Requests", "Last seen" },
-                Rows: Table(c.Data.Analytics.TopBots(c.Info.WithBots, c.Rows), b => new[] { b.Name, VisitorLabels.Display(b.Label), b.Visitors.ToString("N0"), b.Requests.ToString("N0"), c.When(b.LastSeenUtc) }))),
+            new(B, "Top bots", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.TopBots(c.Info.WithBots, 1000), c.Rows);
+                return new PdfPanelData("Top bots", Note: note, Headers: new[] { "Name", "Label", "Visitors", "Requests", "Last seen" },
+                    Rows: Table(rows, b => new[] { b.Name, VisitorLabels.Display(b.Label), b.Visitors.ToString("N0"), b.Requests.ToString("N0"), c.When(b.LastSeenUtc) }));
+            }),
             new(B, "Why visitors were labelled bots", c => RankedData("Why visitors were labelled bots", "visitors",
-                BotsViewModel.BotReasons(c.Data.Analytics, c.Info.WithBots, c.Rows))),
-            new(B, "Busiest visitors", c => new PdfPanelData("Busiest visitors", Headers: new[] { "Address", "Browser", "Label", "Requests", "Last seen" },
-                Rows: Table(c.Data.Analytics.Visitors(c.Info.WithBots, null, 0, c.Rows),
-                    v => new[] { c.Ip(v.Ip), $"{v.Browser} · {v.Os}", VisitorLabels.Display(v.Label), v.Requests.ToString("N0"), c.When(v.LastUtc) }))),
+                n => BotsViewModel.BotReasons(c.Data.Analytics, c.Info.WithBots, n), c.Rows)),
+            new(B, "Busiest visitors", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.Visitors(c.Info.WithBots, null, 0, 1000), c.Rows);
+                return new PdfPanelData("Busiest visitors", Note: note, Headers: new[] { "Address", "Browser", "Label", "Requests", "Last seen" },
+                    Rows: Table(rows, v => new[] { c.Ip(v.Ip), $"{v.Browser} · {v.Os}", VisitorLabels.Display(v.Label), v.Requests.ToString("N0"), c.When(v.LastUtc) }));
+            }),
         };
         return list.GroupBy(p => p.Screen).Select(g => new PdfPanelGroup(g.Key, g.ToList())).ToList();
     }

@@ -453,19 +453,37 @@ public sealed partial class RawLogViewModel : ObservableObject
         var columns = Columns.Select(c => c.Column).ToList();
         var zone = CsvUtc ? TimeZoneInfo.Utc : _main.Zone;
         bool mask = CsvMask;
-        using var cts = new CancellationTokenSource();
+        // Stop, or closing the app, cancels it.
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_main.ShutdownToken);
         _csvCancel = cts;
         CsvBusy = true;
         CsvText = Total is { } t ? $"Writing {t:N0} lines..." : "Writing...";
-        var temp = path + ".part";
+        var temp = PartFile.For(path);
+        bool done = false;
         try
         {
             long n = await _data.RunAsync(d =>
             {
-                using var w = new StreamWriter(temp, false, new System.Text.UTF8Encoding(false));
-                return CsvExport.WriteRawLog(d.RawLog, q, columns, zone, mask, w, cts.Token);
+                // Removed here, on the data thread, when it stops: the UI
+                // thread may be closing the app and never come back to it.
+                try
+                {
+                    using (var w = new StreamWriter(temp, false, new System.Text.UTF8Encoding(false)))
+                    {
+                        long lines = CsvExport.WriteRawLog(d.RawLog, q, columns, zone, mask, w, cts.Token);
+                        w.Flush();
+                        cts.Token.ThrowIfCancellationRequested();
+                        return lines;
+                    }
+                }
+                catch
+                {
+                    PartFile.Delete(temp);
+                    throw;
+                }
             });
             File.Move(temp, path, overwrite: true);
+            done = true;
             CsvText = null;
             CsvOpen = false;
             _main.Status = $"Saved {n:N0} lines to {Path.GetFileName(path)}.";
@@ -479,17 +497,18 @@ public sealed partial class RawLogViewModel : ObservableObject
         {
             CsvText = "CSV export is " + Panel.NotAvailable.ToLowerInvariant();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
-                                       or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception e)
         {
+            // Never out of the command: say what happened instead.
             CsvText = "Couldn't write the file: " + e.Message;
+            AppLog.Write("CSV export failed: " + e);
         }
         finally
         {
+            if (!done) PartFile.Delete(temp);
             CsvBusy = false;
             _csvCancel = null;
         }
-        try { if (File.Exists(temp)) File.Delete(temp); } catch (IOException) { }
         return null;
     }
 

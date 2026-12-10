@@ -36,9 +36,23 @@ public sealed class DataService : IDisposable
         }
     }
 
-    public void Dispose()
+    public void Dispose() => Close(TimeSpan.FromSeconds(5));
+
+    /// <summary>
+    /// Closes the database once the work in hand lets go of it, waiting at
+    /// most <paramref name="wait"/>. False = it didn't let go in time: the
+    /// connection is left for the process exit to close (SQLite keeps the
+    /// file consistent), so closing the app never hangs.
+    /// </summary>
+    public bool Close(TimeSpan wait)
     {
-        _gate.Wait();
+        if (_closed) return true;
+        if (!_gate.Wait(wait)) return false;
+        // The gate is kept: nothing may use the closed connection.
+        _closed = true;
         Store.Dispose();
+        return true;
     }
+
+    private volatile bool _closed;
 }

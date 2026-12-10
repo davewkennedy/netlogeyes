@@ -316,12 +316,17 @@
                               <Button Classes="recent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                       Background="Transparent" Padding="6,4" Click="Recent_Click"
                                       ToolTip.Tip="Put this address in the box; edit it to a prefix or range if you like, then Exclude">
-                                <Grid ColumnDefinitions="128,72,*,Auto">
+                                <Grid ColumnDefinitions="128,72,*,Auto,Auto">
                                   <TextBlock Classes="mono" Text="{Binding Ip}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="2" Text="{Binding Agent}" Foreground="{DynamicResource TextBrush}"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Requests}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                  <Border Grid.Column="4" Margin="8,0,0,0" Padding="5,1" CornerRadius="3" VerticalAlignment="Center"
+                                          Background="{DynamicResource UnsureBgBrush}"
+                                          IsVisible="{Binding Hidden}" ToolTip.Tip="Already hidden by an exclusion or a Hide filter">
+                                    <TextBlock Text="{Binding HiddenText}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                                  </Border>
                                 </Grid>
                               </Button>
                             </DataTemplate>

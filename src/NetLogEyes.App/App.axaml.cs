@@ -20,11 +20,21 @@ public partial class App : Application
             var settings = AppSettings.Load(AppPaths.SettingsFile);
             var vm = new MainViewModel(data, settings);
             desktop.MainWindow = new MainWindow { DataContext = vm };
+            AppLog.Write("start");
             desktop.ShutdownRequested += (_, _) =>
             {
-                vm.Shutdown();   // a running recheck stops; Dispose then waits for it to let go
-                settings.Save(AppPaths.SettingsFile);
-                data.Dispose();
+                // Closing must never hang (Peggy, milestone 3): running work
+                // (recheck, import, CSV, PDF) is cancelled, then the database
+                // gets at most 5 s to be let go before the process just exits.
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                AppLog.Write("shutdown requested" + (vm.Busy ? " (busy)" : ""));
+                vm.Shutdown();
+                try { settings.Save(AppPaths.SettingsFile); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { AppLog.Write("settings not saved: " + e.Message); }
+                bool closed = data.Close(TimeSpan.FromSeconds(5));
+                AppLog.Write(closed
+                    ? $"database closed after {clock.ElapsedMilliseconds} ms"
+                    : $"database still busy after {clock.ElapsedMilliseconds} ms; exiting without closing it");
             };
             _ = vm.StartAsync();
         }
