@@ -44,7 +44,9 @@ Milestone 2 - Raw log, Bots, Audience                          IN PROGRESS
 
 Contract (Hank): src/NetLogEyes.Core/Analysis/RawLog.cs and Insights.cs
 hold the agreed signatures, stubbed with NotImplementedException.
-[wip ] Dale (data): implement RawLog + Insights in Core, with tests.
+[done] Dale (data): RawLog + Insights in Core, 29 new tests (ed8c2fe).
+       Also fixed: Totals hung then failed with people-only + an IP/page
+       filter; Hide on referrer/query also hid lines without one.
 [wip ] Bobby (UI): Raw log screen with autofilter + column chooser, Bots
        screen, Audience screen in the App, against the contract.
 [todo] Hank: merge, headless screenshots, real-log check.
