@@ -11,6 +11,12 @@ public sealed class AppSettings
     public int RangeDays { get; set; } = 30;
     public string? Site { get; set; }
 
+    /// <summary>Raw log columns in display order (RawColumn names); null = the defaults (REQUIREMENTS 10.4).</summary>
+    public List<string>? RawColumns { get; set; }
+
+    /// <summary>Raw log agent column shows the agent text as written instead of "Browser · OS" (10.6).</summary>
+    public bool RawAgentText { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)

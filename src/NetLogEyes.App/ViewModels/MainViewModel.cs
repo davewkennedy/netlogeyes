@@ -20,6 +20,8 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly AppSettings _settings;
     private int _refreshVersion;
     private bool _starting = true;
+    private int _batch;
+    private bool _batchChanged, _batchSave;
 
     public MainViewModel(DataService data, AppSettings settings)
     {
@@ -29,17 +31,47 @@ public sealed partial class MainViewModel : ObservableObject
         _useUtc = settings.UseUtc;
         _isLight = settings.Theme == "Light";
         _selectedRange = Ranges.FirstOrDefault(r => r.Days == settings.RangeDays) ?? Ranges[1];
+        Audience = new AudienceViewModel(this, data);
+        Bots = new BotsViewModel(this, data);
+        RawLog = new RawLogViewModel(this, data, settings);
         ApplyTheme();
     }
 
+    public AudienceViewModel Audience { get; }
+    public BotsViewModel Bots { get; }
+    public RawLogViewModel RawLog { get; }
+
     // ---------------------------------------------------------------- pages
 
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsSources))]
-    private string _page = "Overview";
-    public bool IsOverview => Page == "Overview";
-    public bool IsSources => Page == "Sources";
-    [RelayCommand] private void ShowOverview() => Page = "Overview";
-    [RelayCommand] private void ShowSources() => Page = "Sources";
+    public const string OverviewPage = "Overview", AudiencePage = "Audience", BotsPage = "Bots",
+        RawLogPage = "Raw log", SourcesPage = "Sources";
+    private static readonly string[] DataPages = { OverviewPage, AudiencePage, BotsPage, RawLogPage };
+    private readonly HashSet<string> _stale = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsBots), nameof(IsRawLog),
+        nameof(IsSources), nameof(IsDataPage))]
+    private string _page = OverviewPage;
+
+    public bool IsOverview => Page == OverviewPage;
+    public bool IsAudience => Page == AudiencePage;
+    public bool IsBots => Page == BotsPage;
+    public bool IsRawLog => Page == RawLogPage;
+    public bool IsSources => Page == SourcesPage;
+    /// <summary>Pages that share the top bar and filter chips.</summary>
+    public bool IsDataPage => !IsSources;
+
+    [RelayCommand] private void ShowOverview() => Page = OverviewPage;
+    [RelayCommand] private void ShowAudience() => Page = AudiencePage;
+    [RelayCommand] private void ShowBots() => Page = BotsPage;
+    [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
+    [RelayCommand] private void ShowSources() => Page = SourcesPage;
+
+    partial void OnPageChanged(string value)
+    {
+        // Screens refresh when shown; ones changed while hidden catch up now.
+        if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion);
+    }
 
     // -------------------------------------------------------------- display
 
@@ -54,7 +86,7 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _useUtc;
     [ObservableProperty] private bool _isLight;
 
-    partial void OnSelectedRangeChanged(RangeOption value) { _settings.RangeDays = value.Days; Refresh(); }
+    partial void OnSelectedRangeChanged(RangeOption value) { _settings.RangeDays = value.Days; RawLog?.FiltersChanged(); Refresh(); }
     partial void OnPeopleOnlyChanged(bool value) { _settings.PeopleOnly = value; Refresh(); }
     partial void OnUseUtcChanged(bool value) { _settings.UseUtc = value; Refresh(); }
     partial void OnIsLightChanged(bool value) { _settings.Theme = value ? "Light" : "Dark"; ApplyTheme(); }
@@ -66,7 +98,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public string ZoneText => UseUtc ? "Times in UTC" : $"Times in {TimeZoneInfo.Local.StandardName}";
-    private TimeZoneInfo Zone => UseUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
+    public TimeZoneInfo Zone => UseUtc ? TimeZoneInfo.Utc : TimeZoneInfo.Local;
 
     // ---------------------------------------------------------------- sites
 
@@ -118,18 +150,57 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Right-click "Show only this" / "Hide this" from any panel.</summary>
-    public void AddFilter(FilterField field, string value, FilterAction action)
+    public void AddFilter(FilterField field, string value, FilterAction action) =>
+        AddFilter(field, value, action, FilterScope.Everywhere);
+
+    /// <summary>Adds a This session filter with the given scope (REQUIREMENTS 8.6.1, 8.7).</summary>
+    public void AddFilter(FilterField field, string value, FilterAction action, FilterScope scope)
     {
-        var f = new FilterDefinition { Field = field, Value = value, Action = action };
+        var f = new FilterDefinition { Field = field, Value = value, Action = action, Scope = scope };
         var same = Filters.FirstOrDefault(c => c.Filter.SameTarget(f));
         if (same is not null)
         {
             // The opposite action on the same value replaces it.
-            if (same.Filter.Action == action) { same.Enabled = true; return; }
+            if (same.Filter.Action == action && same.Filter.Scope == scope) { same.Enabled = true; return; }
             Filters.Remove(same);
         }
         Filters.Add(new FilterChip(f, this));
         FiltersChanged(saveFile: same?.IsSaved == true);
+    }
+
+    /// <summary>
+    /// Sets one field's filters to exactly <paramref name="wanted"/> (the raw
+    /// log's autofilter). Matching filters are kept, other session filters on
+    /// the field are removed, and saved ones are turned off for this session
+    /// (the file isn't changed, REQUIREMENTS 8.6.5). New ones are This session.
+    /// </summary>
+    public void SetFieldFilters(FilterField field, IReadOnlyCollection<(string Value, FilterAction Action)> wanted,
+        FilterScope scope)
+    {
+        var todo = wanted.ToList();
+        BeginBatch();
+        try
+        {
+            foreach (var chip in Filters.Where(c => c.Filter.Field == field).ToList())
+            {
+                int i = todo.FindIndex(w => w.Action == chip.Filter.Action
+                    && string.Equals(w.Value, chip.Filter.Value, StringComparison.OrdinalIgnoreCase));
+                if (i >= 0 && chip.Filter.Scope == scope)
+                {
+                    chip.Enabled = true;
+                    todo.RemoveAt(i);
+                }
+                else if (chip.IsSession) Filters.Remove(chip);
+                else chip.Enabled = false;
+            }
+            foreach (var (value, action) in todo)
+                Filters.Add(new FilterChip(new FilterDefinition { Field = field, Value = value, Action = action, Scope = scope }, this));
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
     }
 
     public void RemoveFilter(FilterChip chip)
@@ -148,20 +219,57 @@ public sealed partial class MainViewModel : ObservableObject
         FiltersChanged(saveFile: true);
     }
 
+    /// <summary>Everywhere or Raw log only (REQUIREMENTS 8.7.4).</summary>
+    public void SetScope(FilterChip chip, FilterScope scope)
+    {
+        if (chip.Filter.Scope == scope) return;
+        var f = chip.Filter.Clone();
+        f.Scope = scope;
+        f.Enabled = chip.Enabled;
+        int i = Filters.IndexOf(chip);
+        Filters[i] = new FilterChip(f, this);
+        FiltersChanged(saveFile: chip.IsSaved);
+    }
+
     [RelayCommand]
     private void ClearSessionFilters()
     {
-        foreach (var c in Filters.Where(c => c.IsSession).ToList()) Filters.Remove(c);
-        foreach (var c in Filters.Where(c => c.Filter.Lifetime == FilterLifetime.OnDemand)) c.Enabled = false;
-        FiltersChanged(saveFile: false);
+        BeginBatch();
+        try
+        {
+            foreach (var c in Filters.Where(c => c.IsSession).ToList()) Filters.Remove(c);
+            foreach (var c in Filters.Where(c => c.Filter.Lifetime == FilterLifetime.OnDemand)) c.Enabled = false;
+            FiltersChanged(saveFile: false);
+        }
+        finally
+        {
+            EndBatch();
+        }
     }
 
     public void FiltersChanged(bool saveFile)
     {
+        if (_batch > 0)
+        {
+            _batchChanged = true;
+            _batchSave |= saveFile;
+            return;
+        }
         if (saveFile) SaveFilterFile();
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(ExcludedAddresses));
+        RawLog.FiltersChanged();
         Refresh();
+    }
+
+    private void BeginBatch() => _batch++;
+
+    private void EndBatch()
+    {
+        if (--_batch > 0 || !_batchChanged) return;
+        bool save = _batchSave;
+        _batchChanged = _batchSave = false;
+        FiltersChanged(save);
     }
 
     // ------------------------------------------------- excluded addresses
@@ -271,9 +379,10 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task StartAsync()
     {
         LoadFilterFile();
+        RawLog.FiltersChanged();
         await ReloadSitesAsync(_settings.Site);
         _starting = false;
-        if (SelectedSite is null) Page = "Sources";
+        if (SelectedSite is null) Page = SourcesPage;
         Refresh();
         // Pick up lines written since last time (REQUIREMENTS 5).
         if (LogSources.Count > 0) await ImportAllAsync();
@@ -281,41 +390,66 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ------------------------------------------------------------ refresh
 
+    /// <summary>The scope every screen queries with, captured now (UI thread). Null = no site.</summary>
+    public ScopeInputs? CaptureScope() => SelectedSite is { } site
+        ? new ScopeInputs(site, Filters.Select(c => c.Filter.Clone()).ToList(), Zone, SelectedRange.Days, PeopleOnly)
+        : null;
+
+    /// <summary>Recalculates the screen on show; the others when they are next shown (REQUIREMENTS 8.5).</summary>
     [RelayCommand]
-    private void Refresh()
+    public void Refresh()
     {
         if (_starting) return;
         OnPropertyChanged(nameof(ZoneText));
-        _ = RefreshAsync(++_refreshVersion);
+        int version = ++_refreshVersion;
+        _stale.Clear();
+        foreach (var p in DataPages) if (p != Page) _stale.Add(p);
+        _ = RefreshPageAsync(Page, version);
     }
 
-    private sealed record Snapshot(string RangeText, IReadOnlyList<Kpi> Kpis, IReadOnlyList<DayCount> Days,
+    /// <summary>For the screenshot tool: refreshes the current page and waits for it.</summary>
+    public Task RefreshNowAsync()
+    {
+        _stale.Remove(Page);
+        return RefreshPageAsync(Page, ++_refreshVersion);
+    }
+
+    private async Task RefreshPageAsync(string page, int version)
+    {
+        if (page == SourcesPage) return;
+        var inputs = CaptureScope();
+        if (inputs is null) { HasData = false; return; }
+        Status = "Working...";
+        var info = await _data.RunAsync(d => ScopeInfo.Resolve(d, inputs));
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (version != _refreshVersion) return;
+            HasData = info is not null;
+            if (info is not null) RangeText = info.RangeText;
+        });
+        if (info is not null)
+        {
+            switch (page)
+            {
+                case OverviewPage: await RefreshOverviewAsync(info, version); break;
+                case AudiencePage: await Audience.RefreshAsync(info); break;
+                case BotsPage: await Bots.RefreshAsync(info); break;
+                case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
+            }
+        }
+        await Dispatcher.UIThread.InvokeAsync(() => { if (version == _refreshVersion) Status = ""; });
+    }
+
+    private sealed record Snapshot(IReadOnlyList<Kpi> Kpis, IReadOnlyList<DayCount> Days,
         IReadOnlyList<Ranked> Pages, IReadOnlyList<Ranked> Sources, IReadOnlyList<Ranked> Referrers,
         IReadOnlyList<Ranked> Browsers, IReadOnlyList<Ranked> Systems, IReadOnlyList<Ranked> Devices);
 
-    private async Task RefreshAsync(int version)
+    private async Task RefreshOverviewAsync(ScopeInfo info, int version)
     {
-        var site = SelectedSite;
-        if (site is null) { HasData = false; return; }
-        var filters = Filters.Select(c => c.Filter.Clone()).ToList();
-        var zone = Zone;
-        int rangeDays = SelectedRange.Days;
-        bool people = PeopleOnly;
-        Status = "Working...";
-
+        bool people = info.Scope.PeopleOnly;
         var snap = await _data.RunAsync(d =>
         {
-            var range = d.Analytics.DataRange(site.Id);
-            if (range is null) return null;
-            var lastLocal = TimeZoneInfo.ConvertTimeFromUtc(range.Value.Last, zone);
-            var lastDay = DateOnly.FromDateTime(lastLocal);
-            var firstDay = rangeDays > 0
-                ? lastDay.AddDays(-(rangeDays - 1))
-                : DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(range.Value.First, zone));
-            var fromUtc = TimeZoneInfo.ConvertTimeToUtc(firstDay.ToDateTime(TimeOnly.MinValue), zone);
-            var toUtc = TimeZoneInfo.ConvertTimeToUtc(lastDay.AddDays(1).ToDateTime(TimeOnly.MinValue), zone);
-            var q = new QueryScope { SiteId = site.Id, FromUtc = fromUtc, ToUtc = toUtc, PeopleOnly = people, Filters = filters };
-
+            var q = info.Scope;
             var t = d.Analytics.Totals(q);
             var kpis = new List<Kpi>
             {
@@ -326,11 +460,9 @@ public sealed partial class MainViewModel : ObservableObject
                 new("Bot traffic", t.BotShare.ToString("P0"), people ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
                 new("Errors", t.ErrorRate.ToString("P1"), $"{t.Errors:N0} requests" + (t.ProbeErrors > 0 ? $", {t.ProbeErrors:N0} from bots" : "")),
             };
-            int span = lastDay.DayNumber - firstDay.DayNumber + 1;
             return new Snapshot(
-                $"{firstDay:MMM d, yyyy} to {lastDay:MMM d, yyyy} ({span:N0} days)",
                 kpis,
-                d.Analytics.VisitsPerDay(q, zone, firstDay, lastDay),
+                d.Analytics.VisitsPerDay(q, info.Zone, info.FirstDay, info.LastDay),
                 d.Analytics.TopPages(q, 12),
                 d.Analytics.Sources(q, 10),
                 d.Analytics.ReferrerHosts(q, 10),
@@ -342,24 +474,14 @@ public sealed partial class MainViewModel : ObservableObject
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _refreshVersion) return; // a newer refresh is on its way
-            HasData = snap is not null;
-            Status = "";
-            if (snap is null) return;
-            RangeText = snap.RangeText;
             Kpis = snap.Kpis;
             Days = snap.Days;
-            TopPages.Rows = Rows(snap.Pages, FilterField.Page);
-            SourcesPanel.Rows = Rows(snap.Sources, FilterField.ReferrerGroup);
-            Referrers.Rows = Rows(snap.Referrers, FilterField.ReferrerHost);
-            Browsers.Rows = Rows(snap.Browsers, FilterField.Browser);
-            Systems.Rows = Rows(snap.Systems, FilterField.Os);
-            Devices.Rows = Rows(snap.Devices, FilterField.Device);
+            TopPages.Set(snap.Pages, FilterField.Page, AddFilter);
+            SourcesPanel.Set(snap.Sources, FilterField.ReferrerGroup, AddFilter);
+            Referrers.Set(snap.Referrers, FilterField.ReferrerHost, AddFilter);
+            Browsers.Set(snap.Browsers, FilterField.Browser, AddFilter);
+            Systems.Set(snap.Systems, FilterField.Os, AddFilter);
+            Devices.Set(snap.Devices, FilterField.Device, AddFilter);
         });
-    }
-
-    private IReadOnlyList<RankedRow> Rows(IReadOnlyList<Ranked> items, FilterField field)
-    {
-        long max = items.Count == 0 ? 0 : items.Max(i => i.Count);
-        return items.Select(i => new RankedRow(i.Name, i.Count, max, field, AddFilter)).ToList();
     }
 }

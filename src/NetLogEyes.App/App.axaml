@@ -1,5 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
              x:Class="NetLogEyes.App.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
@@ -22,6 +23,15 @@
           <SolidColorBrush x:Key="WarnBgBrush" Color="#3A2A12"/>
           <SolidColorBrush x:Key="WarnFgBrush" Color="#F5C784"/>
           <SolidColorBrush x:Key="HoverBrush" Color="#1F2733"/>
+          <SolidColorBrush x:Key="ErrBrush" Color="#F87171"/>
+          <SolidColorBrush x:Key="LikelyBrush" Color="#C792EA"/>
+          <SolidColorBrush x:Key="UnsureBrush" Color="#8B95A5"/>
+          <SolidColorBrush x:Key="PersonBgBrush" Color="#123430"/>
+          <SolidColorBrush x:Key="KnownBgBrush" Color="#3A2416"/>
+          <SolidColorBrush x:Key="LikelyBgBrush" Color="#2E1F3D"/>
+          <SolidColorBrush x:Key="UnsureBgBrush" Color="#262C36"/>
+          <SolidColorBrush x:Key="CodeBgBrush" Color="#0B0E13"/>
+          <SolidColorBrush x:Key="KnownFgBrush" Color="#F4A26B"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="BgBrush" Color="#F7F8FA"/>
@@ -39,6 +49,15 @@
           <SolidColorBrush x:Key="WarnBgBrush" Color="#FFF4E0"/>
           <SolidColorBrush x:Key="WarnFgBrush" Color="#8A5A00"/>
           <SolidColorBrush x:Key="HoverBrush" Color="#EEF6F5"/>
+          <SolidColorBrush x:Key="ErrBrush" Color="#C0352B"/>
+          <SolidColorBrush x:Key="LikelyBrush" Color="#8E44AD"/>
+          <SolidColorBrush x:Key="UnsureBrush" Color="#5B6573"/>
+          <SolidColorBrush x:Key="PersonBgBrush" Color="#DDF3F0"/>
+          <SolidColorBrush x:Key="KnownBgBrush" Color="#FDEBDD"/>
+          <SolidColorBrush x:Key="LikelyBgBrush" Color="#F1E6FB"/>
+          <SolidColorBrush x:Key="UnsureBgBrush" Color="#EEF1F5"/>
+          <SolidColorBrush x:Key="CodeBgBrush" Color="#F1F3F6"/>
+          <SolidColorBrush x:Key="KnownFgBrush" Color="#B4561A"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -99,5 +118,133 @@
     <Style Selector="Border.row:pointerover">
       <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
     </Style>
+
+    <!-- Page title, table headings, code. -->
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontSize" Value="22"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.th">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.td">
+      <Setter Property="FontSize" Value="12.5"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+    <Style Selector="TextBlock.mono, SelectableTextBlock.mono">
+      <Setter Property="FontFamily" Value="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style Selector="Border.line">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+    </Style>
+    <Style Selector="Border.placeholder">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="Padding" Value="18,14"/>
+    </Style>
+
+    <!-- Status codes by class (REQUIREMENTS 10.8). -->
+    <Style Selector="TextBlock.s2"><Setter Property="Foreground" Value="{DynamicResource AccBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.s3"><Setter Property="Foreground" Value="{DynamicResource Acc2Brush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.s4"><Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.s5"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+
+    <!-- Labels as text and as pills. -->
+    <Style Selector="TextBlock.lunsure"><Setter Property="Foreground" Value="{DynamicResource UnsureBrush}"/></Style>
+    <Style Selector="TextBlock.llikely"><Setter Property="Foreground" Value="{DynamicResource LikelyBrush}"/></Style>
+    <Style Selector="TextBlock.lknown"><Setter Property="Foreground" Value="{DynamicResource KnownFgBrush}"/></Style>
+    <Style Selector="Border.pill">
+      <Setter Property="CornerRadius" Value="10"/>
+      <Setter Property="Padding" Value="9,2"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource PersonBgBrush}"/>
+    </Style>
+    <Style Selector="Border.pill > TextBlock">
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="Border.pill.unsure"><Setter Property="Background" Value="{DynamicResource UnsureBgBrush}"/></Style>
+    <Style Selector="Border.pill.unsure > TextBlock"><Setter Property="Foreground" Value="{DynamicResource UnsureBrush}"/></Style>
+    <Style Selector="Border.pill.likely"><Setter Property="Background" Value="{DynamicResource LikelyBgBrush}"/></Style>
+    <Style Selector="Border.pill.likely > TextBlock"><Setter Property="Foreground" Value="{DynamicResource LikelyBrush}"/></Style>
+    <Style Selector="Border.pill.known"><Setter Property="Background" Value="{DynamicResource KnownBgBrush}"/></Style>
+    <Style Selector="Border.pill.known > TextBlock"><Setter Property="Foreground" Value="{DynamicResource KnownFgBrush}"/></Style>
+
+    <!-- Label tiles on the Bots screen: a coloured top edge. -->
+    <Style Selector="Border.tile">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+      <Setter Property="ClipToBounds" Value="True"/>
+      <Setter Property="Cursor" Value="Hand"/>
+    </Style>
+    <Style Selector="Border.tile:pointerover"><Setter Property="Background" Value="{DynamicResource HoverBrush}"/></Style>
+    <Style Selector="Border.strip">
+      <Setter Property="Height" Value="3"/>
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="Border.strip.known"><Setter Property="Background" Value="{DynamicResource BotBrush}"/></Style>
+    <Style Selector="Border.strip.likely"><Setter Property="Background" Value="{DynamicResource LikelyBrush}"/></Style>
+    <Style Selector="Border.strip.unsure"><Setter Property="Background" Value="{DynamicResource UnsureBrush}"/></Style>
+
+    <!-- Swatches for split bars. -->
+    <Style Selector="Border.sw0"><Setter Property="Background" Value="{DynamicResource AccBrush}"/></Style>
+    <Style Selector="Border.sw1"><Setter Property="Background" Value="{DynamicResource Acc2Brush}"/></Style>
+    <Style Selector="Border.sw2"><Setter Property="Background" Value="{DynamicResource UnsureBrush}"/></Style>
+
+    <!-- Right-click menus built from MenuChoice items. -->
+    <Style Selector="ContextMenu.choices MenuItem" x:DataType="vm:MenuChoice">
+      <Setter Property="Header" Value="{Binding Header}"/>
+      <Setter Property="Command" Value="{Binding Command}"/>
+      <Setter Property="IsEnabled" Value="{Binding IsEnabled}"/>
+    </Style>
   </Application.Styles>
+
+  <Application.DataTemplates>
+    <!-- A ranked panel: title, then rows with a proportional bar. Right-click a row to filter. -->
+    <DataTemplate DataType="vm:RankedPanel">
+      <Border Classes="panel">
+        <DockPanel>
+          <DockPanel DockPanel.Dock="Top">
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Unit}"/>
+            <TextBlock Classes="h" Text="{Binding Title}"/>
+          </DockPanel>
+          <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding EmptyText}"
+                     IsVisible="{Binding IsEmpty}"/>
+          <ItemsControl ItemsSource="{Binding Rows}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:RankedRow">
+                <Border Classes="row" Background="Transparent" CornerRadius="4" Padding="6,3"
+                        ToolTip.Tip="{Binding ToolTip}">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <Border HorizontalAlignment="Left" Width="{Binding BarWidth}" Height="18"
+                            CornerRadius="3" Background="{DynamicResource RowBrush}"/>
+                    <TextBlock Margin="6,0" VerticalAlignment="Center" Text="{Binding Name}"
+                               TextTrimming="CharacterEllipsis" FontSize="12.5"
+                               Foreground="{DynamicResource TextBrush}"/>
+                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="{Binding CountText}"
+                               FontSize="12.5" Foreground="{DynamicResource MutedBrush}" Margin="8,0,0,0"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </DockPanel>
+      </Border>
+    </DataTemplate>
+  </Application.DataTemplates>
 </Application>

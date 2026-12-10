@@ -1,0 +1,156 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.BotsView"
+             x:DataType="vm:BotsViewModel">
+  <!-- Bots (REQUIREMENTS 7): docs/concept-mockups/png/03-bots.png -->
+  <ScrollViewer Padding="0,0,0,20">
+    <StackPanel Spacing="12">
+      <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,5" IsVisible="{Binding PeopleOnlyNote}">
+        <TextBlock Foreground="{DynamicResource WarnFgBrush}" FontSize="12" TextWrapping="Wrap"
+                   Text="People only is on, but this screen still shows bots: that's what it's for. Other filters apply."/>
+      </Border>
+
+      <!-- Label tiles -->
+      <TextBlock Classes="muted" Text="Label counts are not available yet." IsVisible="{Binding TilesUnavailable}"/>
+      <ItemsControl ItemsSource="{Binding Tiles}" IsVisible="{Binding !TilesUnavailable}">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate DataType="vm:LabelTile">
+            <Border Classes="tile" Margin="0,0,10,0" Tapped="Tile_Tapped"
+                    ToolTip.Tip="Click to list these visitors; right-click to filter every screen">
+              <Border.ContextMenu>
+                <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+              </Border.ContextMenu>
+              <DockPanel>
+                <Border DockPanel.Dock="Top" Classes="strip" Classes.known="{Binding IsKnown}"
+                        Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}"/>
+                <StackPanel Spacing="1" Margin="14,8,14,10">
+                  <TextBlock Classes="muted" Text="{Binding LabelText}"/>
+                  <TextBlock Classes="kpi" Text="{Binding Share}"/>
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding Blurb}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Classes="muted" FontSize="11" Text="{Binding Counts}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+
+      <!-- Top bots, reasons -->
+      <Grid ColumnDefinitions="3*,12,2*">
+        <Border Classes="panel" VerticalAlignment="Top">
+          <StackPanel Spacing="4">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="right-click to filter"/>
+              <TextBlock Classes="h" Text="Top bots"/>
+            </DockPanel>
+            <TextBlock Classes="muted" Text="{Binding TopBotsEmptyText}" IsVisible="{Binding TopBotsEmpty}"/>
+            <Grid ColumnDefinitions="*,96,70,80,96" Margin="6,0" IsVisible="{Binding !TopBotsEmpty}">
+              <TextBlock Classes="th" Text="Name"/>
+              <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
+              <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
+              <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+              <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+            </Grid>
+            <ItemsControl ItemsSource="{Binding TopBots}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:BotItem">
+                  <Border Classes="row line" Background="Transparent" Padding="6,5">
+                    <Border.ContextMenu>
+                      <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                    </Border.ContextMenu>
+                    <Grid ColumnDefinitions="*,96,70,80,96">
+                      <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
+                      <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
+                              Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                        <TextBlock Text="{Binding LabelText}"/>
+                      </Border>
+                      <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
+                      <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                      <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
+                                 VerticalAlignment="Center"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+        <ContentControl Grid.Column="2" Content="{Binding Reasons}" VerticalAlignment="Top"/>
+      </Grid>
+
+      <!-- Visitors with label, reason and override (7.2, 7.3) -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding ListOptions}" SelectedItem="{Binding ListFilter}"
+                      MinWidth="160">
+              <ComboBox.ItemTemplate>
+                <DataTemplate DataType="vm:VisitorListOption">
+                  <TextBlock Text="{Binding Text}"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <StackPanel>
+              <TextBlock Classes="h" Margin="0" Text="Who's visiting, and why we think so"/>
+              <TextBlock Classes="muted" TextWrapping="Wrap"
+                         Text="Right-click a visitor for Show only / Hide. Change the label with Override; your choice is saved and used on every screen."/>
+            </StackPanel>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0"/>
+          <TextBlock Classes="muted" Text="{Binding VisitorsEmptyText}" IsVisible="{Binding VisitorsEmpty}" Margin="0,6"/>
+          <Grid ColumnDefinitions="2*,100,3*,76,60,96,124" Margin="6,6,6,0" IsVisible="{Binding !VisitorsEmpty}">
+            <TextBlock Classes="th" Text="Visitor"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Why"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="4" Classes="th" Text="Pages" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="6" Classes="th" Text="Override" Margin="14,0,0,0"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Visitors}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:VisitorItem">
+                <Border Classes="row line" Background="Transparent" Padding="6,6">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="2*,100,3*,76,60,96,124">
+                    <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding AgentToolTip}">
+                      <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
+                      <TextBlock Classes="mono" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="{Binding Ip}"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
+                            Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                      <TextBlock Text="{Binding LabelText}"/>
+                    </Border>
+                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding Reason}" TextWrapping="Wrap"
+                               TextTrimming="None" Margin="0,0,10,0"/>
+                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="4" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
+                               VerticalAlignment="Center"/>
+                    <ComboBox Grid.Column="6" Margin="14,0,0,0" MinWidth="108" ItemsSource="{Binding Options}"
+                              SelectedItem="{Binding Override}" VerticalAlignment="Center"
+                              ToolTip.Tip="Auto = NetLogEyes decides. Any other choice is saved and overrides it.">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate DataType="vm:OverrideOption">
+                          <TextBlock Text="{Binding Text}"/>
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="More visitors" Command="{Binding LoadMoreCommand}" IsVisible="{Binding CanLoadMore}"
+                  HorizontalAlignment="Right" Margin="0,8,0,0"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
