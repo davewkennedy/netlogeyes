@@ -74,7 +74,10 @@ Analysis/RecentAddresses.cs (stubs).
 [done] Dale: Core fixes (be7fbe6): CSV guard on every text cell, IP
        filter validation, CSV BOM, PDF nits, exact pin, hostile test lines.
        273 tests.
-[wip ] Bobby: App fixes incl. shutdown + single instance.
+[done] Bobby: App fixes (55391e2): shutdown within 5 s, .part cleanup,
+       single instance per database, app.log, import edge cases, PDF
+       caps. Milestone 3 CLOSED 2026-12-10 (main 1b2da53).
+       To try by hand: start two copies; the second should hand over.
 
 Milestone 4 - Settings and polish                                 IN PROGRESS
 -----------------------------------------------------------------------------
@@ -86,7 +89,7 @@ and we can review later." Judgement calls are logged here for review.
        IP sort; raw-log time range (10.9.6); unknown fields (10.2) or a
        plan; tools/publish.sh for self-contained win-x64/linux-x64 builds
        (local only, no releases).
-[todo] Bobby: Settings screen (theme Dark/Light/Match Windows, time zone
+[wip ] Bobby: Settings screen (theme Dark/Light/Match Windows, time zone
        Local/UTC/chosen, default scope, mask IPs), time picker, columns
        for unknown fields, masking on screen everywhere.
 [todo] Peggy: final review of the whole app.
