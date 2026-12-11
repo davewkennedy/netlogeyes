@@ -1133,7 +1133,127 @@ void RealInputChecks()
         "Back to the default columns resets the widths too");
     CloseMenus();
     PagesChecks();
+    ControlsSweep();
 }
+
+// Every screen: a real click on each drop-down, tick box, switch and text
+// box does only its own job. It never also filters (a row's click), clears
+// the filters (a click on empty space) or toggles twice (David found the
+// Bots Override drop-down filtering its row, 2026-12-10). Buttons are left
+// out: they run actions, and Button marks its press handled anyway.
+void ControlsSweep()
+{
+    var pages = new (string Name, Action Show)[]
+    {
+        ("Overview", () => vm.ShowOverviewCommand.Execute(null)), ("Audience", () => vm.ShowAudienceCommand.Execute(null)),
+        ("Pages", () => vm.ShowPagesCommand.Execute(null)), ("Errors", () => vm.ShowErrorsCommand.Execute(null)),
+        ("Bots", () => vm.ShowBotsCommand.Execute(null)), ("Raw log", () => vm.ShowRawLogCommand.Execute(null)),
+        ("Filters", () => vm.ShowFiltersCommand.Execute(null)), ("Log sources", () => vm.ShowSourcesCommand.Execute(null)),
+        ("Settings", () => vm.ShowSettingsCommand.Execute(null)),
+    };
+    int tried = 0, skipped = 0;
+    var problems = new List<string>();
+    foreach (var (name, show) in pages)
+    {
+        CloseMenus();
+        vm.ClearAllFilters();
+        vm.AddFilter(NetLogEyes.Core.Filtering.FilterField.Page, "/sweep-check/", NetLogEyes.Core.Filtering.FilterAction.Hide);
+        Page(show);
+        Pump(vm.RefreshNowAsync(), 400);
+        var controls = win.GetVisualDescendants().OfType<Control>()
+            .Where(c => c is ComboBox or CheckBox or ToggleSwitch or TextBox && c.IsEffectivelyVisible && c.IsEffectivelyEnabled)
+            .ToList();
+        foreach (var c in controls)
+        {
+            if (!c.IsEffectivelyVisible || TopLevel.GetTopLevel(c) != win) continue;
+            c.BringIntoView();
+            Pump(ms: 120);
+            var mid = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), win);
+            if (mid is not { } p || c.Bounds.Width < 2 || win.InputHitTest(p) is not Visual hit
+                || !(hit == c || c.IsVisualAncestorOf(hit))) { skipped++; continue; }
+            string what = $"{name}: {c.GetType().Name} {DescribeControl(c)}";
+            string before = Chips();
+            bool undoBefore = vm.CanUndo;
+            tried++;
+            switch (c)
+            {
+                case ComboBox box:
+                    var picked = box.SelectedItem;
+                    ClickOn(box);
+                    Pump(ms: 150);
+                    bool opened = box.IsDropDownOpen;
+                    Press(Key.Escape);
+                    Pump(ms: 150);
+                    if (box.IsDropDownOpen) { box.IsDropDownOpen = false; Pump(ms: 100); }
+                    if (!opened) problems.Add(what + ": didn't open");
+                    if (!Equals(box.SelectedItem, picked)) problems.Add(what + ": choice changed without picking");
+                    break;
+                case Avalonia.Controls.Primitives.ToggleButton tick:   // CheckBox, ToggleSwitch
+                    var was = tick.IsChecked;
+                    var tickChip = tick.DataContext as FilterChip;   // read before: a redrawn box loses it
+                    ClickOn(tick);
+                    Pump(vm.RefreshNowAsync(), 150);
+                    if (tick.IsChecked == was) problems.Add(what + ": one click didn't change it (toggled twice?)");
+                    bool chipTick = tickChip is not null;
+                    string mid1 = Chips();
+                    if (!chipTick && mid1 != before) problems.Add($"{what}: filters changed: {before} -> {mid1}");
+                    if (chipTick)
+                    {
+                        // A filter's own on/off box: that filter, and nothing else, turns on or off.
+                        if (mid1 == before || mid1.Replace("off:", "") != before.Replace("off:", ""))
+                            problems.Add($"{what}: expected just that filter on/off: {before} -> {mid1}");
+                        var f0 = tickChip!.Filter;
+                        foreach (var chip in vm.Filters.Where(x => x.Filter.ToString() == f0.ToString())) chip.Enabled = was == true;
+                        Pump(vm.RefreshNowAsync(), 150);
+                        break;
+                    }
+                    if (TopLevel.GetTopLevel(tick) != win)
+                    {
+                        // Its row was redrawn by the change: put it back through its binding.
+                        Console.WriteLine("  sweep note: " + what + " was redrawn by its own click; clicking its new copy");
+                        var again = win.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ToggleButton>()
+                            .FirstOrDefault(t => t.GetType() == tick.GetType() && Equals(t.DataContext, tick.DataContext) && t.IsEffectivelyVisible);
+                        if (again is not null && again.IsChecked != was) ClickOn(again);
+                        Pump(vm.RefreshNowAsync(), 150);
+                        if (again is null || again.IsChecked != was) problems.Add(what + ": redrawn by its click and couldn't be put back");
+                        break;
+                    }
+                    ClickOn(tick);   // back as it was
+                    Pump(vm.RefreshNowAsync(), 150);
+                    if (tick.IsChecked != was) problems.Add(what + ": second click didn't put it back");
+                    break;
+                case TextBox text:
+                    ClickOn(text);
+                    Pump(ms: 100);
+                    if (!text.IsFocused) problems.Add(what + ": a click didn't focus it");
+                    break;
+            }
+            CloseMenus();
+            string after = Chips();
+            if (after != before) problems.Add($"{what}: filters changed: {before} -> {after}");
+            if (vm.CanUndo && !undoBefore) problems.Add(what + ": the click cleared the filters (empty space)");
+            if (after != before || vm.CanUndo != undoBefore)
+            {
+                // Put things back so one fault doesn't cascade.
+                vm.ClearAllFilters();
+                vm.AddFilter(NetLogEyes.Core.Filtering.FilterField.Page, "/sweep-check/", NetLogEyes.Core.Filtering.FilterAction.Hide);
+                Pump(vm.RefreshNowAsync(), 200);
+            }
+        }
+    }
+    foreach (var p in problems) Console.WriteLine("  sweep: " + p);
+    Check(problems.Count == 0 && tried >= 15,
+        $"every drop-down, tick box, switch and text box on every screen does only its own job ({tried} clicked, {skipped} not on screen, {problems.Count} problem(s))");
+    vm.ClearAllFilters();
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
+string DescribeControl(Control c) =>
+    c.Name ?? (ToolTip.GetTip(c) as string)?.Split('.')[0]
+    ?? (c as ContentControl)?.Content?.ToString()
+    ?? (c as TextBox)?.Watermark
+    ?? c.DataContext?.GetType().Name ?? "";
 
 // Pages & referrers: the panels fill, a click on a page shows it close up,
 // a right-click goes to its lines, and the PDF offers the screen's lists.
