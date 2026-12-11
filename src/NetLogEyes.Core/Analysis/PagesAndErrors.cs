@@ -26,7 +26,12 @@ public sealed record StatusCount(int Status, string Class, long Requests, long F
 public sealed record ErrorDay(DateOnly Day, long People4xx, long Bots4xx, long People5xx, long Bots5xx);
 
 /// <summary>A link on the site to a page that isn't there: the missing page and the page linking to it.</summary>
-public sealed record BrokenLink(string Page, string FromPage, long Count, DateTime LastSeenUtc);
+public sealed record BrokenLink(string Page, string FromPage, long Count, DateTime LastSeenUtc)
+{
+    /// <summary>The page also answered with 2xx or 3xx in the scope: a
+    /// one-off 404, not a broken link (only listed with includeFlaky).</summary>
+    public bool Flaky { get; init; }
+}
 
 /// <summary>5xx answers for one page.</summary>
 public sealed record ServerErrorRow(
@@ -216,25 +221,38 @@ public sealed partial class Analytics
 
     /// <summary>
     /// 404s that came from a link on the site itself (the referrer is one of
-    /// its own hosts): the broken links worth fixing, by missing page and
-    /// the page linking to it.
+    /// its own hosts), by missing page and the page linking to it: the broken
+    /// links worth fixing. A page that also answered with 2xx or 3xx in the
+    /// scope's dates isn't missing, so its 404s are one-offs and are left
+    /// out, unless includeFlaky (then they are listed with Flaky set).
     /// </summary>
-    public IReadOnlyList<BrokenLink> BrokenLinks(QueryScope q, int limit)
+    /// <remarks>
+    /// "Answered" ignores the scope's filters (people only, hidden pages and
+    /// so on): a page that bots fetched fine still exists.
+    /// </remarks>
+    public IReadOnlyList<BrokenLink> BrokenLinks(QueryScope q, int limit, bool includeFlaky = false)
     {
         var (where, args) = new FilterSql(_store).Where(q);
         where = FilterSql.InsertJoins(where, "JOIN sites bs ON bs.id = r.site_id JOIN referers brf ON brf.id = r.referer_id");
         using var cmd = _store.Cmd($"""
-            SELECT u.text, rr.text, g.n, g.last FROM (
+            WITH g AS (
                 SELECT r.uri_id AS k, r.referer_id AS ref, COUNT(*) AS n, MAX(r.ts) AS last
                 {where} AND r.status = 404 AND {OwnHostOf("bs", "brf")}
-                GROUP BY k, ref ORDER BY n DESC, last DESC LIMIT @limit
-            ) g JOIN uris u ON u.id = g.k JOIN referers rr ON rr.id = g.ref
-            ORDER BY g.n DESC, g.last DESC, u.text
-            """, ("@limit", limit));
+                GROUP BY k, ref),
+            ok AS (
+                SELECT DISTINCT o.uri_id AS k FROM requests o
+                WHERE o.site_id = @site AND o.ts >= @from AND o.ts < @to
+                  AND o.status BETWEEN 200 AND 399 AND o.uri_id IN (SELECT k FROM g))
+            SELECT u.text, rr.text, g.n, g.last, g.k IN (SELECT k FROM ok) AS flaky
+            FROM g JOIN uris u ON u.id = g.k JOIN referers rr ON rr.id = g.ref
+            WHERE @flaky OR g.k NOT IN (SELECT k FROM ok)
+            ORDER BY g.n DESC, g.last DESC, u.text LIMIT @limit
+            """, ("@limit", limit), ("@flaky", includeFlaky ? 1 : 0));
         FilterSql.Bind(cmd, args);
         var list = new List<BrokenLink>();
         using var r = cmd.ExecuteReader();
-        while (r.Read()) list.Add(new BrokenLink(r.GetString(0), r.GetString(1), r.GetInt64(2), Utc(r.GetInt64(3))));
+        while (r.Read())
+            list.Add(new BrokenLink(r.GetString(0), r.GetString(1), r.GetInt64(2), Utc(r.GetInt64(3))) { Flaky = r.GetInt64(4) == 1 });
         return list;
     }
 

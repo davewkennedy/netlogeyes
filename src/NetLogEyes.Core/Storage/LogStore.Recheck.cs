@@ -4,7 +4,12 @@ using NetLogEyes.Core.Analysis;
 namespace NetLogEyes.Core.Storage;
 
 public sealed record RecheckProgress(string Step, long Done, long Total);
-public sealed record RecheckResult(long RequestsChanged, int AgentsChanged, int VisitorsRechecked, TimeSpan Elapsed);
+public sealed record RecheckResult(long RequestsChanged, int AgentsChanged, int VisitorsRechecked, TimeSpan Elapsed)
+{
+    /// <summary>Something the user should know (for now: not enough disk
+    /// space to rebuild the tables after an upgrade), or null.</summary>
+    public string? Warning { get; init; }
+}
 
 // Bringing stored data up to the current rules. What a request is (page,
 // asset, probe), what an agent is, and who is a bot are all decided at
@@ -54,6 +59,7 @@ public sealed partial class LogStore
         // Marked unchecked first, so a stop part-way is never taken as done.
         SetRulesVersion(siteId, 0);
 
+        string? warning = RebuildTables(progress, ct);
         int agents = RecheckAgents(progress, ct);
         long requests = RecheckRequests(siteId, progress, ct);
         int visitors = RecheckVisitors(siteId, progress, ct);
@@ -63,7 +69,7 @@ public sealed partial class LogStore
         DetectOwnHosts(siteId);
         SetRulesVersion(siteId, RulesVersion);
         progress?.Report(new RecheckProgress("Done", 1, 1));
-        return new RecheckResult(requests, agents, visitors, sw.Elapsed);
+        return new RecheckResult(requests, agents, visitors, sw.Elapsed) { Warning = warning };
     }
 
     // Agents are shared by all sites; there are few of them (thousands, not
