@@ -196,7 +196,7 @@
               </StackPanel>
             </Border>
 
-            <TextBlock x:Name="ListMessage" Text="{Binding Message}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+            <TextBlock x:Name="ListMessage" Text="{Binding MessageShown}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
                        IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
             <TextBlock Classes="muted" Text="Last seen, requests and labels are not available yet." TextWrapping="Wrap"
                        IsVisible="{Binding SummariesUnavailable}"/>
@@ -229,13 +229,14 @@
                     <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" VerticalAlignment="Center"
                               ToolTip.Tip="Tick two to compare"/>
                     <StackPanel Grid.Column="1" Spacing="0">
-                      <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Classes="td" Text="{Binding NameShown}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <Border Classes="pill likely" IsVisible="{Binding IsNew}" VerticalAlignment="Center"
-                                ToolTip.Tip="Active since you last opened it">
+                      <!-- Left-aligned: the pill sits by the name, and a long name trims rather than run into Last seen. -->
+                      <DockPanel HorizontalAlignment="Left">
+                        <Border DockPanel.Dock="Right" Classes="pill likely" IsVisible="{Binding IsNew}" VerticalAlignment="Center"
+                                Margin="6,0,0,0" ToolTip.Tip="Active since you last opened it">
                           <TextBlock Text="new"/>
                         </Border>
-                      </StackPanel>
+                        <TextBlock Classes="td" Text="{Binding NameShown}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      </DockPanel>
                       <TextBlock Classes="muted mono" FontSize="11" Text="{Binding AddressShown}" IsVisible="{Binding HasName}"/>
                       <TextBlock Classes="muted" FontSize="11" Text="{Binding Group}"
                                  IsVisible="{Binding Group, Converter={x:Static ObjectConverters.IsNotNull}}"/>
@@ -270,9 +271,17 @@
                   <Button x:Name="OverviewTab" Classes="tab" Content="Overview" Classes.on="{Binding !ShowLines}" Command="{Binding ShowOverviewCommand}"/>
                   <Button x:Name="LinesTab" Classes="tab" Content="Raw lines" Classes.on="{Binding ShowLines}" Command="{Binding ShowRawLinesCommand}"/>
                 </StackPanel>
-                <CheckBox x:Name="ApplyFilters" IsChecked="{Binding ApplyFilters}" VerticalAlignment="Center">
-                  <TextBlock Text="Apply my filters"/>
-                </CheckBox>
+                <WrapPanel Orientation="Horizontal">
+                  <CheckBox x:Name="ApplyFilters" IsChecked="{Binding ApplyFilters}" VerticalAlignment="Center" Margin="0,0,18,0">
+                    <TextBlock Text="Apply my filters"/>
+                  </CheckBox>
+                  <!-- 14.17.3: a banner after an import when this entry is back. -->
+                  <CheckBox x:Name="AlertToggle" VerticalAlignment="Center"
+                            IsChecked="{Binding $parent[UserControl].((vm:IpAddressesViewModel)DataContext).Selected.AlertOn}"
+                            ToolTip.Tip="After an import, say so when this entry has been active since you last opened it">
+                    <TextBlock Text="Alert me when it's back"/>
+                  </CheckBox>
+                </WrapPanel>
               </DockPanel>
               <TextBlock Classes="muted" Text="{Binding ScopeText}" TextWrapping="Wrap"/>
             </StackPanel>

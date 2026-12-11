@@ -53,6 +53,9 @@ never leave your computer.
   range (your filters are ignored unless you tick Apply my filters), its
   raw lines, and for a range the addresses in it. Tick two to compare
   them side by side. Right-click any address in the app to add it.
+  After an import, a banner names the entries that are back since you
+  last opened them; a click lists them first. Untick "Alert me when
+  it's back" for an entry to keep it quiet.
 - **Raw log**: every line, Excel-style column filters, a from/to time
   range, sorting, and the full original line on a click. Fields the app
   doesn't know (`cs(Cookie)`, say) show as extra columns.
@@ -89,6 +92,36 @@ the [concept mockups](docs/concept-mockups/png/).
 | ![IP Addresses](docs/screenshots/48-ip-addresses.png) | ![Two IP Addresses entries compared](docs/screenshots/53-ip-compare.png) |
 
 More in [docs/screenshots](docs/screenshots/).
+
+## Query language
+
+The box above the raw log takes a condition, like SQL's WHERE. It is
+checked as you type and turned into parameters; it is never run as
+typed.
+
+| Kind | Write |
+|---|---|
+| Compare | `=` `!=` `<` `<=` `>` `>=` |
+| Text | `like '%x%'` (`%` is any run of characters), `contains 'x'` |
+| List | `in (a, b)` |
+| Combine | `and`, `or`, `not`, `( )` |
+
+Quote text that has spaces: `label = 'known bot'`. An address can be a
+prefix (`ip = 198.51.100.`) or a range (`ip = 198.51.100.0/24`). Times
+are in the app's time zone: `time >= '2026-12-01 08:00'`.
+
+Columns: `time`, `ip`, `method`, `page`, `query`, `status`,
+`substatus`, `win32`, `ms` (time taken), `referrer`, `agent`,
+`browser`, `version`, `os`, `device`, `label`, `server ip`, `port`,
+`user`, `host`, `bytes sent`, `bytes received`. Most also answer to
+their IIS name (`cs-uri-stem`, `sc-status`, ...); "?" next to the box
+lists them all with examples.
+
+Examples:
+
+    status >= 400 and page like '/blog/%'
+    not agent contains 'bot' and method in (GET, HEAD)
+    (status = 404 or status = 410) and referrer contains 'example.com'
 
 ## Build and run
 

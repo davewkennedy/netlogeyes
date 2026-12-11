@@ -203,7 +203,8 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
     {
         MembersText = members is null ? Panel.NotAvailable
             : members.Count == 0 ? "No addresses in this range were seen."
-            : members.Count >= 50 ? "The 50 busiest addresses in this range." : $"{members.Count:N0} addresses seen in this range.";
+            : members.Count >= 50 ? "The 50 busiest addresses in this range."
+            : members.Count == 1 ? "1 address seen in this range." : $"{members.Count:N0} addresses seen in this range.";
         Members = (members ?? Array.Empty<IpMember>()).Select(m =>
         {
             bool listed = _owner.IsListed(m.Ip);

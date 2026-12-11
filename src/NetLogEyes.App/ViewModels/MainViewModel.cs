@@ -634,6 +634,7 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             foreach (var c in Filters.Where(c => c.IsSession).ToList()) Filters.Remove(c);
+            _coveredSessions.Clear();   // set-aside session filters go with the rest
             foreach (var c in Filters.Where(c => c.Filter.Lifetime == FilterLifetime.OnDemand)) c.Enabled = false;
             FiltersChanged(saveFile: false);
         }
@@ -883,6 +884,7 @@ public sealed partial class MainViewModel : ObservableObject
             NewSiteName = "";
             await ReloadSitesAsync(site.Name);
             foreach (var id in ids) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(id); }
+            await CheckWatchAlertsAsync();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
                                        or Microsoft.Data.Sqlite.SqliteException)
@@ -922,6 +924,18 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ImportAllAsync()
     {
         foreach (var s in LogSources.ToList()) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(s.Id); }
+        await CheckWatchAlertsAsync();
+    }
+
+    /// <summary>After an import (and at start-up): watched addresses that are back (14.17).</summary>
+    private async Task CheckWatchAlertsAsync()
+    {
+        if (_shutdown.IsCancellationRequested) return;
+        try { await IpAddresses.CheckAlertsAsync(SelectedSite); }
+        catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // An alert is a convenience: the IP Addresses screen still shows what is new.
+        }
     }
 
     [RelayCommand]
@@ -990,7 +1004,10 @@ public sealed partial class MainViewModel : ObservableObject
         // (REQUIREMENTS 5).
         if (await RecheckAsync()) Refresh();
         if (_shutdown.IsCancellationRequested) return;
+        // Importing ends with the watch alerts; with nothing to import, data
+        // added since the last session (the command line, say) still counts.
         if (LogSources.Count > 0) await ImportAllAsync();
+        else await CheckWatchAlertsAsync();
     }
 
     private readonly CancellationTokenSource _shutdown = new();
@@ -1156,7 +1173,7 @@ public sealed partial class MainViewModel : ObservableObject
         new(people ? "Visits by people" : "Visits", t.Visits.ToString("N0"),
             people ? "Unsure visitors count as people" : $"{t.PeopleVisits:N0} by people"),
         new("Page views", t.PageViews.ToString("N0"), t.Visits > 0 ? $"{(double)t.PageViews / t.Visits:N1} per visit" : ""),
-        new("Visitors", t.Visitors.ToString("N0"), $"{t.UniqueIps:N0} addresses"),
+        new("Visitors", t.Visitors.ToString("N0"), t.UniqueIps == 1 ? "1 address" : $"{t.UniqueIps:N0} addresses"),
         new("Bot traffic", t.BotShare.ToString("P0"), people ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
         new("Errors", t.ErrorRate.ToString("P1"), $"{t.Errors:N0} requests" + (t.ProbeErrors > 0 ? $", {t.ProbeErrors:N0} from bots" : "")),
     };

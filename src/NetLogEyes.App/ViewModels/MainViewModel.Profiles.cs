@@ -146,6 +146,9 @@ public sealed partial class MainViewModel
     /// session filter on the same value with the opposite action wins: the
     /// profile's filter starts off for this session (9.6).
     /// </summary>
+    /// <summary>Session filters set aside while the active profile has the same one saved (9.5).</summary>
+    private readonly List<FilterDefinition> _coveredSessions = new();
+
     public void SwitchProfile(string name, bool remember = true)
     {
         if (string.Equals(name, ActiveProfile, StringComparison.Ordinal)) return;
@@ -154,6 +157,10 @@ public sealed partial class MainViewModel
         try
         {
             foreach (var c in Filters.Where(c => c.InProfile).ToList()) Filters.Remove(c);
+            // Session filters the old profile covered come back (9.5; Peggy,
+            // CHECK 4): they were set aside, not deleted.
+            foreach (var f in _coveredSessions) Filters.Add(new FilterChip(f, this));
+            _coveredSessions.Clear();
             ActiveProfile = name;
             ProfileError = Problem(load, ProfileWhat(name));
             foreach (var f in load.Filters)
@@ -161,7 +168,12 @@ public sealed partial class MainViewModel
                 var sessions = Filters.Where(c => c.IsSession && c.Filter.SameTarget(f)).ToList();
                 if (sessions.Any(s => s.Filter.Action != f.Action)) f.Enabled = false;
                 else if (f.Enabled)
-                    foreach (var s in sessions.Where(s => s.Filter.Scope == f.Scope)) Filters.Remove(s);   // the saved one covers it
+                    foreach (var s in sessions.Where(s => s.Filter.Scope == f.Scope))
+                    {
+                        // The saved one covers it while this profile is active.
+                        _coveredSessions.Add(s.Filter);
+                        Filters.Remove(s);
+                    }
                 Filters.Add(new FilterChip(f, this));
             }
             if (remember) RememberProfile();

@@ -41,6 +41,9 @@ public sealed class AppSettings
     /// <summary>When each IP Addresses entry was last opened, by address (14.11; kept here, not in the list file).</summary>
     public Dictionary<string, DateTime>? IpLastOpened { get; set; }
 
+    /// <summary>IP Addresses entries with watch alerts turned off, by address (14.17.3; missing = on).</summary>
+    public Dictionary<string, bool>? IpAlerts { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)

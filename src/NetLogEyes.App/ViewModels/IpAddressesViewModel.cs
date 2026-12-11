@@ -46,6 +46,18 @@ public sealed partial class IpEntryRow : ObservableObject
     public string RequestsText => Summary is { } s ? s.Requests.ToString("N0") : "";
     public string LabelText => Summary?.Label is { } l ? VisitorLabels.Display(l) : "";
 
+    /// <summary>"Alert me" (14.17.3): on unless turned off; kept in the settings, by address.</summary>
+    public bool AlertOn
+    {
+        get => _owner.AlertsOn(Entry.Address);
+        set
+        {
+            if (value == AlertOn) return;
+            _owner.SetAlertsOn(Entry.Address, value);
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Mask IP addresses changed.</summary>
     public void MaskChanged()
     {
@@ -88,6 +100,9 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     public string? ListErrorShown => ListError is null ? null : _main.Display(ListError);
     partial void OnListErrorChanged(string? value) => OnPropertyChanged(nameof(ListErrorShown));
     [ObservableProperty] private string? _message;
+    /// <summary>The message as shown: addresses in it masked when masking (Peggy, CHECK 5).</summary>
+    public string? MessageShown => Message is null ? null : _main.Display(Message);
+    partial void OnMessageChanged(string? value) => OnPropertyChanged(nameof(MessageShown));
 
     // ------------------------------------------------- groups and sorting
 
@@ -108,6 +123,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     private void SortOn(IpSort by)
     {
         // A new column starts in its natural order: newest, busiest first.
+        _alertFirst.Clear();   // the user's own order from now on
         if (SortBy == by) SortDescending = !SortDescending;
         else { SortBy = by; SortDescending = by is IpSort.LastSeen or IpSort.Requests; }
         foreach (var n in new[] { nameof(NameGlyph), nameof(LastSeenGlyph), nameof(RequestsGlyph), nameof(LabelGlyph) })
@@ -131,6 +147,12 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             IpSort.Address => Order(rows, r => r.Entry.Address),
             _ => Order(rows, r => r.NameShown.ToLowerInvariant()),
         };
+        if (_alertFirst.Count > 0)   // the banner was clicked: its entries first (14.17.2)
+        {
+            var sorted = rows.ToList();
+            rows = sorted.Where(r => _alertFirst.Contains(r.Entry.Address))
+                .Concat(sorted.Where(r => !_alertFirst.Contains(r.Entry.Address)));
+        }
         Rows.Clear();
         foreach (var r in rows) Rows.Add(r);
         OnPropertyChanged(nameof(IsEmpty));
@@ -233,7 +255,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             {
                 int i = entries.FindIndex(e => string.Equals(e.Address, r.Entry.Address, StringComparison.OrdinalIgnoreCase));
                 r.Summary = summaries is not null && i >= 0 && i < summaries.Count ? summaries[i] : null;
-                r.IsNew = fresh.Contains(r.Entry.Address);
+                r.IsNew = fresh.Contains(r.Entry.Address) || _alertNew.Contains(r.Entry.Address);
             }
             if (SortBy is not IpSort.Name and not IpSort.Address) Show();
         });
@@ -247,6 +269,8 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     {
         foreach (var r in _rowByAddress.Values) r.MaskChanged();
         OnPropertyChanged(nameof(ListErrorShown));
+        OnPropertyChanged(nameof(AlertText));
+        OnPropertyChanged(nameof(MessageShown));
         Detail?.MaskChanged();
         CompareLeft?.MaskChanged();
         CompareRight?.MaskChanged();
@@ -284,15 +308,56 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     {
         Message = null;
         Detail = new IpEntryDetailViewModel(this, _main, _data, row.Entry, withRawLog: true);
-        var map = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase)
-        {
-            // Everything seen so far counts as seen, even lines stamped ahead of this clock.
-            [row.Entry.Address] = row.Summary?.LastSeenUtc is { } last && last > DateTime.UtcNow ? last : DateTime.UtcNow,
-        };
-        _settings.IpLastOpened = map;
+        // Its range's last line for now; the all-time one follows.
+        SetSeen(row.Entry.Address, row.Summary?.LastSeenUtc ?? NeverSeen);
+        _ = WatermarkAsync(row.Entry);
         row.IsNew = false;
+        AlertSeen(row.Entry.Address);
         if (_main.CaptureInfoAsync() is { } info) _ = LoadDetailAsync(Detail, info);
     }
+
+    // "Last opened" (14.11, 14.17.4) is a watermark in log time, not the
+    // wall clock: the time of the entry's latest line when it was opened.
+    // Lines imported later but stamped earlier than the clock (a day's
+    // logs copied over in the evening, say) are still after it.
+    // (Peggy's review, CHECK 3.)
+
+    /// <summary>The watermark of an entry that had no lines when it was opened: anything later is new.</summary>
+    public static readonly DateTime NeverSeen = DateTime.UnixEpoch;
+
+    private void SetSeen(string address, DateTime lastLine)
+    {
+        _settings.IpLastOpened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase)
+        {
+            [address] = lastLine,
+        };
+    }
+
+    /// <summary>The entry's latest line over all time, on the site, becomes its watermark.</summary>
+    private async Task WatermarkAsync(IpEntry entry)
+    {
+        if (_main.SelectedSite is not { } site) return;
+        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
+        try
+        {
+            var s = await _data.RunAsync(d => Panel.Try(() => d.Analytics.IpSummaries(scope, new[] { entry })));
+            var last = s is [var one] ? one.LastSeenUtc ?? NeverSeen : (DateTime?)null;
+            if (last is { } t)
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    // Opened again meanwhile with a later line known: keep that.
+                    if (_settings.IpLastOpened?.TryGetValue(entry.Address, out var now) != true || now <= t) SetSeen(entry.Address, t);
+                });
+        }
+        catch (Exception e) when (e is InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            // The range's last line stays: at worst an older line shows as new.
+        }
+    }
+
+    /// <summary>The watermark has been worked out (the Shots tool waits for it).</summary>
+    public DateTime? SeenUpTo(string address) =>
+        _settings.IpLastOpened is { } map && map.TryGetValue(address, out var t) ? t : null;
 
     private static async Task LoadDetailAsync(IpEntryDetailViewModel detail, Task<ScopeInfo?> info)
     {
@@ -396,8 +461,14 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         }
         Editing = false;
         _selectedAddress = address;
+        if (i < 0) _ = WatermarkAsync(entry);   // added: what it did so far is known, so not "back" (14.17)
         if (_editingAddress is { } old && old != address && _settings.IpLastOpened is { } map && map.Remove(old, out var when))
             _settings.IpLastOpened = new Dictionary<string, DateTime>(map) { [address] = when };
+        if (_editingAddress is { } was && was != address && !AlertsOn(was))
+        {
+            SetAlertsOn(was, true);
+            SetAlertsOn(address, false);
+        }
         Rebuild();
         Select(address);
         Message = i >= 0 ? "Saved." : $"Added {_main.Display(FilterField.Ip, address)}.";
@@ -414,6 +485,8 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             var before = _entries.ToList();
             _entries.RemoveAll(e => e.Address == row.Entry.Address);
             if (!Save()) { _entries = before; return; }
+            SetAlertsOn(row.Entry.Address, true);   // forgets the setting; also leaves the banner
+            if (_alerts.RemoveAll(a => string.Equals(a, row.Entry.Address, StringComparison.OrdinalIgnoreCase)) > 0) AlertsChanged();
             _selectedAddress = null;
             Selected = null;
             Detail = null;
@@ -504,4 +577,109 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     }
 
     [RelayCommand] private void CloseCompare() => Comparing = false;
+
+    // ------------------------------------------------ watch alerts (14.17)
+
+    /// <summary>Most names the banner lists before "+N more".</summary>
+    public const int AlertNames = 3;
+
+    /// <summary>Entries back since they were last opened, in list order (the banner).</summary>
+    private List<string> _alerts = new();
+    /// <summary>Shown first in the list after the banner was clicked, until the user sorts.</summary>
+    private readonly HashSet<string> _alertFirst = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Marked new after the banner was clicked, until opened.</summary>
+    private readonly HashSet<string> _alertNew = new(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<string> AlertAddresses => _alerts;
+    public bool HasAlerts => _alerts.Count > 0;
+
+    /// <summary>"3 watched addresses are back: A, B, C" (masked like everything else).</summary>
+    public string AlertText
+    {
+        get
+        {
+            var names = _alerts.Select(a => _rowByAddress.TryGetValue(a, out var r) ? r.NameShown : _main.Display(FilterField.Ip, a)).ToList();
+            if (names.Count == 0) return "";
+            var head = names.Count == 1 ? "1 watched address is back: " : $"{names.Count} watched addresses are back: ";
+            return head + string.Join(", ", names.Take(AlertNames))
+                   + (names.Count > AlertNames ? $" +{names.Count - AlertNames} more" : "");
+        }
+    }
+
+    private void AlertsChanged()
+    {
+        OnPropertyChanged(nameof(AlertAddresses));
+        OnPropertyChanged(nameof(HasAlerts));
+        OnPropertyChanged(nameof(AlertText));
+    }
+
+    /// <summary>Alerts are on for an entry unless turned off (14.17.3).</summary>
+    public bool AlertsOn(string address) =>
+        _settings.IpAlerts is not { } map || !map.TryGetValue(address, out var on) || on;
+
+    public void SetAlertsOn(string address, bool on)
+    {
+        var map = new Dictionary<string, bool>(_settings.IpAlerts ?? new(), StringComparer.OrdinalIgnoreCase);
+        if (on) map.Remove(address); else map[address] = false;
+        _settings.IpAlerts = map.Count == 0 ? null : map;
+        if (!on && _alerts.RemoveAll(a => string.Equals(a, address, StringComparison.OrdinalIgnoreCase)) > 0) AlertsChanged();
+    }
+
+    /// <summary>
+    /// After an import (and at start-up): the listed entries with alerts on
+    /// that have lines after their watermark (the latest line when they
+    /// were last opened or added) on the site. They make the banner (14.17.1).
+    /// </summary>
+    public async Task CheckAlertsAsync(SiteInfo? site)
+    {
+        if (site is null) return;
+        await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
+        var opened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase);
+        // Only entries with a watermark (opened, or added here): one never
+        // opened has nothing it could be "back" from.
+        var watch = _entries.Where(e => AlertsOn(e.Address) && opened.ContainsKey(e.Address))
+            .Select(e => (Entry: e, Since: opened[e.Address]))
+            .ToList();
+        if (watch.Count == 0) { await Dispatcher.UIThread.InvokeAsync(() => { _alerts = new(); AlertsChanged(); }); return; }
+        var back = await _data.RunAsync(d => watch
+            .Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
+            .Select(x => x.Entry.Address).ToList());
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            // Opened, or turned off, while this ran: stays quiet.
+            bool OpenedMeanwhile(string a) => _settings.IpLastOpened is { } now && now.TryGetValue(a, out var t)
+                                              && (!opened.TryGetValue(a, out var was) || t != was);
+            _alerts = back.Where(a => AlertsOn(a) && _rowByAddress.ContainsKey(a) && !OpenedMeanwhile(a)).ToList();
+            AlertsChanged();
+        });
+    }
+
+    /// <summary>The banner was clicked: IP Addresses, those entries first and marked new (14.17.2).</summary>
+    [RelayCommand]
+    private void OpenAlerts()
+    {
+        var list = _alerts.ToList();
+        _alertFirst.Clear();
+        foreach (var a in list) { _alertFirst.Add(a); _alertNew.Add(a); }
+        foreach (var a in list) if (_rowByAddress.TryGetValue(a, out var r)) r.IsNew = true;
+        _alerts = new();
+        AlertsChanged();
+        SelectedGroup = AllGroups;
+        _main.ShowIpAddressesCommand.Execute(null);
+        Show();
+    }
+
+    [RelayCommand]
+    private void DismissAlerts()
+    {
+        _alerts = new();
+        AlertsChanged();
+    }
+
+    /// <summary>Opening an entry quiets its alert (14.17.4).</summary>
+    private void AlertSeen(string address)
+    {
+        _alertNew.Remove(address);
+        if (_alerts.RemoveAll(a => string.Equals(a, address, StringComparison.OrdinalIgnoreCase)) > 0) AlertsChanged();
+    }
 }
