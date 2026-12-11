@@ -185,7 +185,12 @@ the merge-on-import review.)
 10.3  The user shall be able to hide and reorder columns.
 10.4  The column layout shall be saved between sessions.
 10.5  The default columns shall be date and time, IP, method, page, query
-      string, status, time taken, referrer, browser and OS, and label.
+      string, status, time taken, referrer, browser and OS, label, and
+      type (10.11), in that order.
+10.5.1 A default column added in a later version shall be added once to
+       the right-hand end of a layout saved by an earlier version; if the
+       user hides it after that, it shall stay hidden. (David,
+       2026-12-11.)
 10.6  The user agent column shall switch between parsed and raw text.
 10.7  Expanding a line shall show every field with its name, the original
       line exactly as written, its file and line number, and the reason
@@ -231,12 +236,13 @@ the merge-on-import review.)
 10.11.2 The type shall be worked out from the file extension of the
         page (cs-uri-stem) only, ignoring case and the query string. A
         page with no extension shall be a Page; an extension not known
-        shall be Other.
+        shall be Other. IIS's dynamic handlers (.axd, .ashx, .asmx,
+        .svc) shall be Page, as their content depends on the request.
 10.11.3 The column's heading, its tooltip and the query help shall say
         that the type is by extension: a guess from the URL, not the
         Content-Type the server sent.
 10.11.4 The Type column shall work as the other columns do: column
-        chooser (off by default), sort, autofilter list with counts,
+        chooser (on by default, 10.5), sort, autofilter list with counts,
         right-click Show only / Hide, query (type, also kind and file
         type), saved filters and queries, CSV export and the expanded
         line.

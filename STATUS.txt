@@ -197,7 +197,7 @@ value list 1.5 s and sort 0.45 s, about the same as the Page column.
 Judgement calls (for David):
 - Off by default: 10.5's default columns and the screenshots stay as
   they were. Turn it on in Columns...; it joins the right-hand end, so
-  move it with the arrows.
+  move it with the arrows. CHANGED, see below: David chose on.
 - Types: Page, Image, Script, Style, Font, Media, Document, Data,
   Download, Feed, Other. .wasm is Script; .map (source maps) is Data;
   zip/exe/msi etc. are one "Download" type; feed.xml, rss.xml, atom.xml
@@ -209,3 +209,30 @@ Judgement calls (for David):
 - No "content type" alias in queries: it would promise the header.
 - Not added to Pages & referrers: its top pages are page views, nearly
   all "Page". A Type filter set Everywhere already narrows every screen.
+David's decisions (2026-12-11): the Type column is ON by default, at
+the right-hand end (REQUIREMENTS 10.5). A layout saved by an earlier
+version gets it on its end once, on first open; hidden after that, it
+stays hidden (settings RawColumnsOffered). The other calls stand.
+Peggy's review (PASS, nothing blocking) and the fixes:
+- MED 1: the filter file reader now reads each saved filter on its own,
+  so a filter this version can't read (an unknown field from a newer
+  version) is skipped and named, and the rest still load. WARNING for
+  David: builds before this one (including the NetLogEyes.exe in
+  netlogeyes-build-1211) can't read a saved Type filter and then start
+  with NO saved filters (own-IP and bot exclusions off; the file itself
+  is not changed). Once you save a Type filter as Always On or On
+  Demand, don't go back to an older build.
+- MED 2: a path an older build imports into the same database while
+  this one is open has no type yet; any missing types are now filled
+  (an indexed check, instant) before a Type filter, query, sort or
+  value list is built, so they agree with the cells.
+- LOW: "content type", "content-type" and "mime" in the query box say
+  there is no such column and point at type, a guess by extension.
+  "/x.png." is an Image (IIS drops trailing dots); .axd, .ashx, .asmx
+  and .svc are Page; .ts and .m4s (stream segments) are Media. Rules
+  version 2: every stored type is worked out again on first open.
+  The Shots sort check now needs two different types at the two ends.
+- Known, left as is: percent-encoded dots (/a%2Ejs) are not decoded,
+  so such paths are Page (as written; a test keeps it deliberate). The
+  upgrade runs while the database opens, with no progress shown: about
+  0.5 s for 50,000 distinct paths, 3.9 s for 1,000,000.
