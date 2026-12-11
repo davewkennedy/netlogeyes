@@ -87,6 +87,7 @@ public static class FakeLogGenerator
             if (rng.NextDouble() < 0.5) Script(rng, start, lines);
             // Own generator, so adding these left every other line as it was.
             Hostile(new Random(unchecked(seed * 7919 + d)), start, d == 0, siteHost, lines);
+            SiteFaults(new Random(unchecked(seed * 104729 + d)), start, d == 0, siteHost, lines);
 
             var name = $"u_ex{day:yyMMdd}.log";
             var path = Path.Combine(folder, name);
@@ -180,6 +181,57 @@ public static class FakeLogGenerator
             lines.Add((t, Line(t, "GET", "/", query, "203.0.113." + (30 + i), agent,
                 referrer ?? $"https://{host}/", 200, rng.Next(5, 40))));
         }
+    }
+
+    // Things the Errors and Pages screens look for: people following a
+    // broken link on the site itself, a page that sometimes fails with a
+    // 5xx, a mistyped address, and a search engine that still passes the
+    // search words on.
+    private static readonly string[] BrokenTargets = { "/blog/old-post/", "/projects/retired/" };
+
+    private static void SiteFaults(Random rng, DateTime dayStart, bool all, string host, List<(DateTime, string)> lines)
+    {
+        const string agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0";
+        int n = all ? 3 : rng.Next(0, 3);
+        for (int i = 0; i < n; i++)
+        {
+            // A person reads a post, follows its stale link, gets a 404.
+            var ip = "192.0.2." + rng.Next(160, 200);
+            var t = dayStart.AddSeconds(rng.Next(0, 86_000));
+            var from = i % 2 == 0 ? "/blog/" : "/projects/";
+            lines.Add((t, Line(t, "GET", from, null, ip, agent, "https://www.google.com/", 200, 20)));
+            WithAssets(t, ip, agent, host, from, lines);
+            lines.Add((t.AddSeconds(9), Line(t.AddSeconds(9), "GET", BrokenTargets[i % 2], null, ip, agent,
+                $"https://{host}{from}", 404, 3)));
+        }
+        if (all || rng.NextDouble() < 0.4)
+        {
+            var t = dayStart.AddSeconds(rng.Next(0, 86_000));
+            lines.Add((t, Line(t, "GET", "/projects/", null, "198.51.100." + rng.Next(160, 200), agent, null,
+                rng.NextDouble() < 0.5 ? 503 : 500, 3000)));
+        }
+        if (all || rng.NextDouble() < 0.3)
+        {
+            var t = dayStart.AddSeconds(rng.Next(0, 86_000));
+            // Someone types the address wrong, then right.
+            var ip = "198.51.100." + rng.Next(160, 200);
+            lines.Add((t, Line(t, "GET", "/resmue/", null, ip, agent, null, 404, 2)));
+            lines.Add((t.AddSeconds(6), Line(t.AddSeconds(6), "GET", "/resume/", null, ip, agent, null, 200, 12)));
+            WithAssets(t.AddSeconds(6), ip, agent, host, "/resume/", lines);
+        }
+        if (all || rng.NextDouble() < 0.3)
+        {
+            var t = dayStart.AddSeconds(rng.Next(0, 86_000));
+            lines.Add((t, Line(t, "GET", "/about/", null, "192.0.2." + rng.Next(200, 230), agent,
+                "https://duckduckgo.com/?q=Example+Site+About&ia=web", 200, 15)));
+        }
+    }
+
+    // What a browser fetches with a page: what makes a visitor look like a person.
+    private static void WithAssets(DateTime t, string ip, string agent, string host, string page, List<(DateTime, string)> lines)
+    {
+        foreach (var asset in Assets)
+            lines.Add((t.AddMilliseconds(300), Line(t.AddSeconds(1), "GET", asset, null, ip, agent, $"https://{host}{page}", 200, 3)));
     }
 
     private static string Line(DateTime t, string method, string stem, string? query, string ip, string agent,
