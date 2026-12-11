@@ -263,7 +263,7 @@ public sealed class RawLog
         if (q.SortBy == RawColumn.Time)
         {
             using var cmd = _store.Cmd($"""
-                SELECT {RowColumns} {FilterSql.InsertJoins(where, RowJoinsBesidesVisitor)}
+                SELECT {RowColumns} {FilterSql.InsertJoins(where, RowJoins)}
                 ORDER BY r.ts {dir}, r.id {dir}
                 """);
             FilterSql.Bind(cmd, args);
@@ -390,7 +390,6 @@ public sealed class RawLog
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
-    // For queries whose FROM (from FilterSql) already joins visitors v.
     private const string RowJoinsBesidesVisitor = """
         JOIN ips i ON i.id = r.ip_id JOIN uris u ON u.id = r.uri_id
         JOIN agents a ON a.id = r.agent_id LEFT JOIN queries q ON q.id = r.query_id
@@ -433,7 +432,7 @@ public sealed class RawLog
         RawColumn.BrowserVersion => ("sa.browser_version COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
         RawColumn.Os => ("sa.os COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
         RawColumn.Device => ("sa.device COLLATE NOCASE", "JOIN agents sa ON sa.id = r.agent_id"),
-        RawColumn.Label => ("COALESCE(v.override_label, v.label)", null),
+        RawColumn.Label => ("r.label", null),
         RawColumn.ServerIp => ("ip_key(r.server_ip)", null), // a few distinct values; worked out per line
         RawColumn.Port => ("r.port", null),
         RawColumn.UserName => ("r.username COLLATE NOCASE", null),
@@ -465,7 +464,7 @@ public sealed class RawLog
         RawColumn.BrowserVersion => ("r.agent_id", "x.browser_version", "JOIN agents x ON x.id = g.k"),
         RawColumn.Os => ("r.agent_id", "x.os", "JOIN agents x ON x.id = g.k"),
         RawColumn.Device => ("r.agent_id", "x.device", "JOIN agents x ON x.id = g.k"),
-        RawColumn.Label => ("COALESCE(v.override_label, v.label)", "g.k", null),
+        RawColumn.Label => ("r.label", "g.k", null),
         RawColumn.ServerIp => ("r.server_ip", "g.k", null),
         RawColumn.Port => ("r.port", "g.k", null),
         RawColumn.UserName => ("r.username", "g.k", null),

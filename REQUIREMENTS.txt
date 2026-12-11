@@ -120,29 +120,43 @@ Session       One run of the application, from start to close.
 8.8.3  IP filters shall accept single addresses, prefixes and CIDR
        ranges.
 
-9. Filter file
---------------
-9.1  Saved filters shall be stored in one flat JSON file.
-9.2  The file shall be readable and editable by hand.
-9.3  The file shall store each filter's field, value, action, label,
-     lifetime and scope.
-9.4  If the file cannot be read, the application shall report the line of
-     the error, start with no saved filters, and not overwrite the file.
-9.5  The user shall be able to export the filter file.
-9.6  The user shall be able to import a filter file.
-9.7  On import, a filter with the same field and value as an existing one
-     but a different action, lifetime, label or scope shall be flagged as
-     a conflict.
-9.8  On import, filters not in the current file shall be listed as new.
-9.9  On import, identical filters shall be skipped and counted.
-9.10 On import, the user shall choose Accept all, Reject all, or decide
-     for each item.
-9.11 When deciding for each item, the user shall see the current and the
-     imported version of each conflict side by side.
-9.12 Filters that exist only in the current file shall be kept.
-9.13 The accepted result shall become the new filter file.
-9.14 The application shall back up the current file before writing an
-     import.
+9. Filter profiles
+------------------
+(Changed 2026-12-10 by David: profiles replace the single filter file and
+the merge-on-import review.)
+
+9.1  Saved filters shall be kept in filter profiles: named sets of saved
+     filters, one flat JSON file per profile.
+9.2  There shall also be one shared set, "All profiles", whose filters
+     apply whichever profile is active (for example, hiding the owner's
+     own address).
+9.3  Exactly one profile shall be active at a time.
+9.4  The user shall be able to switch the active profile in one step from
+     the main screen.
+9.5  Switching profiles shall keep the This session filters.
+9.6  If a This session filter and a filter of the new profile have the same
+     field and value but opposite actions, the This session filter shall
+     win until the session ends.
+9.7  Profiles shall be shared by all sites; the active profile shall be
+     remembered for each site.
+9.8  The user shall be able to create, rename, duplicate and delete
+     profiles.
+9.9  The application shall ask for confirmation before deleting a profile.
+9.10 There shall always be at least one profile; the last one shall not be
+     deletable.
+9.11 Deleting the active profile shall make another profile active.
+9.12 Saving a filter as Always On or On Demand shall save it to the active
+     profile, with the option to save it to All profiles instead.
+9.13 Excluding an address (8.8) shall save to All profiles by default.
+9.14 The user shall be able to export a profile to a file.
+9.15 Importing a filter file shall create a new profile named after the
+     file, with a number added if the name is taken.
+9.16 The files shall be readable and editable by hand, and shall store
+     each filter's field, value, action, label, lifetime and scope.
+9.17 If a file cannot be read, the application shall report the problem,
+     load what it can, and not overwrite that file until it is fixed.
+9.18 A filter file from an earlier version shall become a profile named
+     "Default" on first start, and the original shall be kept as a backup.
 
 10. Raw log
 -----------

@@ -27,10 +27,10 @@ public sealed partial class Analytics
         using var cmd = _store.Cmd($"""
             SELECT COUNT(*), COALESCE(SUM(r.is_page), 0), COUNT(DISTINCT r.ip_id), COUNT(DISTINCT r.visitor_id),
                 COUNT(DISTINCT r.visit_id),
-                COUNT(DISTINCT CASE WHEN COALESCE(v.override_label, v.label) <= 1 THEN r.visit_id END),
+                COUNT(DISTINCT CASE WHEN r.label <= 1 THEN r.visit_id END),
                 COALESCE(SUM(r.status >= 400), 0),
-                COALESCE(SUM(r.status >= 400 AND (r.is_probe = 1 OR COALESCE(v.override_label, v.label) >= 2)), 0),
-                COALESCE(SUM(COALESCE(v.override_label, v.label) >= 2), 0)
+                COALESCE(SUM(r.status >= 400 AND (r.is_probe = 1 OR r.label >= 2)), 0),
+                COALESCE(SUM(r.label >= 2), 0)
             {where}
             """);
         FilterSql.Bind(cmd, args);
