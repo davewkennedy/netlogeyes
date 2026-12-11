@@ -121,6 +121,71 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
     public RawLogViewModel? RawLog { get; }
     public bool HasRawLog => RawLog is not null;
 
+    // ---- Narrowing the Raw lines from the overview ----
+    // A click on a row of Pages, Referring sites or Status codes narrows this
+    // entry's Raw lines to it. Local to the entry: not a session filter, it
+    // shows as a chip in the entry and goes with the ✕ (or a second click).
+
+    /// <summary>What the Raw lines are narrowed to; null = everything the entry did.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasNarrow), nameof(NarrowText))]
+    private (FilterField Field, string Value)? _narrow;
+
+    public bool HasNarrow => Narrow is not null;
+    public string NarrowText => Narrow is { } n
+        ? (n.Field switch { FilterField.Page => "Page", FilterField.ReferrerHost => "Referring site", _ => "Status" })
+          + ": " + _main.Display(n.Field, n.Value)
+        : "";
+
+    [RelayCommand] private void ClearNarrow() => SetNarrow(null);
+
+    private bool IsNarrowedTo(FilterField field, string value) =>
+        Narrow is { } n && n.Field == field && string.Equals(n.Value, value, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A row's click, for <see cref="RankedPanel.Set"/>: narrows (or, again, stops narrowing).</summary>
+    private Func<string, RowFilter>? Narrowing(FilterField field) => RawLog is null ? null : value =>
+    {
+        bool on = IsNarrowedTo(field, value);
+        var choice = new MenuChoice(on ? "Show all of this entry's raw lines" : "Show only these in this entry's raw lines",
+            new RelayCommand(() => SetNarrow(on ? null : (field, value))));
+        return new RowFilter(new[] { choice }, on, _ => SetNarrow(on ? null : (field, value)));
+    };
+
+    private void SetNarrow((FilterField Field, string Value)? to)
+    {
+        Narrow = to;
+        if (to is not null) ShowLines = true;
+        ShowPanels();
+        if (_info is { } i && RawLog is { } raw)
+            _ = raw.RefreshAsync(LinesInfo(i with { Scope = IpList.ScopeFor(Entry, i.Scope, ApplyFilters) }), resetPage: true);
+    }
+
+    /// <summary>The Raw lines' scope: the entry's, narrowed.</summary>
+    private ScopeInfo LinesInfo(ScopeInfo info)
+    {
+        if (Narrow is not { } n) return info;
+        var s = info.Scope;
+        return info with
+        {
+            Scope = new QueryScope
+            {
+                SiteId = s.SiteId, FromUtc = s.FromUtc, ToUtc = s.ToUtc, PeopleOnly = s.PeopleOnly,
+                ForRawLog = s.ForRawLog, TimeZone = s.TimeZone,
+                Filters = s.Filters.Append(new FilterDefinition { Field = n.Field, Value = n.Value, Action = FilterAction.ShowOnly }).ToList(),
+            },
+        };
+    }
+
+    private IReadOnlyList<Ranked>? _pages, _referrers, _statuses;
+
+    /// <summary>The three clickable panels, with the narrowed row marked.</summary>
+    private void ShowPanels()
+    {
+        TopPages.Set(_pages, null, _main, local: Narrowing(FilterField.Page));
+        Referrers.Set(_referrers, null, _main, local: Narrowing(FilterField.ReferrerHost));
+        Statuses.Set(_statuses, null, _main, local: Narrowing(FilterField.Status));
+    }
+
     public void MaskChanged()
     {
         OnPropertyChanged(nameof(AddressShown));
@@ -144,7 +209,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         bool people = scope.PeopleOnly;
 
         Task Load<T>(Func<DataService, T> query, Action<T> show) => LoadAsync(version, query, show);
-        var lines = RawLog is { } raw ? raw.RefreshAsync(info, resetPage: !keepPlace, keepPlace) : Task.CompletedTask;
+        var lines = RawLog is { } raw ? raw.RefreshAsync(LinesInfo(info), resetPage: !keepPlace, keepPlace) : Task.CompletedTask;
         await Task.WhenAll(lines,
             Load(d => Panel.Try(() => d.Analytics.IpSummaries(baseInfo.Scope, new[] { entry })), s =>
             {
@@ -157,14 +222,14 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
             Load(d => Panel.Try(() => d.Analytics.Totals(scope)), t => Kpis = t is null ? Array.Empty<Kpi>() : MainViewModel.MakeKpis(t, people)),
             Load(d => Panel.Try(() => d.Analytics.VisitsPerDay(scope, zone, info.FirstDay, info.LastDay)), r => Days = r),
             Load(d => Panel.Try(() => d.Analytics.VisitsByHour(scope, zone)), r => { Hours = r; HoursUnavailable = r is null; }),
-            Load(d => Panel.Try(() => d.Analytics.TopPages(scope, 12)), r => TopPages.Set(r, null, _main)),
-            Load(d => Panel.Try(() => d.Analytics.ReferrerHosts(scope, 10)), r => Referrers.Set(r, null, _main)),
+            Load(d => Panel.Try(() => d.Analytics.TopPages(scope, 12)), r => TopPages.Set(_pages = r, null, _main, local: Narrowing(FilterField.Page))),
+            Load(d => Panel.Try(() => d.Analytics.ReferrerHosts(scope, 10)), r => Referrers.Set(_referrers = r, null, _main, local: Narrowing(FilterField.ReferrerHost))),
             Load(d => Panel.Try(() => d.Analytics.AgentBreakdown(scope, "browser", 6)), r => Browsers.Set(r, null, _main)),
             Load(d => Panel.Try(() => d.Analytics.AgentBreakdown(scope, "os", 6)), r => Systems.Set(r, null, _main)),
             Load(d => Panel.Try(() => d.RawLog.DistinctValues(scope, RawColumn.Agent)), r => Agents.Set(r?.OrderByDescending(v => v.Count)
                 .Take(8).Select(v => new Ranked(v.Value, v.Count)).ToList(), null, _main)),
-            Load(d => Panel.Try(() => d.Analytics.StatusBreakdown(scope)), r => Statuses.Set(r?.Select(s =>
-                new Ranked(s.Status.ToString(), s.Requests)).ToList(), null, _main)),
+            Load(d => Panel.Try(() => d.Analytics.StatusBreakdown(scope)), r => Statuses.Set(_statuses = r?.Select(s =>
+                new Ranked(s.Status.ToString(), s.Requests)).ToList(), null, _main, local: Narrowing(FilterField.Status))),
             Load(d => Panel.Try(() => d.Analytics.Errors(scope, 10)), r => Errors.Set(r?.Select(e =>
                 new Ranked($"{e.Status} {e.Page}", e.Count)).ToList(), null, _main)),
             Load(d => Panel.Try(() => d.Analytics.LabelBreakdown(scope)), r => Labels.Set(r?.Where(l => l.Visitors > 0).Select(l =>

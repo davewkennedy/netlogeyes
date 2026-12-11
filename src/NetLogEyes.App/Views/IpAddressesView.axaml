@@ -284,6 +284,17 @@
                 </WrapPanel>
               </DockPanel>
               <TextBlock Classes="muted" Text="{Binding ScopeText}" TextWrapping="Wrap"/>
+              <!-- A row clicked in the overview narrows this entry's Raw lines (local, not a session filter). -->
+              <Border x:Name="NarrowChip" Classes="chip show" HorizontalAlignment="Left" Margin="0" IsVisible="{Binding HasNarrow}"
+                      ToolTip.Tip="This entry's Raw lines show only these. Click a row in the overview to change it.">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <TextBlock Text="{Binding NarrowText}" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextBrush}"/>
+                  <TextBlock Text="This entry's raw lines only" VerticalAlignment="Center" FontSize="10.5"
+                             Foreground="{DynamicResource MutedBrush}"/>
+                  <Button x:Name="NarrowClear" Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
+                          Command="{Binding ClearNarrowCommand}" ToolTip.Tip="Remove: show all of this entry's raw lines"/>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Border>
           <Panel>

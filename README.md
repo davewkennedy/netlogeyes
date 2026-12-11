@@ -56,8 +56,10 @@ never leave your computer.
   Sort by last seen, requests or label; entries active since you last
   opened them are marked new. Open one for everything it did in the date
   range (your filters are ignored unless you tick Apply my filters), its
-  raw lines, and for a range the addresses in it. Tick two to compare
-  them side by side. Right-click any address in the app to add it.
+  raw lines, and for a range the addresses in it. Click a page, status
+  or referring site in its overview to narrow its raw lines to that
+  (a chip in the entry; your session filters stay as they are). Tick
+  two to compare them side by side. Right-click any address in the app to add it.
   After an import, a banner names the entries that are back since you
   last opened them; a click lists them first. Untick "Alert me when
   it's back" for an entry to keep it quiet.

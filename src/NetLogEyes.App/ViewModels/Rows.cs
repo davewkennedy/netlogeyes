@@ -64,7 +64,8 @@ public interface IFilterableRow
 public sealed partial class RankedRow : ObservableObject, IFilterableRow
 {
     public RankedRow(string name, long count, long max, FilterField? field,
-        MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null, bool seeLines = false)
+        MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null, bool seeLines = false,
+        RowFilter? local = null)
     {
         Name = name;
         Shown = main.Display(field, name);
@@ -73,7 +74,8 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
         Total = total;
         Index = index;
         Field = field;
-        Filter = field is { } f ? main.Row((f, name)) : RowFilter.None;
+        // A local filter (an IP entry's own Raw lines) instead of a session one.
+        Filter = local ?? (field is { } f ? main.Row((f, name)) : RowFilter.None);
         if (seeLines) Filter = Filter.WithSeeLines(main);
         if (extra is not null) Filter = Filter.With(extra);
     }
@@ -137,7 +139,9 @@ public sealed partial class RankedPanel : ObservableObject
     partial void OnLoadingChanged(bool value) => OnPropertyChanged(nameof(EmptyText));
 
     /// <summary>Fills the panel. Null items = the query isn't available yet.</summary>
-    public void Set(IReadOnlyList<Ranked>? items, FilterField? field, MainViewModel main, long total = 0)
+    /// <param name="local">Instead of session filters: what a row's click does (an IP entry's own Raw lines).</param>
+    public void Set(IReadOnlyList<Ranked>? items, FilterField? field, MainViewModel main, long total = 0,
+        Func<string, RowFilter>? local = null)
     {
         Unavailable = items is null;
         items ??= Array.Empty<Ranked>();
@@ -145,7 +149,8 @@ public sealed partial class RankedPanel : ObservableObject
         if (Percent && total <= 0) total = items.Sum(i => i.Count);
         var all = items;
         var copy = new MenuChoice("Copy this table as CSV", new AsyncRelayCommand(() => CopyCsvAsync(all, main)));
-        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n, copy, SeeLines && field is not null)).ToList();
+        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n, copy,
+            SeeLines && field is not null, local?.Invoke(i.Name))).ToList();
         Loading = false;
     }
 
