@@ -25,9 +25,11 @@ internal sealed class VisitorClassifier
 
     internal sealed record Agent(AgentKind Kind, string Browser, string Version, string? Bot);
 
-    public int Reclassify(IReadOnlyCollection<long> visitorIds)
+    // Loads the visitors' agents, hand-set labels and sites, by way of a
+    // temp table of their ids.
+    private (Dictionary<long, Agent> Agents, Dictionary<long, int> Overrides, Dictionary<long, long> Sites)
+        Load(IReadOnlyCollection<long> visitorIds, SqliteTransaction tx)
     {
-        using var tx = _store.Connection.BeginTransaction();
         _store.Exec("CREATE TEMP TABLE IF NOT EXISTS touched(id INTEGER PRIMARY KEY)", tx);
         _store.Exec("DELETE FROM touched", tx);
         using (var ins = _store.Cmd("INSERT INTO touched(id) VALUES (@id)", tx, ("@id", 0L)))
@@ -42,8 +44,9 @@ internal sealed class VisitorClassifier
 
         var agents = new Dictionary<long, Agent>();
         var overrides = new Dictionary<long, int>();
+        var sites = new Dictionary<long, long>();
         using (var cmd = _store.Cmd("""
-            SELECT v.id, a.kind, a.browser, a.browser_version, a.bot_name, v.override_label
+            SELECT v.id, a.kind, a.browser, a.browser_version, a.bot_name, v.override_label, v.site_id
             FROM visitors v JOIN agents a ON a.id = v.agent_id
             WHERE v.id IN (SELECT id FROM touched)
             """, tx))
@@ -53,7 +56,16 @@ internal sealed class VisitorClassifier
                 agents[r.GetInt64(0)] = new Agent((AgentKind)r.GetInt32(1), r.GetString(2), r.GetString(3),
                     r.IsDBNull(4) ? null : r.GetString(4));
                 if (!r.IsDBNull(5)) overrides[r.GetInt64(0)] = r.GetInt32(5);
+                sites[r.GetInt64(0)] = r.GetInt64(6);
             }
+
+        return (agents, overrides, sites);
+    }
+
+    public int Reclassify(IReadOnlyCollection<long> visitorIds)
+    {
+        using var tx = _store.Connection.BeginTransaction();
+        var (agents, overrides, sites) = Load(visitorIds, tx);
 
         _store.Exec("DELETE FROM visits WHERE visitor_id IN (SELECT id FROM touched)", tx);
 
@@ -70,11 +82,7 @@ internal sealed class VisitorClassifier
         using var updReq = _store.Cmd("""
             UPDATE requests SET visit_id = @visit, label = @lb WHERE visitor_id = @v AND ts BETWEEN @s AND @e
             """, tx, ("@visit", 0L), ("@lb", 0), ("@v", 0L), ("@s", 0L), ("@e", 0L));
-        using var read = _store.Cmd("""
-            SELECT r.id, r.ts, r.method, r.status, r.is_page, r.is_asset, r.is_probe, r.uri_id, r.referer_id, u.text
-            FROM requests r JOIN uris u ON u.id = r.uri_id
-            WHERE r.visitor_id = @v ORDER BY r.ts, r.id
-            """, tx, ("@v", 0L));
+        using var read = _store.Cmd(ReadSql, tx, ("@v", 0L));
         read.Prepare();
 
         // One visitor at a time: the rows are fully read before any of them
@@ -83,16 +91,11 @@ internal sealed class VisitorClassifier
         var reqs = new List<Req>();
         foreach (var current in visitorIds)
         {
-            reqs.Clear();
-            read.Parameters["@v"].Value = current;
-            using (var rd = read.ExecuteReader())
-                while (rd.Read())
-                    reqs.Add(new Req(rd.GetInt64(0), rd.GetInt64(1), rd.GetString(2), rd.GetInt32(3),
-                        rd.GetInt64(4) == 1, rd.GetInt64(5) == 1, rd.GetInt64(6) == 1, rd.GetInt64(7),
-                        rd.IsDBNull(8) ? null : rd.GetInt64(8), rd.GetString(9)));
+            Read(read, current, reqs);
             if (reqs.Count == 0) continue;
             var agent = agents.GetValueOrDefault(current) ?? new Agent(AgentKind.Unknown, "Other", "", null);
-            var (label, reason) = Label(agent, reqs);
+            var traps = sites.TryGetValue(current, out var site) ? Traps(site, tx) : [];
+            var (label, reason) = Label(agent, reqs, traps);
             updVisitor.Parameters["@l"].Value = (int)label;
             updVisitor.Parameters["@r"].Value = reason;
             updVisitor.Parameters["@n"].Value = reqs.Count;
@@ -108,6 +111,93 @@ internal sealed class VisitorClassifier
         }
         tx.Commit();
         return count;
+    }
+
+    private const string ReadSql = """
+        SELECT r.id, r.ts, r.method, r.status, r.is_page, r.is_asset, r.is_probe, r.uri_id, r.referer_id, u.text
+        FROM requests r JOIN uris u ON u.id = r.uri_id
+        WHERE r.visitor_id = @v ORDER BY r.ts, r.id
+        """;
+
+    private static void Read(SqliteCommand read, long visitor, List<Req> reqs)
+    {
+        reqs.Clear();
+        read.Parameters["@v"].Value = visitor;
+        using var rd = read.ExecuteReader();
+        while (rd.Read())
+            reqs.Add(new Req(rd.GetInt64(0), rd.GetInt64(1), rd.GetString(2), rd.GetInt32(3),
+                rd.GetInt64(4) == 1, rd.GetInt64(5) == 1, rd.GetInt64(6) == 1, rd.GetInt64(7),
+                rd.IsDBNull(8) ? null : rd.GetInt64(8), rd.GetString(9)));
+    }
+
+    /// <summary>
+    /// Labels the visitors again without touching their visits: for a rule
+    /// change that can only move labels (trap paths, REQUIREMENTS 7.7.3).
+    /// Writes only where the label or reason changed, so a visitor whose
+    /// answer is the same costs a read. Returns how many changed.
+    /// </summary>
+    public int Relabel(IReadOnlyCollection<long> visitorIds)
+    {
+        // One transaction for all of them: a visitor's requests are spread
+        // over the whole table, so per-visitor updates (or batches) would
+        // write the same pages again and again. The new labels go in a
+        // temp table and the requests are updated in one pass, in table
+        // order, so each page is written once.
+        using var tx = _store.Connection.BeginTransaction();
+        var (agents, overrides, sites) = Load(visitorIds, tx);
+        var old = new Dictionary<long, (int, string?)>();
+        using (var cmd = _store.Cmd("SELECT id, label, reason FROM visitors WHERE id IN (SELECT id FROM touched)", tx))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) old[r.GetInt64(0)] = (r.GetInt32(1), r.IsDBNull(2) ? null : r.GetString(2));
+        _store.Exec("CREATE TEMP TABLE IF NOT EXISTS relabel(visitor_id INTEGER PRIMARY KEY, label INTEGER NOT NULL)", tx);
+        _store.Exec("DELETE FROM relabel", tx);
+        using var updVisitor = _store.Cmd("UPDATE visitors SET label = @l, reason = @r WHERE id = @id", tx,
+            ("@l", 0), ("@r", ""), ("@id", 0L));
+        using var insLabel = _store.Cmd("INSERT INTO relabel(visitor_id, label) VALUES (@v, @l)", tx, ("@v", 0L), ("@l", 0));
+        using var read = _store.Cmd(ReadSql, tx, ("@v", 0L));
+        read.Prepare();
+        int changed = 0, moved = 0;
+        var reqs = new List<Req>();
+        foreach (var current in visitorIds)
+        {
+            Read(read, current, reqs);
+            if (reqs.Count == 0) continue;
+            var agent = agents.GetValueOrDefault(current) ?? new Agent(AgentKind.Unknown, "Other", "", null);
+            var traps = sites.TryGetValue(current, out var site) ? Traps(site, tx) : [];
+            var (label, reason) = Label(agent, reqs, traps);
+            var was = old.TryGetValue(current, out var w) ? w : (-1, null);
+            if (was == ((int)label, reason)) continue;
+            updVisitor.Parameters["@l"].Value = (int)label;
+            updVisitor.Parameters["@r"].Value = reason;
+            updVisitor.Parameters["@id"].Value = current;
+            updVisitor.ExecuteNonQuery();
+            changed++;
+            // Same label with a new reason, or a label set by hand: the
+            // requests keep theirs.
+            if (was.Item1 == (int)label || overrides.ContainsKey(current)) continue;
+            insLabel.Parameters["@v"].Value = current;
+            insLabel.Parameters["@l"].Value = (int)label;
+            insLabel.ExecuteNonQuery();
+            moved++;
+        }
+        // "+visitor_id" keeps SQLite off the visitor index, which would
+        // visit the rows in random order; a scan goes in table order.
+        if (moved > 0)
+            _store.Exec("""
+                UPDATE requests SET label = (SELECT c.label FROM relabel c WHERE c.visitor_id = requests.visitor_id)
+                WHERE +visitor_id IN (SELECT visitor_id FROM relabel)
+                """, tx);
+        tx.Commit();
+        return changed;
+    }
+
+    // Each site's trap paths, read once per classifier.
+    private readonly Dictionary<long, IReadOnlyList<string>> _traps = new();
+
+    private IReadOnlyList<string> Traps(long site, SqliteTransaction tx)
+    {
+        if (!_traps.TryGetValue(site, out var list)) _traps[site] = list = _store.ReadTrapPaths(site, tx);
+        return list;
     }
 
     private static void WriteVisits(long visitor, List<Req> reqs, SqliteCommand ins, SqliteCommand upd)
@@ -140,12 +230,22 @@ internal sealed class VisitorClassifier
     }
 
     /// <summary>The rules, in order. The first that fits decides the label.</summary>
-    internal static (VisitorLabel, string) Label(Agent agent, IReadOnlyList<Req> reqs)
+    internal static (VisitorLabel, string) Label(Agent agent, IReadOnlyList<Req> reqs, IReadOnlyList<string>? traps = null)
     {
+        // A bot that names itself stays Known, trap or not.
+        if (agent.Kind == AgentKind.NamedBot)
+            return (VisitorLabel.KnownBot, $"Agent says {agent.Bot ?? agent.Browser}");
+
+        // A trap is the plainest evidence there is, so it is named first
+        // (REQUIREMENTS 7.7): only someone who read robots.txt and went
+        // looking asks for a path that is linked nowhere.
+        if (traps is { Count: > 0 })
+            foreach (var r in reqs)
+                if (TrapPaths.Match(r.Uri, traps) is { } trap)
+                    return (VisitorLabel.LikelyBot, TrapPaths.Reason(trap));
+
         switch (agent.Kind)
         {
-            case AgentKind.NamedBot:
-                return (VisitorLabel.KnownBot, $"Agent says {agent.Bot ?? agent.Browser}");
             case AgentKind.Script:
                 return (VisitorLabel.LikelyBot, $"Agent is {agent.Browser}, a script or tool, not a browser");
             case AgentKind.Empty:
