@@ -1159,7 +1159,8 @@ void ControlsSweep()
     {
         ("Overview", () => vm.ShowOverviewCommand.Execute(null)), ("Audience", () => vm.ShowAudienceCommand.Execute(null)),
         ("Pages", () => vm.ShowPagesCommand.Execute(null)), ("Errors", () => vm.ShowErrorsCommand.Execute(null)),
-        ("Bots", () => vm.ShowBotsCommand.Execute(null)), ("Raw log", () => vm.ShowRawLogCommand.Execute(null)),
+        ("Bots", () => vm.ShowBotsCommand.Execute(null)), ("IP Addresses", () => vm.ShowIpAddressesCommand.Execute(null)),
+        ("Raw log", () => vm.ShowRawLogCommand.Execute(null)),
         ("Filters", () => vm.ShowFiltersCommand.Execute(null)), ("Log sources", () => vm.ShowSourcesCommand.Execute(null)),
         ("Settings", () => vm.ShowSettingsCommand.Execute(null)),
     };
