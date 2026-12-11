@@ -8,7 +8,7 @@ namespace NetLogEyes.Core.Tests;
 /// <summary>REQUIREMENTS 7.7: trap paths. Example paths only.</summary>
 public class TrapPathTests
 {
-    private static readonly string[] Traps = { "/example-trap/", "/staff-only" };
+    private static readonly string[] Traps = { "/example-trap/", "/example-trap-2" };
 
     [Theory]
     [InlineData("/example-trap/", "/example-trap/")]
@@ -16,13 +16,13 @@ public class TrapPathTests
     [InlineData("/example-trap/db.zip", "/example-trap/")]
     [InlineData("/EXAMPLE-Trap/a/b/c.sql", "/example-trap/")]
     [InlineData("//example-trap//x", "/example-trap/")]
-    [InlineData("/staff-only", "/staff-only")]
-    [InlineData("/staff-only/", "/staff-only")]
-    [InlineData("/staff-only/list.html", "/staff-only")]
-    [InlineData("/example-trap-2/", null)]
+    [InlineData("/example-trap-2", "/example-trap-2")]
+    [InlineData("/example-trap-2/", "/example-trap-2")]
+    [InlineData("/example-trap-2/list.html", "/example-trap-2")]
+    [InlineData("/example-trap-3/", null)]
     [InlineData("/example-trapx", null)]
-    [InlineData("/old-backup", null)]
-    [InlineData("/staff-only.html", null)]
+    [InlineData("/example-other", null)]
+    [InlineData("/example-trap-2.html", null)]
     [InlineData("/blog/example-trap/", null)]
     [InlineData("/", null)]
     [InlineData("", null)]
@@ -34,7 +34,7 @@ public class TrapPathTests
     [InlineData("  example-trap/  ", "/example-trap/")]
     [InlineData("Disallow: /example-trap/", "/example-trap/")]
     [InlineData("disallow:/example-trap/*", "/example-trap/")]
-    [InlineData("/staff-only$", "/staff-only")]
+    [InlineData("/example-trap-2$", "/example-trap-2")]
     [InlineData("//a//b/", "/a/b/")]
     [InlineData("", null)]
     [InlineData("   ", null)]

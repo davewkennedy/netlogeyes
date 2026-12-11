@@ -121,4 +121,36 @@ public sealed class SavedQueriesTests : IDisposable
         Assert.Equal(new[] { "Fine" }, partial.Added);
         Assert.Single(partial.Skipped);
     }
+
+    [Fact]
+    public void A_broken_entrys_name_is_taken_too()
+    {
+        // Peggy round 4, CHECK 5: [A broken, B ok]; renaming B to A would
+        // hide B (skipped as a repeat) and put A's hand-written text at risk.
+        Directory.CreateDirectory(Path.GetDirectoryName(_q.Path)!);
+        const string file = """
+            { "netlogeyesSavedQueries": 1,
+              "queries": [
+                { "name": "A", "query": "stauts = 404" },
+                { "name": "B", "query": "status = 404" } ] }
+            """;
+        File.WriteAllText(_q.Path, file);
+        Assert.Contains("can't be used (entry 1)", _q.NameProblem("a", except: "B"));
+        Assert.Contains("can't be used", _q.NameProblem(" A "));
+        var e = Assert.Throws<ArgumentException>(() => _q.Rename("B", "a"));
+        Assert.Contains("fix or delete it first", e.Message);
+        Assert.Equal(file, File.ReadAllText(_q.Path)); // untouched
+        Assert.Equal(new[] { "B" }, All.Select(q => q.Name));
+
+        // Usable names still clash as before; a case-only rename is fine.
+        Assert.Equal("There is already a saved query named \"B\".", _q.NameProblem("b"));
+        _q.Rename("B", "b");
+        Assert.Equal(new[] { "b" }, All.Select(q => q.Name));
+        Assert.Null(_q.NameProblem("C"));
+
+        // Once the broken one is deleted its name is free.
+        _q.Delete("A");
+        _q.Rename("b", "A");
+        Assert.Equal(new[] { "A" }, All.Select(q => q.Name));
+    }
 }

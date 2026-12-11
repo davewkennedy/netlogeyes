@@ -320,4 +320,101 @@ public sealed class AutoImportTests : IDisposable
             finally { gate.Release(); }
         }
     }
+
+    // ---------- Peggy round 4: CHECK 3 and CHECK 4 ----------
+
+    [Fact]
+    public async Task A_locked_file_is_imported_once_released_without_other_changes()
+    {
+        // Plain Task callback: the watcher notices the lock itself.
+        var name = Path.GetFileName(Days[0]);
+        var path = Path.Combine(_logs, name);
+        File.Copy(Days[0], path);
+        var gate = new SemaphoreSlim(1, 1);
+        var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        using var w = new SourceWatcher(_source, async ct =>
+            {
+                await gate.WaitAsync(ct);
+                try { await Task.Run(() => _store.Import(_source.Id, null, ct), ct); }
+                finally { gate.Release(); }
+            },
+            new SourceWatcherOptions { UseEvents = false, Debounce = TimeSpan.FromMilliseconds(50), Poll = TimeSpan.FromMilliseconds(300) });
+        try
+        {
+            w.Poke();
+            await Until(() => w.Imports == 1 && Status()?.Error != null);
+            Assert.Contains(name, Status()!.Error);
+            await Task.Delay(1000);
+            Assert.Equal(1, w.Imports); // still locked: no import every poll
+        }
+        finally { locked.Dispose(); }
+        // Released; nothing else changes. The next poll picks it up.
+        await Until(() => w.Imports == 2 && Status() is { Error: null });
+        await gate.WaitAsync();
+        Assert.Equal(Reference(Days[0]), Rows(_store));
+        gate.Release();
+
+        ImportStatus? Status()
+        {
+            if (!gate.Wait(0)) return null;
+            try { return _store.Sources(_site.Id).Single().LastImport; }
+            finally { gate.Release(); }
+        }
+    }
+
+    [Fact]
+    public async Task An_import_with_a_problem_is_tried_again_at_the_next_poll()
+    {
+        // A result callback: a Problem means a retry even if the folder
+        // looks the same, e.g. a file locked only while it was read.
+        int calls = 0;
+        using var w = new SourceWatcher(_source.Id, _logs, n => n.EndsWith(".log", StringComparison.OrdinalIgnoreCase),
+            async _ =>
+            {
+                await Task.Yield();
+                bool first = Interlocked.Increment(ref calls) == 1;
+                return new ImportResult(0, 0, 0, 0, 0, [], TimeSpan.Zero)
+                    { Problem = first ? "example.log was locked by another program" : null };
+            },
+            new SourceWatcherOptions { UseEvents = false, Debounce = TimeSpan.FromMilliseconds(20), Poll = TimeSpan.FromMilliseconds(200) });
+        w.Poke();
+        await Until(() => w.Imports == 2);
+        await Task.Delay(800);
+        Assert.Equal(2, w.Imports); // the second went well: no more
+    }
+
+    [Fact]
+    public async Task A_failed_file_watcher_is_made_again_and_an_import_follows()
+    {
+        using var w = Watch(_ => Task.CompletedTask,
+            new SourceWatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), Poll = TimeSpan.FromHours(1) });
+        Assert.True(w.EventsOn);
+        Assert.Equal(1, w.Arms);
+        w.SimulateError(); // as a buffer overflow would
+        await Until(() => w.Arms == 2 && w.EventsOn && w.Imports == 1);
+        // The new one works: with no poll for an hour, only events can
+        // bring this import.
+        File.Copy(Days[0], Path.Combine(_logs, Path.GetFileName(Days[0])));
+        await Until(() => w.Imports >= 2);
+    }
+
+    [Fact]
+    public async Task A_deleted_and_remade_folder_is_watched_again()
+    {
+        using var w = Watch(_ => Task.CompletedTask,
+            new SourceWatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), Poll = TimeSpan.FromMilliseconds(300) });
+        Assert.True(w.EventsOn);
+        Directory.Delete(_logs, true);
+        await Until(() => !w.EventsOn);
+        for (int i = 0; ; i++)
+        {
+            // Windows may hold a deleted folder's name for a moment.
+            try { Directory.CreateDirectory(_logs); break; }
+            catch (Exception e) when (i < 20 && e is IOException or UnauthorizedAccessException) { await Task.Delay(100); }
+        }
+        await Until(() => w.EventsOn && w.Arms >= 2);
+        int before = w.Imports;
+        File.Copy(Days[0], Path.Combine(_logs, Path.GetFileName(Days[0])));
+        await Until(() => w.Imports > before);
+    }
 }

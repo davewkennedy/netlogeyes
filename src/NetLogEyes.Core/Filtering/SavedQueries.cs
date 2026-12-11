@@ -32,6 +32,10 @@ namespace NetLogEyes.Core.Filtering;
 //       adds the file's usable queries; a name already taken gets " (2)"
 //       etc.; returns Added (the names given) and Skipped (with reasons).
 //   string? q.NameProblem(name, except?)   for the name box, before saving
+//       or renaming. Every entry's name counts, skipped ones too: a name
+//       held by an entry that can't be used gets its own message ("fix or
+//       delete it first"). Rename refuses such names; Save still replaces
+//       by name, so ask NameProblem first unless replacing is meant.
 // Changes throw ArgumentException (bad name or query: the message says
 // why, plainly), InvalidOperationException (the file is broken), or
 // InvalidDataException (an import file isn't a saved-queries file).
@@ -81,9 +85,30 @@ public sealed class SavedQueries
     public string? NameProblem(string name, string? except = null)
     {
         if (BareNameProblem(name) is { } bare) return bare;
-        var taken = Load().Queries.Any(q => string.Equals(q.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(q.Name, except, StringComparison.OrdinalIgnoreCase));
-        return taken ? $"There is already a saved query named \"{name.Trim()}\"." : null;
+        JsonArray items;
+        try { items = File.Exists(Path) ? Read(File.ReadAllText(Path)).Items : new JsonArray(); }
+        catch (Exception e) when (e is InvalidDataException or IOException) { return null; } // changes refuse anyway
+        return Taken(items, name, except);
+    }
+
+    // Every entry of the file counts, the unusable ones too: a usable query
+    // given the name of a broken entry would be skipped as a repeat, and
+    // the broken one's hand-written text could later be overwritten.
+    private static string? Taken(JsonArray items, string name, string? except)
+    {
+        name = name.Trim();
+        var bad = Read(items).Skipped.Select(s => s.Index - 1).ToHashSet();
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (items[i] is not JsonObject o || Text(o["name"]) is not { } n) continue;
+            n = n.Trim();
+            if (!string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (except is not null && string.Equals(n, except.Trim(), StringComparison.OrdinalIgnoreCase)) continue;
+            return bad.Contains(i)
+                ? $"The file already has an entry named \"{n}\" that can't be used (entry {i + 1}); fix or delete it first."
+                : $"There is already a saved query named \"{n}\".";
+        }
+        return null;
     }
 
     private static string? BareNameProblem(string? name)
@@ -121,6 +146,7 @@ public sealed class SavedQueries
         Change(items =>
         {
             var item = Find(items, oldName) ?? throw new ArgumentException($"There is no saved query named \"{oldName}\".", nameof(oldName));
+            if (Taken(items, newName, oldName) is { } taken) throw new ArgumentException(taken, nameof(newName));
             item["name"] = newName.Trim();
         });
     }
@@ -198,7 +224,13 @@ public sealed class SavedQueries
         if (obj[Marker] is JsonValue v && v.TryGetValue<int>(out var version) && version > 1)
             throw new InvalidDataException($"it was written by a newer version (format {version})");
         if (obj["queries"] is not JsonArray items) throw new InvalidDataException("it has no \"queries\" list");
+        var (queries, skipped) = Read(items);
+        return (items, queries, skipped);
+    }
 
+    // The usable queries among the entries, and why the others can't be used.
+    private static (List<SavedQuery> Queries, List<SavedQuerySkip> Skipped) Read(JsonArray items)
+    {
         var queries = new List<SavedQuery>();
         var skipped = new List<SavedQuerySkip>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -219,7 +251,7 @@ public sealed class SavedQueries
             }
             skipped.Add(new SavedQuerySkip(i + 1, reason));
         }
-        return (items, queries, skipped);
+        return (queries, skipped);
     }
 
     private static string? Text(JsonNode? node) =>

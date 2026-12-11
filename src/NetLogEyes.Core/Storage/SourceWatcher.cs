@@ -26,10 +26,19 @@ namespace NetLogEyes.Core.Storage;
 //   w.Poke();      // import soon, e.g. on start-up or when turned on
 //   w.Dispose();   // when turned off, the source removed or the app closes
 //
+// The callback may return Task<ImportResult?> (as above) or plain Task.
+// Returning the result is better: an import with a Problem (a file locked,
+// the folder gone) is tried again at the next poll even if nothing in the
+// folder seems to change. With plain Task the watcher can only notice a
+// locked file itself, when it can't open it either.
+//
 // One watcher per source with automatic import on. It calls the import
 // callback after the folder changes: a FileSystemWatcher sees most
 // changes at once, and a poll every 30 s catches the rest (network shares
-// drop events; a file still being written may report no change). A burst
+// drop events; a file still being written may report no change). If the
+// FileSystemWatcher fails (its buffer overflowed, the folder was deleted)
+// it is made again as soon as the folder is there, and an import follows
+// in case changes were missed; until then the poll does the work. A burst
 // of writes is one import: it waits for 2 s of quiet, but never more than
 // 15 s after the first change, since a busy server's log is never quiet.
 // One import at a time per watcher: changes during an import mean exactly
@@ -63,63 +72,77 @@ public sealed class SourceWatcher : IDisposable
     // listing can lag behind a file being written. Older ones don't grow.
     private const int NewestChecked = 3;
 
+    // The length recorded for a file that couldn't be opened (locked), so
+    // that it counts as changed once it can be.
+    private const long Unreadable = -1;
+
     private readonly Func<string, bool> _matches;
-    private readonly Func<CancellationToken, Task> _import;
+    private readonly Func<CancellationToken, Task<ImportResult?>> _import;
     private readonly SourceWatcherOptions _options;
-    private readonly FileSystemWatcher? _fsw;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly object _gate = new();
     private readonly Task _loop;
+    private FileSystemWatcher? _fsw;          // under _gate
+    private bool _rearm;                      // under _gate: the watcher failed
+    private bool _eventSeen;                  // under _gate: since the last poll
     private bool _dirty;
+    private bool _retryAtPoll;                // loop only
     private DateTime _firstChange, _lastChange;
-    private int _imports;
+    private int _imports, _arms;
+
+    public SourceWatcher(SourceInfo source, Func<CancellationToken, Task<ImportResult?>> import, SourceWatcherOptions? options = null)
+        : this(source.Id, source.Path, LogStore.Readers.First(r => r.Format == source.Format).Matches, import, options)
+    {
+    }
 
     public SourceWatcher(SourceInfo source, Func<CancellationToken, Task> import, SourceWatcherOptions? options = null)
-        : this(source.Id, source.Path, LogStore.Readers.First(r => r.Format == source.Format).Matches, import, options)
+        : this(source, Wrap(import), options)
     {
     }
 
     /// <param name="matches">Which file names in the folder are logs.</param>
     public SourceWatcher(long sourceId, string folder, Func<string, bool> matches,
         Func<CancellationToken, Task> import, SourceWatcherOptions? options = null)
+        : this(sourceId, folder, matches, Wrap(import), options)
+    {
+    }
+
+    /// <param name="matches">Which file names in the folder are logs.</param>
+    public SourceWatcher(long sourceId, string folder, Func<string, bool> matches,
+        Func<CancellationToken, Task<ImportResult?>> import, SourceWatcherOptions? options = null)
     {
         SourceId = sourceId;
         Folder = folder;
         _matches = matches;
         _import = import;
         _options = options ?? new SourceWatcherOptions();
-        if (_options.UseEvents)
-        {
-            try
-            {
-                _fsw = new FileSystemWatcher(folder)
-                {
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite,
-                    IncludeSubdirectories = false,
-                };
-                _fsw.Created += OnEvent;
-                _fsw.Changed += OnEvent;
-                _fsw.Renamed += OnEvent;
-                _fsw.EnableRaisingEvents = true;
-            }
-            catch (Exception e) when (e is ArgumentException or IOException or PlatformNotSupportedException)
-            {
-                // A folder that is missing or can't be watched: the poll
-                // still notices when it appears or changes.
-                _fsw?.Dispose();
-                _fsw = null;
-            }
-        }
-        var baseline = Snapshot();
+        Arm();
+        var baseline = Snapshot(null);
         _loop = Task.Run(() => Loop(baseline, _stop.Token));
     }
+
+    private static Func<CancellationToken, Task<ImportResult?>> Wrap(Func<CancellationToken, Task> import) =>
+        async ct =>
+        {
+            await import(ct).ConfigureAwait(false);
+            return null;
+        };
 
     public long SourceId { get; }
     public string Folder { get; }
 
     /// <summary>Imports run so far (for tests and diagnostics).</summary>
     public int Imports => Volatile.Read(ref _imports);
+
+    /// <summary>FileSystemWatchers made so far, the first included (for tests).</summary>
+    internal int Arms => Volatile.Read(ref _arms);
+
+    /// <summary>Whether a FileSystemWatcher is running now (for tests).</summary>
+    internal bool EventsOn
+    {
+        get { lock (_gate) return _fsw != null; }
+    }
 
     /// <summary>The watching loop; ends after Dispose (for tests).</summary>
     internal Task Completion => _loop;
@@ -132,7 +155,91 @@ public sealed class SourceWatcher : IDisposable
 
     private void OnEvent(object sender, FileSystemEventArgs e)
     {
-        if (_matches(e.Name ?? "")) Changed();
+        if (!_matches(e.Name ?? "")) return;
+        lock (_gate) _eventSeen = true;
+        Changed();
+    }
+
+    // The FileSystemWatcher's buffer overflowed or its folder went away:
+    // events may have been lost and more may never come. Drop it; the loop
+    // makes a new one when the folder is there, and imports in case.
+    private void OnError(object sender, ErrorEventArgs e) => Fail((FileSystemWatcher)sender);
+
+    /// <summary>Acts as if the running FileSystemWatcher had failed (for tests).</summary>
+    internal void SimulateError()
+    {
+        FileSystemWatcher? fsw;
+        lock (_gate) fsw = _fsw;
+        if (fsw != null) Fail(fsw);
+    }
+
+    private void Fail(FileSystemWatcher fsw)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(_fsw, fsw)) return; // already replaced
+            _fsw = null;
+            _rearm = true;
+        }
+        // Not disposed on its own event thread.
+        Task.Run(fsw.Dispose);
+        Changed();
+    }
+
+    // Starts a FileSystemWatcher if events are wanted and the folder can be
+    // watched; otherwise the poll carries on alone.
+    private void Arm()
+    {
+        if (!_options.UseEvents) return;
+        FileSystemWatcher? fsw = null;
+        try
+        {
+            fsw = new FileSystemWatcher(Folder)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.LastWrite,
+                IncludeSubdirectories = false,
+            };
+            fsw.Created += OnEvent;
+            fsw.Changed += OnEvent;
+            fsw.Renamed += OnEvent;
+            fsw.Error += OnError;
+            fsw.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or PlatformNotSupportedException
+                                      or UnauthorizedAccessException)
+        {
+            // A folder that is missing or can't be watched: the poll still
+            // notices when it appears or changes, and arms again then.
+            fsw?.Dispose();
+            fsw = null;
+        }
+        FileSystemWatcher? old;
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested)
+            {
+                fsw?.Dispose();
+                return;
+            }
+            old = _fsw;
+            _fsw = fsw;
+            _rearm = fsw == null;
+            _eventSeen = false;
+        }
+        old?.Dispose();
+        if (fsw != null) Interlocked.Increment(ref _arms);
+    }
+
+    private void Disarm()
+    {
+        FileSystemWatcher? old;
+        lock (_gate)
+        {
+            old = _fsw;
+            _fsw = null;
+            _rearm = true;
+        }
+        old?.Dispose();
     }
 
     private void Changed()
@@ -159,6 +266,12 @@ public sealed class SourceWatcher : IDisposable
         var nextPoll = DateTime.UtcNow + _options.Poll;
         while (!ct.IsCancellationRequested)
         {
+            bool rearm;
+            lock (_gate) rearm = _rearm && _options.UseEvents;
+            // A failed watcher is made again at once if the folder is there
+            // (an overflow); a missing folder waits for the poll.
+            if (rearm && Directory.Exists(Folder)) Arm();
+
             TimeSpan wait;
             bool run = false;
             var now = DateTime.UtcNow;
@@ -179,13 +292,18 @@ public sealed class SourceWatcher : IDisposable
             if (run)
             {
                 // What the import is about to see; a change after this
-                // point is new and means one more import.
-                seen = Snapshot();
+                // point is new and means one more import. A file that
+                // can't be opened is recorded as such, so that it counts
+                // as changed once it can be.
+                seen = Snapshot(seen);
                 nextPoll = DateTime.UtcNow + _options.Poll;
                 try
                 {
                     Interlocked.Increment(ref _imports);
-                    await _import(ct).ConfigureAwait(false);
+                    var result = await _import(ct).ConfigureAwait(false);
+                    // Something went wrong (a file locked, the folder
+                    // gone): try again at the next poll, change or not.
+                    _retryAtPoll = result?.Problem != null;
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
@@ -193,6 +311,7 @@ public sealed class SourceWatcher : IDisposable
                 }
                 catch (Exception e)
                 {
+                    _retryAtPoll = false; // a throwing import isn't retried in a loop
                     ImportFailed?.Invoke(this, e);
                 }
                 continue;
@@ -207,19 +326,52 @@ public sealed class SourceWatcher : IDisposable
             if (DateTime.UtcNow >= nextPoll)
             {
                 nextPoll = DateTime.UtcNow + _options.Poll;
-                var now2 = Snapshot();
-                if (!Same(seen, now2)) Changed();
-                seen = now2;
+                Poll(ref seen);
             }
+        }
+    }
+
+    private void Poll(ref Dictionary<string, long> seen)
+    {
+        var now = Snapshot(seen);
+        bool changed = !Same(seen, now);
+        seen = now;
+        if (_options.UseEvents)
+        {
+            bool on, eventSeen;
+            lock (_gate)
+            {
+                on = _fsw != null;
+                eventSeen = _eventSeen;
+                _eventSeen = false;
+            }
+            if (!Directory.Exists(Folder))
+            {
+                if (on) Disarm(); // re-armed when the folder comes back
+            }
+            else if (!on || (changed && !eventSeen))
+            {
+                // Not running, or running but deaf: the folder changed
+                // with no event (it was deleted and made again, or the
+                // share dropped them). Make a new one.
+                Arm();
+            }
+        }
+        if (changed || _retryAtPoll)
+        {
+            _retryAtPoll = false;
+            Changed();
         }
     }
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
-    // File name -> length, for the log files in the folder. Errors (the
-    // folder gone, a file locked) just leave that entry out or unchanged.
-    private Dictionary<string, long> Snapshot()
+    // File name -> length, for the log files in the folder. The newest few,
+    // and any that are new or listed at a new length since `before` (none
+    // for the first look), are opened: one that can't be (locked) is
+    // recorded as Unreadable. A missing folder gives an empty list.
+    private Dictionary<string, long> Snapshot(Dictionary<string, long>? before)
     {
         var result = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         try
@@ -229,7 +381,10 @@ public sealed class SourceWatcher : IDisposable
             for (int i = 0; i < files.Count; i++)
             {
                 long length = files[i].Length;
-                if (i >= files.Count - NewestChecked)
+                bool open = i >= files.Count - NewestChecked
+                            || (before != null
+                                && (!before.TryGetValue(files[i].Name, out var was) || was != length));
+                if (open)
                 {
                     try
                     {
@@ -237,7 +392,10 @@ public sealed class SourceWatcher : IDisposable
                             FileShare.ReadWrite | FileShare.Delete);
                         length = s.Length;
                     }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                    {
+                        length = Unreadable;
+                    }
                 }
                 result[files[i].Name] = length;
             }
@@ -253,9 +411,15 @@ public sealed class SourceWatcher : IDisposable
     /// (its token is cancelled) but not waited for.</summary>
     public void Dispose()
     {
-        if (_stop.IsCancellationRequested) return;
-        _stop.Cancel();
-        _fsw?.Dispose();
+        FileSystemWatcher? fsw;
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested) return;
+            _stop.Cancel();
+            fsw = _fsw;
+            _fsw = null;
+        }
+        fsw?.Dispose();
         Wake();
     }
 }
