@@ -161,6 +161,7 @@
   <DockPanel>
     <!-- Toolbar -->
     <Border DockPanel.Dock="Top" Classes="panel" Padding="12,8" Margin="0,0,0,10">
+      <StackPanel>
       <DockPanel>
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <TextBlock Classes="muted" Text="{Binding PageText}" VerticalAlignment="Center"/>
@@ -208,6 +209,74 @@
           </StackPanel>
         </WrapPanel>
       </DockPanel>
+      <!-- The query box (10.10): checked while typing, Enter applies it as a chip -->
+      <StackPanel DataContext="{Binding QueryBox}" x:DataType="vm:QueryBoxViewModel" Spacing="4" Margin="0,8,0,0">
+        <DockPanel>
+          <Button x:Name="QueryHelp" DockPanel.Dock="Right" Content="?" Padding="10,4" Margin="6,0,0,0"
+                  ToolTip.Tip="How to write a query">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight">
+                <StackPanel Width="430" Spacing="8">
+                  <TextBlock Classes="h" Margin="0" Text="Queries"/>
+                  <TextBlock Classes="mono" Text="{Binding HelpGrammar}" TextWrapping="Wrap" TextTrimming="None"
+                             Foreground="{DynamicResource TextBrush}"/>
+                  <ScrollViewer MaxHeight="360">
+                    <ItemsControl ItemsSource="{Binding HelpColumns}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:QueryHelpColumn">
+                          <Grid ColumnDefinitions="110,*" Margin="0,3">
+                            <StackPanel>
+                              <TextBlock Classes="mono" Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+                              <TextBlock Classes="muted" FontSize="10" Text="{Binding Aliases}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Classes="mono" Text="{Binding Examples}" TextWrapping="Wrap" TextTrimming="None"
+                                       Foreground="{DynamicResource MutedBrush}"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="QueryApply" DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyCommand}" Margin="6,0,0,0"
+                  ToolTip.Tip="Show only the lines that match (Enter)"/>
+          <Panel>
+            <TextBox x:Name="QueryText" Text="{Binding Text}"
+                     FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace" FontSize="12"
+                     Watermark="Query: status &gt;= 400 and page like '/blog/%'   (Enter applies, ? for help)"/>
+            <!-- The bad part underlined: the same text, clear, over the box -->
+            <TextBlock x:Name="QueryUnderline" IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,0,0"
+                       FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace" FontSize="12"
+                       IsVisible="{Binding HasError}">
+              <Run Text="{Binding ErrorBefore}" Foreground="Transparent"/><Run Text="{Binding ErrorSpan}" Foreground="{DynamicResource ErrBrush}" TextDecorations="Underline"/>
+            </TextBlock>
+            <Popup x:Name="QuerySuggestions" IsOpen="{Binding SuggestionsOpen, Mode=TwoWay}" Placement="BottomEdgeAlignedLeft"
+                   PlacementTarget="{Binding #QueryText}" IsLightDismissEnabled="True" OverlayDismissEventPassThrough="True">
+              <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                      CornerRadius="6" Padding="4" MinWidth="260">
+                <ListBox x:Name="SuggestionList" ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedSuggestion}"
+                         Background="Transparent" MaxHeight="260">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate DataType="vm:QuerySuggestion">
+                      <Grid ColumnDefinitions="Auto,*">
+                        <TextBlock Classes="mono" Text="{Binding Text}" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock Grid.Column="1" Classes="muted" FontSize="11" Text="{Binding Hint}" Margin="16,0,0,0"
+                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </Border>
+            </Popup>
+          </Panel>
+        </DockPanel>
+        <TextBlock x:Name="QueryError" IsVisible="{Binding HasError}" TextWrapping="Wrap" Foreground="{DynamicResource WarnFgBrush}">
+          <Run Text="{Binding Error}"/><Run Text=" "/><Run Text="{Binding Suggestion}" FontWeight="SemiBold"/>
+        </TextBlock>
+      </StackPanel>
+      </StackPanel>
     </Border>
 
     <!-- The lines -->

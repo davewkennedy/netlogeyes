@@ -39,7 +39,13 @@ public partial class MainWindow : Window
         // Bubbling and unhandled only: buttons, boxes, scroll bars, rows and
         // lines handle their own presses, so they never get here.
         DataArea.AddHandler(PointerPressedEvent, DataArea_PointerPressed, RoutingStrategies.Bubble);
-        DataContextChanged += (_, _) => { if (DataContext is MainViewModel vm) ProvideServices(vm); };
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is not MainViewModel vm) return;
+            ProvideServices(vm);
+            // A menu item that changes the page (Add to IP Addresses) leaves no flyout behind.
+            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Page)) RecentButton.Flyout?.Hide(); };
+        };
         // Esc and Ctrl+F first, before the focused control sees them.
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
         // A dialog that opens takes the keyboard focus (and Tab cycles in it).

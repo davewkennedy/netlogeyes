@@ -52,6 +52,13 @@ never leave your computer.
 - **Raw log**: every line, Excel-style column filters, a from/to time
   range, sorting, and the full original line on a click. Fields the app
   doesn't know (`cs(Cookie)`, say) show as extra columns.
+- **Queries** in the raw log: type a condition such as
+  `status >= 400 and page like '/blog/%' and not agent contains 'bot'`.
+  Mistakes are underlined and explained as you type; column names and
+  example values are suggested (Tab takes one); Enter applies it as a
+  "Where ..." filter chip that can be saved like any other. Up and Down
+  recall the last 20; "?" lists every column with examples. Queries are
+  checked and parameterised, never run as typed.
 - PDF reports (printed light, with or without tables) and CSV export of
   the raw log.
 - **Mask IP addresses** for screenshots and screen sharing: the last
