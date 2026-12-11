@@ -424,7 +424,7 @@ Pump(vm.RefreshNowAsync(), 300);
 var aboutChips = vm.Filters.Where(c => c.Filter.Value == "/about/").ToList();
 Check(vm.ActiveProfile == "laptop" && aboutChips.Count == 2 && aboutChips.Single(c => c.IsSession).Enabled
       && !aboutChips.Single(c => c.IsSaved).Enabled && !vm.Filters.Any(c => c.Filter.Value == "*python-requests*")
-      && vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.InProfile && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault("demo") == "laptop",
+      && vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.InProfile && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault(vm.SelectedSite?.Name ?? "?") == "laptop",
     $"Make active switches: Default's filters go, laptop's come, the session filter stays and wins over the opposite saved one; remembered for the site: {Chips()}");
 Shot("29-filters-profiles");
 var exported = Path.Combine(m3, "export.json");
@@ -436,7 +436,7 @@ Check(File.Exists(exported) && File.ReadAllText(exported).Contains("wp-login") &
 vm.SelectedProfileChoice = vm.ProfileChoices.First(c => c.Name == "Default");
 Pump(vm.RefreshNowAsync(), 300);
 Check(vm.ActiveProfile == "Default" && vm.Filters.Any(c => c.Filter.Value == "*python-requests*" && c.Enabled)
-      && !vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault("demo") == "Default",
+      && !vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault(vm.SelectedSite?.Name ?? "?") == "Default",
     "the picker switches back in one step: " + Chips());
 // Rename, duplicate, delete.
 fs.SelectedProfile = "laptop";
