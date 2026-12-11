@@ -20,7 +20,7 @@ public sealed partial class LogStore
     /// changes meaning; every site is then rechecked on its next start.
     /// </summary>
     /// <remarks>1 = milestone 1; 2 = probes by path segment (Peggy's review).</remarks>
-    public const int RulesVersion = 2;
+    public const int RulesVersion = 3; // 3: requests.label and visits.exit_uri_id filled
 
     private static string RulesKey(long siteId) => $"rules:{siteId}";
 

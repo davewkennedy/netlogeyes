@@ -3,7 +3,10 @@ namespace NetLogEyes.Core.Storage;
 internal static class Schema
 {
     // 2: ips.sort_key (IpRange.SortKey), so addresses sort by value.
-    public const int Version = 2;
+    // 3: requests.label (the visitor's effective label, copied so queries
+    //    needn't join visitors) and visits.exit_uri_id. Filled by Recheck:
+    //    RulesVersion 3 makes every older site need one.
+    public const int Version = 3;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -83,7 +86,8 @@ internal static class Schema
             requests INTEGER NOT NULL,
             pages INTEGER NOT NULL,
             entry_uri_id INTEGER,
-            entry_referer_id INTEGER
+            entry_referer_id INTEGER,
+            exit_uri_id INTEGER
         );
 
         CREATE TABLE IF NOT EXISTS requests (
@@ -115,7 +119,10 @@ internal static class Schema
             is_asset INTEGER NOT NULL,
             is_probe INTEGER NOT NULL,
             visitor_id INTEGER NOT NULL,
-            visit_id INTEGER
+            visit_id INTEGER,
+            -- COALESCE(override_label, label) of the visitor, kept in step by
+            -- VisitorClassifier and SetLabelOverride (a copy, for speed).
+            label INTEGER NOT NULL DEFAULT 1
         );
         CREATE INDEX IF NOT EXISTS ix_requests_site_ts ON requests(site_id, ts);
         CREATE INDEX IF NOT EXISTS ix_requests_visitor ON requests(visitor_id, ts);

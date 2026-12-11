@@ -54,14 +54,11 @@ public sealed partial class Analytics
     public IReadOnlyList<Ranked> ExitPages(QueryScope q, int limit)
     {
         var (where, args) = new FilterSql(_store).Where(q);
-        // SQLite fills the bare uri_id from the row holding MAX(ts).
+        // visits.exit_uri_id is worked out when visits are built.
         using var cmd = _store.Cmd($"""
-            SELECT u.text, COUNT(*) AS n FROM (
-                SELECT p.uri_id AS k, MAX(p.ts) FROM requests p
-                WHERE p.visit_id IN (SELECT DISTINCT r.visit_id {where}) AND p.is_page = 1
-                GROUP BY p.visit_id
-            ) g JOIN uris u ON u.id = g.k
-            GROUP BY g.k ORDER BY n DESC, u.text LIMIT @limit
+            SELECT u.text, COUNT(*) AS n FROM visits vi JOIN uris u ON u.id = vi.exit_uri_id
+            WHERE vi.id IN (SELECT DISTINCT r.visit_id {where}) AND vi.pages > 0
+            GROUP BY u.text ORDER BY n DESC, u.text LIMIT @limit
             """, ("@limit", limit));
         FilterSql.Bind(cmd, args);
         return ReadRanked(cmd);
@@ -173,7 +170,7 @@ public sealed partial class Analytics
     public IReadOnlyList<StatusCount> StatusBreakdown(QueryScope q)
     {
         var (where, args) = new FilterSql(_store).Where(q);
-        using var cmd = _store.Cmd($"SELECT r.status, COUNT(*), SUM({EffectiveLabel} >= 2) {where} GROUP BY r.status ORDER BY r.status");
+        using var cmd = _store.Cmd($"SELECT r.status, COUNT(*), SUM({RequestLabel} >= 2) {where} GROUP BY r.status ORDER BY r.status");
         FilterSql.Bind(cmd, args);
         var list = new List<StatusCount>();
         using var r = cmd.ExecuteReader();
@@ -194,7 +191,7 @@ public sealed partial class Analytics
     {
         var (where, args) = new FilterSql(_store).Where(q);
         using var cmd = _store.Cmd($"""
-            SELECT r.ts / 900, r.status >= 500, {EffectiveLabel} >= 2, COUNT(*)
+            SELECT r.ts / 900, r.status >= 500, {RequestLabel} >= 2, COUNT(*)
             {where} AND r.status >= 400 AND r.status < 600
             GROUP BY 1, 2, 3
             """);
@@ -249,7 +246,7 @@ public sealed partial class Analytics
         // 5xx lines are few, so they are grouped finely here and summed in C#.
         using var cmd = _store.Cmd($"""
             SELECT u.text, g.st, a.text, g.lb, g.n, g.last FROM (
-                SELECT r.uri_id AS k, r.status AS st, r.agent_id AS ag, {EffectiveLabel} AS lb,
+                SELECT r.uri_id AS k, r.status AS st, r.agent_id AS ag, {RequestLabel} AS lb,
                     COUNT(*) AS n, MAX(r.ts) AS last
                 {where} AND r.status >= 500 AND r.status < 600
                 GROUP BY 1, 2, 3, 4
@@ -281,7 +278,7 @@ public sealed partial class Analytics
         using var cmd = _store.Cmd($"""
             SELECT u.text, g.ref, g.vid, g.n, g.last FROM (
                 SELECT r.uri_id AS k, r.referer_id AS ref, r.visitor_id AS vid, COUNT(*) AS n, MAX(r.ts) AS last
-                {where} AND r.status = 404 AND r.is_probe = 0 AND {EffectiveLabel} <= 1
+                {where} AND r.status = 404 AND r.is_probe = 0 AND {RequestLabel} <= 1
                 GROUP BY 1, 2, 3
             ) g JOIN uris u ON u.id = g.k
             """);

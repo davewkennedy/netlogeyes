@@ -55,10 +55,18 @@ public sealed partial class LogStore : IDisposable
     private void Migrate()
     {
         bool hasKey = Columns("ips").Contains("sort_key");
-        if (SchemaVersion >= Schema.Version && hasKey) return;
+        bool hasLabel = Columns("requests").Contains("label");
+        bool hasExit = Columns("visits").Contains("exit_uri_id");
+        if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit) return;
         using var tx = _db.BeginTransaction();
         if (!hasKey) Exec("ALTER TABLE ips ADD COLUMN sort_key BLOB", tx);
         FillIpSortKeys(tx);
+        // Version 3. Adding a column with a constant default doesn't rewrite
+        // the table, so this is instant even on millions of lines. The values
+        // come from the Recheck that RulesVersion 3 asks for (with the app's
+        // "Updating..." banner); until then every line counts as Unsure.
+        if (!hasLabel) Exec("ALTER TABLE requests ADD COLUMN label INTEGER NOT NULL DEFAULT 1", tx);
+        if (!hasExit) Exec("ALTER TABLE visits ADD COLUMN exit_uri_id INTEGER", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
         tx.Commit();
     }
@@ -422,9 +430,22 @@ public sealed partial class LogStore : IDisposable
 
     // ---------- label overrides ----------
 
-    public void SetLabelOverride(long visitorId, VisitorLabel? label) =>
-        Exec("UPDATE visitors SET override_label = @l WHERE id = @id",
+    /// <summary>
+    /// Sets (or, with null, clears) the user's label for a visitor. Its
+    /// requests' stored label changes in the same transaction, so every
+    /// query sees the new label at once.
+    /// </summary>
+    public void SetLabelOverride(long visitorId, VisitorLabel? label)
+    {
+        using var tx = _db.BeginTransaction();
+        Exec("UPDATE visitors SET override_label = @l WHERE id = @id", tx,
             ("@l", label is null ? DBNull.Value : (int)label), ("@id", visitorId));
+        Exec("""
+            UPDATE requests SET label = (SELECT COALESCE(override_label, label) FROM visitors WHERE id = @id)
+            WHERE visitor_id = @id
+            """, tx, ("@id", visitorId));
+        tx.Commit();
+    }
 
     // ---------- raw line ----------
 

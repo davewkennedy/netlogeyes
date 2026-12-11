@@ -150,7 +150,7 @@ public class IpSortTests
         }
 
         using var store = new LogStore(path);
-        Assert.Equal(2, store.SchemaVersion);
+        Assert.Equal(Schema.Version, store.SchemaVersion);
         using (var cmd = store.Cmd("SELECT COUNT(*) FROM ips WHERE sort_key IS NULL"))
             Assert.Equal(0L, (long)cmd.ExecuteScalar()!);
         var rows = new RawLog(store).Rows(new RawLogQuery { Scope = fx.Scope(), SortBy = RawColumn.Ip, Descending = false, Limit = 1_000_000 });
