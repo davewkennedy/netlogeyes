@@ -129,10 +129,73 @@ public class QueryLimitsResultTests : IClassFixture<ImportedFixture>
         Assert.Equal(Count("method = 'GET'"), Count("method in (" + string.Join(", ", methods) + ")"));
         var chain = string.Join(" or ", Enumerable.Range(0, RawQuery.MaxConditions).Select(i => i == 5 ? "status = 404" : $"status = {1000 + i}"));
         Assert.Equal(Count("status = 404"), Count(chain));
+        // Chains on one column are run as a list; mixed with others they
+        // keep their meaning.
+        Assert.Equal(Count("status in (200, 404) or method = 'POST'"),
+            Count("status = 200 or method = 'POST' or status = 404"));
+        Assert.Equal(Count("status not in (200, 404) and method = 'GET'"),
+            Count("status != 200 and method = 'GET' and not status in (404)"));
+        Assert.Equal(Count("not (status in (200, 304))"), Count("status != 200 and status != 304"));
+        Assert.Equal(Count("status in (4xx, 200)"), Count("status = 4xx or status = 200"));
         var deep = new string('(', RawQuery.MaxDepth) + "status = 404" + new string(')', RawQuery.MaxDepth);
         Assert.Equal(Count("status = 404"), Count(deep));
         var nots = string.Concat(Enumerable.Repeat("not ", RawQuery.MaxDepth)) + "status = 404"; // an even number
         Assert.Equal(Count("status = 404"), Count(nots));
+    }
+}
+
+public class QueryLimitsTimingTests
+{
+    /// <summary>
+    /// The CHECK 2 cases on a big generated database. Set NLE_QUERY_PERF to
+    /// a scratch folder (built there once, about 1.3 M lines, and kept for
+    /// reruns); without it the test does nothing.
+    /// </summary>
+    [Fact]
+    public void Big_lists_and_chains_on_a_big_site()
+    {
+        if (Environment.GetEnvironmentVariable("NLE_QUERY_PERF") is not { Length: > 0 } folder) return;
+        var db = Path.Combine(folder, "big.db");
+        bool fresh = !File.Exists(db);
+        using var store = new Storage.LogStore(db);
+        var site = store.GetOrCreateSite("example.com");
+        if (fresh)
+        {
+            var logs = Path.Combine(folder, "logs");
+            Testing.FakeLogGenerator.Generate(logs, new DateOnly(2025, 12, 1), 365, 3, peoplePerDay: 440);
+            store.Import(store.AddSource(site.Id, logs).Id);
+        }
+        var raw = new RawLog(store);
+        var scope = new QueryScope { SiteId = site.Id };
+        Console.WriteLine($"QPERF {raw.Count(scope):N0} requests");
+
+        var ips = raw.Rows(new RawLogQuery { Scope = scope, Limit = 200_000 }).Select(r => r.Ip).Distinct().Take(500).ToList();
+        var addresses = ips.Select(ip => $"'{ip}'").ToList();
+        for (int i = 0; addresses.Count < 1000; i++)
+            addresses.Add(i % 2 == 0 ? $"2001:db8:{i:x}::/48" : $"203.0.113.{i % 256}/32");
+        var cases = new (string Name, string Query)[]
+        {
+            ("status in 2,000 values", "status in (" + string.Join(", ", Enumerable.Range(0, 2000).Select(i => i == 7 ? 200 : 1000 + i)) + ")"),
+            ("client ip in 1,000 addresses/CIDRs", "ip in (" + string.Join(", ", addresses) + ")"),
+            ("server ip in 1,000 addresses/CIDRs", "server ip in (" + string.Join(", ", addresses.Append("198.51.100.0/24")) + ")"),
+            ("method in 10,000 values", "method in (" + string.Join(", ", Enumerable.Range(0, 9999).Select(i => $"'M{i}'").Append("'get'")) + ")"),
+            ("1,000-term or chain", string.Join(" or ", Enumerable.Range(0, 1000).Select(i => i == 5 ? "status = 404" : $"status = {1000 + i}"))),
+            ("100-deep brackets", new string('(', 100) + "status = 404" + new string(')', 100)),
+        };
+        foreach (var (name, query) in cases)
+        {
+            var times = new List<long>();
+            long n = 0;
+            for (int run = 0; run < 3; run++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                var p = RawQuery.Parse(query);
+                Assert.True(p.Ok, p.Error?.Message);
+                n = raw.Count(new QueryScope { SiteId = site.Id, Filters = new[] { new FilterDefinition { Field = FilterField.RawQuery, Value = query } } });
+                times.Add(sw.ElapsedMilliseconds);
+            }
+            Console.WriteLine($"QPERF {name}: {n:N0} rows; {string.Join(" / ", times)} ms (query text {query.Length:N0} chars)");
+        }
     }
 }
 
