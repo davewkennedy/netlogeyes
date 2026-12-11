@@ -105,6 +105,12 @@ void Check(bool ok, string what)
     Console.WriteLine((ok ? "CHECK ok   " : "CHECK FAIL ") + what);
     if (!ok) failures++;
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick runs while working on them
+{
+    RealInputChecks();
+    Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 string Chips() => string.Join(", ", vm.Filters.Select(c => (c.Enabled ? "" : "off:") + c.Filter));
 void ClickAt(Visual target, RawInputModifiers mods = RawInputModifiers.None, MouseButton button = MouseButton.Left)
 {
@@ -801,7 +807,235 @@ Shot("39-filter-file-skipped");
 if (ownBefore is null) File.Delete(ownFile); else File.WriteAllText(ownFile, ownBefore);
 vm.ReloadSavedFilters();
 Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.51.100.200"), "fixed: the banner goes and the filters are the file's again");
+
+RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- real input
+// David, on real data: "the column filters/sorters don't do anything".
+// The buttons closed their menu before their command ran, and the checks
+// above call view models directly, so they never saw it. These click,
+// right-click and press like a person: pointer events at the control's
+// middle, on whichever window (main or popup) shows it.
+void ClickOn(Control c, MouseButton button = MouseButton.Left, RawInputModifiers mods = RawInputModifiers.None)
+{
+    var top = TopLevel.GetTopLevel(c) ?? throw new InvalidOperationException("not on screen: " + c);
+    var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), top)
+            ?? throw new InvalidOperationException("no position: " + c);
+    if (Environment.GetEnvironmentVariable("NLE_CLICK_DEBUG") is not null)   // what a click lands on
+        Console.WriteLine($"click {c.GetType().Name} at {p} on {top.GetType().Name}: hits {(top as IInputElement)?.InputHitTest(p)?.GetType().Name} {((top.InputHitTest(p) as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().Select(x => x.GetType().Name + (x.Name is { } n ? "#" + n : "")).Take(6).Aggregate((a, b) => a + "<" + b))}");
+    top.MouseMove(p, mods);
+    top.MouseDown(p, button, mods);
+    top.MouseUp(p, button, mods);
+    Pump(ms: 250);
+}
+
+// What an open flyout or context menu shows. Headless, popups are drawn in
+// the window's overlay layer (OverlayPopupHost), so they are found there.
+T? InPopup<T>(Func<T, bool> match) where T : Control =>
+    Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<T>()
+        .LastOrDefault(t => t.IsEffectivelyVisible && match(t));
+
+// After a failed check, a menu left open would swallow the next click.
+void CloseMenus()
+{
+    foreach (var b in win.GetVisualDescendants().OfType<Button>()) b.Flyout?.Hide();
+    foreach (var m in Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<ContextMenu>().ToList() ?? new()) m.Close();
+    Pump(ms: 500);
+}
+
+Button? Heading(RawColumn col) => win.GetVisualDescendants().OfType<Button>()
+    .FirstOrDefault(b => b.DataContext is RawColumnVM c && c.Column == col && b.Flyout is not null);
+
+bool WaitFor(Func<bool> ok, int ms = 5000)
+{
+    var end = DateTime.UtcNow.AddMilliseconds(ms);
+    while (!ok() && DateTime.UtcNow < end) Pump(ms: 100);
+    return ok();
+}
+
+void RealInputChecks()
+{
+    vm.ClearAllFilters();
+    vm.PeopleOnly = true;
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Pump(ms: 500);
+
+    // Sort descending, from the Status heading's menu.
+    var status = Heading(RawColumn.Status);
+    Check(status is not null, "the Status heading is on screen");
+    if (status is null) return;
+    ClickOn(status);
+    var statusCol = (RawColumnVM)status.DataContext!;
+    WaitFor(() => statusCol.Menu is { Loading: false, IsList: true });
+    var sortDown = InPopup<Button>(b => b.Content as string == "Sort descending");
+    Check(sortDown is not null && status.Flyout!.IsOpen, "a click on a heading opens its menu");
+    if (sortDown is not null) ClickOn(sortDown);
+    Pump(vm.RefreshNowAsync(), 300);
+    WaitFor(() => vm.RawLog.SortBy == RawColumn.Status);
+    var statuses = vm.RawLog.Rows.Select(r => r.Row.Status).ToList();
+    Check(vm.RawLog.SortBy == RawColumn.Status && vm.RawLog.SortDescending && statuses.Count > 0
+          && statuses.SequenceEqual(statuses.OrderByDescending(s => s)) && statuses[0] > 200 && !status.Flyout!.IsOpen,
+        $"clicking Sort descending sorts the lines and closes the menu (first {statuses.FirstOrDefault()})");
+
+    CloseMenus();
+    // A checkbox list: untick 200, click OK.
+    ClickOn(status);
+    WaitFor(() => statusCol.Menu is { Loading: false, IsList: true });
+    var tick200 = InPopup<CheckBox>(c => c.DataContext is ValueChoice v && v.Value == "200");
+    if (tick200 is not null) ClickOn(tick200);
+    var ok = InPopup<Button>(b => b.Content as string == "OK");
+    Check(tick200 is not null && ok is not null && statusCol.Menu?.Values.First(v => v.Value == "200").IsChecked == false,
+        "a click unticks a value in the list");
+    if (ok is not null) ClickOn(ok);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Status) && vm.RawLog.Rows.Count > 0
+          && vm.RawLog.Rows.All(r => r.Row.Status != 200) && !status.Flyout!.IsOpen,
+        "clicking OK filters the lines (no 200s left) and closes the menu: " + Chips());
+
+    CloseMenus();
+    // Clear this column's filters, by click.
+    ClickOn(status);
+    WaitFor(() => statusCol.Menu is { Loading: false });
+    var clearCol = InPopup<Button>(b => b.Content as string == "Clear this column's filters");
+    if (clearCol is not null) ClickOn(clearCol);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(clearCol is not null && !vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Status),
+        "clicking Clear this column's filters clears them: " + Chips());
+
+    CloseMenus();
+    // A search: type, then click Show only these.
+    var ipHead = Heading(RawColumn.Ip);
+    if (ipHead is not null)
+    {
+        var ipCol = (RawColumnVM)ipHead.DataContext!;
+        ClickOn(ipHead);
+        WaitFor(() => ipCol.Menu is { Loading: false, IsSearch: true });
+        var box = InPopup<TextBox>(_ => true);
+        if (box is not null)
+        {
+            ClickOn(box);
+            TopLevel.GetTopLevel(box)!.KeyTextInput("100.1");
+            Pump(ms: 300);
+        }
+        WaitFor(() => ipCol.Menu?.CanApplySearch == true);
+        var showOnly = InPopup<Button>(b => b.Content as string == "Show only these");
+        if (showOnly is not null) ClickOn(showOnly);
+        Pump(vm.RefreshNowAsync(), 300);
+        Check(box is not null && showOnly is not null && vm.Filters.Any(c => c.Filter.Value == "*100.1*")
+              && vm.RawLog.Rows.Count > 0 && vm.RawLog.Rows.All(r => r.Row.Ip.Contains("100.1")),
+            "typing in a column search and clicking Show only these filters the lines: " + Chips());
+        vm.ClearAllFilters();
+    }
+
+    CloseMenus();
+    // The time column's quick choice, by click.
+    var timeHead = Heading(RawColumn.Time);
+    if (timeHead is not null)
+    {
+        ClickOn(timeHead);
+        Pump(ms: 300);
+        var yesterday = InPopup<Button>(b => b.Content as string == "Yesterday");
+        if (yesterday is not null) ClickOn(yesterday);
+        Pump(vm.RefreshNowAsync(), 300);
+        Check(yesterday is not null && vm.RawLog.HasTimeRange && !timeHead.Flyout!.IsOpen, "clicking Yesterday in the time menu sets the range");
+        vm.RawLog.ClearTimeRange();
+        vm.RawLog.Sort(RawColumn.Time, true);
+    }
+
+    CloseMenus();
+    // A row on the Overview: left-click = Show only.
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    Pump(ms: 300);
+    var rowBorder = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is RankedRow { Field: FilterField.Page } && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    var page = (rowBorder?.DataContext as RankedRow)?.Name;
+    if (rowBorder is not null) ClickOn(rowBorder);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(page is not null && vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Page && c.Filter.Value == page
+          && c.Filter.Action == FilterAction.ShowOnly), $"a click on a top page shows only it: {page}; {Chips()}");
+
+    CloseMenus();
+    // Right-click the same row: its menu, then Hide.
+    var other = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is RankedRow { Field: FilterField.Browser } && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    var browser = (other?.DataContext as RankedRow)?.Name;
+    if (other is not null) ClickOn(other, MouseButton.Right);
+    Pump(ms: 300);
+    var hide = InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("Hide browser"));
+    if (hide is not null) ClickOn(hide);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(hide is not null && vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Browser && c.Filter.Value == browser
+          && c.Filter.Action == FilterAction.Hide), $"right-click on a browser, then Hide, hides it: {browser}; {Chips()}");
+
+    CloseMenus();
+    // A chip: a click turns it off.
+    var chipBorder = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is FilterChip { Filter.Field: FilterField.Browser } && b.Classes.Contains("chip"));
+    if (chipBorder is not null) ClickOn(chipBorder);
+    Pump(ms: 300);
+    Check(chipBorder?.DataContext is FilterChip { Enabled: false }, "a click on a chip turns it off");
+
+    // Empty space: clears the filters; Ctrl+Z brings them back.
+    int before = vm.Filters.Count(c => c.IsSession);
+    Pump(ms: 500);   // a press just after a menu closed is not "empty space"
+    var empty = win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "DataArea")
+                ?? win.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible);
+    var top = TopLevel.GetTopLevel(empty)!;
+    var spot = empty.TranslatePoint(new Point(empty.Bounds.Width - 4, empty.Bounds.Height - 3), top)!.Value;
+    top.MouseDown(spot, MouseButton.Left);
+    top.MouseUp(spot, MouseButton.Left);
+    Pump(vm.RefreshNowAsync(), 300);
+    bool cleared = !vm.Filters.Any(c => c.IsSession) && vm.CanUndo;
+    Press(Key.Z, RawInputModifiers.Control);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(cleared && vm.Filters.Count(c => c.IsSession) == before,
+        $"a click on empty space clears the filters ({before} session ones) and Ctrl+Z brings them back: {Chips()}");
+    vm.ClearAllFilters();
+
+    // A chip's own right-click menu: Delete.
+    vm.AddFilter(FilterField.Method, "HEAD", FilterAction.Hide);
+    Pump(ms: 300);
+    var headChip = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is FilterChip { Filter.Value: "HEAD" } && b.Classes.Contains("chip"));
+    if (headChip is not null) ClickOn(headChip, MouseButton.Right);
+    var delete = InPopup<MenuItem>(m => m.Header as string == "Delete");
+    if (delete is not null) ClickOn(delete);
+    Check(delete is not null && !vm.Filters.Any(c => c.Filter.Value == "HEAD"), "right-click a chip, Delete: it goes");
+    CloseMenus();
+
+    // Log sources: Pick from recent visitors, then click one.
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    var recentButton = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "RecentButton");
+    if (recentButton is not null) ClickOn(recentButton);
+    WaitFor(() => InPopup<Button>(b => b.DataContext is RecentAddressItem) is not null);
+    var recent = InPopup<Button>(b => b.DataContext is RecentAddressItem);
+    var recentIp = (recent?.DataContext as RecentAddressItem)?.Ip;
+    if (recent is not null) ClickOn(recent);
+    Check(recentIp is not null && vm.NewExcludedAddress == recentIp && recentButton?.Flyout?.IsOpen == false,
+        "Pick from recent visitors, then a click on one, puts it in the Exclude box");
+    vm.NewExcludedAddress = "";
+
+    CloseMenus();
+    // Bots: right-click a visitor, See its lines.
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 300);
+    var botLine = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is VisitorItem { IsKnown: true } && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    var botIp = (botLine?.DataContext as VisitorItem)?.Row.Ip;   // the row goes when the page changes
+    if (botLine is not null) ClickOn(botLine, MouseButton.Right);
+    Pump(ms: 300);
+    var seeLines = InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("See its lines"));
+    if (seeLines is not null) ClickOn(seeLines);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(seeLines is not null && vm.IsRawLog && vm.RawLog.Rows.Count > 0
+          && vm.RawLog.Rows.All(r => r.Row.Ip == botIp),
+        "right-click a bot, See its lines: the raw log shows only its lines: " + Chips());
+    vm.ClearAllFilters();
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
+    CloseMenus();
+}
 
 // Milestone 2 screens, dark then light.
 Page(() => vm.ShowAudienceCommand.Execute(null));
