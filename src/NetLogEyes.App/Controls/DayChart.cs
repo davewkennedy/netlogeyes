@@ -33,6 +33,10 @@ public sealed class DayChart : Control
     public IBrush? TextBrush { get => GetValue(TextBrushProperty); set => SetValue(TextBrushProperty, value); }
     public IBrush? LineBrush { get => GetValue(LineBrushProperty); set => SetValue(LineBrushProperty, value); }
 
+    /// <summary>What the two series are called in the hover line (the errors chart: "4xx", "5xx").</summary>
+    public string PeopleName { get; set; } = "people";
+    public string BotName { get; set; } = "bots";
+
     private int _hover = -1;
     private const double Left = 44, Bottom = 22, Top = 22;
 
@@ -106,7 +110,7 @@ public sealed class DayChart : Control
         if (_hover >= 0 && _hover < days.Count)
         {
             var d = days[_hover];
-            var s = $"{d.Day:ddd MMM d, yyyy}   people {d.People:N0}" + (d.Bots > 0 ? $"   bots {d.Bots:N0}" : "");
+            var s = $"{d.Day:ddd MMM d, yyyy}   {PeopleName} {d.People:N0}" + (d.Bots > 0 ? $"   {BotName} {d.Bots:N0}" : "");
             ctx.DrawText(Text(s, text), new Point(Left, 0));
         }
     }

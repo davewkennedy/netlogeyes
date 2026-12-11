@@ -35,6 +35,7 @@ public sealed partial class MainViewModel : ObservableObject
         _maskIps = settings.MaskIps;
         _selectedRange = Ranges.FirstOrDefault(r => r.Days == settings.RangeDays) ?? Ranges[1];
         Audience = new AudienceViewModel(this, data);
+        Pages = new PagesViewModel(this, data);
         Bots = new BotsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         Pdf = new PdfExportViewModel(this, data);
@@ -44,6 +45,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     public AudienceViewModel Audience { get; }
+    public PagesViewModel Pages { get; }
     public BotsViewModel Bots { get; }
     public RawLogViewModel RawLog { get; }
     public PdfExportViewModel Pdf { get; }
@@ -57,19 +59,20 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---------------------------------------------------------------- pages
 
-    public const string OverviewPage = "Overview", AudiencePage = "Audience", BotsPage = "Bots",
+    public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", BotsPage = "Bots",
         RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings";
-    private static readonly string[] DataPages = { OverviewPage, AudiencePage, BotsPage, RawLogPage };
+    private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, BotsPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsBots), nameof(IsRawLog),
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsBots), nameof(IsRawLog),
         nameof(IsSources), nameof(IsSettings), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
 
     public bool IsOverview => Page == OverviewPage;
     public bool IsAudience => Page == AudiencePage;
+    public bool IsPages => Page == PagesPage;
     public bool IsBots => Page == BotsPage;
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
@@ -79,6 +82,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand] private void ShowOverview() => Page = OverviewPage;
     [RelayCommand] private void ShowAudience() => Page = AudiencePage;
+    [RelayCommand] private void ShowPages() => Page = PagesPage;
     [RelayCommand] private void ShowBots() => Page = BotsPage;
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
@@ -1131,6 +1135,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     case OverviewPage: await RefreshOverviewAsync(info, version); break;
                     case AudiencePage: await Audience.RefreshAsync(info); break;
+                    case PagesPage: await Pages.RefreshAsync(info); break;
                     case BotsPage: await Bots.RefreshAsync(info); break;
                     case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
                 }

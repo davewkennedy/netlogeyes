@@ -122,7 +122,9 @@ public sealed partial class PdfExportViewModel : ObservableObject
     public void Open()
     {
         string screen = _main.IsDataPage && _main.Page != MainViewModel.RawLogPage ? _main.Page : MainViewModel.OverviewPage;
-        foreach (var p in AllPanels) p.Selected = p.Screen == screen;
+        // Pages & referrers also takes the page and referrer lists other screens own.
+        foreach (var p in AllPanels)
+            p.Selected = p.Screen == screen || (screen == MainViewModel.PagesPage && p.Title is "Top pages" or "Referring sites" or "Landing pages");
         MaskIps = _main.MaskIps;
         UseUtc = _main.UseUtc;
         int filters = _main.Filters.Count(c => c.Enabled);
@@ -362,7 +364,8 @@ public sealed partial class PdfExportViewModel : ObservableObject
 
     private IReadOnlyList<PdfPanelGroup> BuildGroups()
     {
-        const string O = MainViewModel.OverviewPage, A = MainViewModel.AudiencePage, B = MainViewModel.BotsPage;
+        const string O = MainViewModel.OverviewPage, A = MainViewModel.AudiencePage, P = MainViewModel.PagesPage,
+            B = MainViewModel.BotsPage;
         // Time series (day, hour, weekday) are never cut short: a table that
         // stops at 09:00 reads as "no visits after nine" (Peggy, milestone 3).
         var list = new List<PdfPanelChoice>
@@ -418,6 +421,10 @@ public sealed partial class PdfExportViewModel : ObservableObject
                 return new PdfPanelData("Errors (4xx and 5xx)", Note: note, Headers: new[] { "Page", "Status", "Requests", "From bots" },
                     Rows: Table(rows, e => new[] { e.Page, e.Status.ToString(), e.Count.ToString("N0"), e.FromBots.ToString("N0") }));
             }),
+
+            new(P, "Exit pages", c => RankedData("Exit pages", "visits", n => c.Data.Analytics.ExitPages(c.Info.Scope, n), c.Rows)),
+            new(P, "Referring pages", c => RankedData("Referring pages", "visits", n => c.Data.Analytics.ReferrerUrls(c.Info.Scope, n), c.Rows)),
+            new(P, "Search terms", c => RankedData("Search terms", "visits", n => c.Data.Analytics.SearchTerms(c.Info.Scope, n), c.Rows)),
 
             new(B, "Who's visiting (labels)", c => new PdfPanelData("Visitors by label", Headers: new[] { "Label", "Visitors", "Requests" },
                 Rows: Table(c.Data.Analytics.LabelBreakdown(c.Info.WithBots), l => new[] { VisitorLabels.Display(l.Label), l.Visitors.ToString("N0"), l.Requests.ToString("N0") }))),
