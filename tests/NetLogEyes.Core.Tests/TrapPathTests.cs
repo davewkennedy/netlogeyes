@@ -8,32 +8,32 @@ namespace NetLogEyes.Core.Tests;
 /// <summary>REQUIREMENTS 7.7: trap paths. Example paths only.</summary>
 public class TrapPathTests
 {
-    private static readonly string[] Traps = { "/old-backups/", "/staff-only" };
+    private static readonly string[] Traps = { "/example-trap/", "/staff-only" };
 
     [Theory]
-    [InlineData("/old-backups/", "/old-backups/")]
-    [InlineData("/old-backups", "/old-backups/")]
-    [InlineData("/old-backups/db.zip", "/old-backups/")]
-    [InlineData("/OLD-Backups/a/b/c.sql", "/old-backups/")]
-    [InlineData("//old-backups//x", "/old-backups/")]
+    [InlineData("/example-trap/", "/example-trap/")]
+    [InlineData("/example-trap", "/example-trap/")]
+    [InlineData("/example-trap/db.zip", "/example-trap/")]
+    [InlineData("/EXAMPLE-Trap/a/b/c.sql", "/example-trap/")]
+    [InlineData("//example-trap//x", "/example-trap/")]
     [InlineData("/staff-only", "/staff-only")]
     [InlineData("/staff-only/", "/staff-only")]
     [InlineData("/staff-only/list.html", "/staff-only")]
-    [InlineData("/old-backups-2/", null)]
-    [InlineData("/old-backupsx", null)]
+    [InlineData("/example-trap-2/", null)]
+    [InlineData("/example-trapx", null)]
     [InlineData("/old-backup", null)]
     [InlineData("/staff-only.html", null)]
-    [InlineData("/blog/old-backups/", null)]
+    [InlineData("/blog/example-trap/", null)]
     [InlineData("/", null)]
     [InlineData("", null)]
     public void Matches_whole_segments_ignoring_case(string uri, string? trap) =>
         Assert.Equal(trap, TrapPaths.Match(uri, Traps));
 
     [Theory]
-    [InlineData("/old-backups/", "/old-backups/")]
-    [InlineData("  old-backups/  ", "/old-backups/")]
-    [InlineData("Disallow: /old-backups/", "/old-backups/")]
-    [InlineData("disallow:/old-backups/*", "/old-backups/")]
+    [InlineData("/example-trap/", "/example-trap/")]
+    [InlineData("  example-trap/  ", "/example-trap/")]
+    [InlineData("Disallow: /example-trap/", "/example-trap/")]
+    [InlineData("disallow:/example-trap/*", "/example-trap/")]
     [InlineData("/staff-only$", "/staff-only")]
     [InlineData("//a//b/", "/a/b/")]
     [InlineData("", null)]
@@ -49,7 +49,7 @@ public class TrapPathTests
     [InlineData("/")]
     [InlineData("Disallow: /")]
     [InlineData("/*")]
-    [InlineData("https://example.com/old-backups/")]
+    [InlineData("https://example.com/example-trap/")]
     [InlineData("/old-*/x")]
     [InlineData("/a?b=1")]
     [InlineData("/two words/")]
@@ -73,11 +73,11 @@ public class TrapPathTests
         File.AppendAllText(file,
             Line("23:50:00", "203.0.113.71", Chrome, "/about/") +
             Line("23:50:01", "203.0.113.71", Chrome, "/assets/css/site.css") +
-            Line("23:50:30", "203.0.113.71", Chrome, "/Old-Backups/site.zip", 404) +
-            Line("23:51:00", "203.0.113.72", Googlebot, "/old-backups/") +
+            Line("23:50:30", "203.0.113.71", Chrome, "/Example-Trap/site.zip", 404) +
+            Line("23:51:00", "203.0.113.72", Googlebot, "/example-trap/") +
             Line("23:52:00", "203.0.113.73", Chrome, "/about/") +
             Line("23:52:01", "203.0.113.73", Chrome, "/assets/css/site.css") +
-            Line("23:52:30", "203.0.113.73", Chrome, "/old-backups-2/", 404));
+            Line("23:52:30", "203.0.113.73", Chrome, "/example-trap-2/", 404));
         fx.Store.Import(fx.Source.Id);
     });
 
@@ -99,25 +99,25 @@ public class TrapPathTests
         Assert.Equal(VisitorLabel.Person, Visitor(fx, "203.0.113.71").Label);
         Assert.Empty(fx.Store.TrapPaths(fx.Site.Id));
 
-        int relabelled = fx.Store.SetTrapPaths(fx.Site.Id, new[] { "# decoys", "Disallow: /old-backups/", "", "/OLD-BACKUPS/" });
-        Assert.Equal(new[] { "/old-backups/" }, fx.Store.TrapPaths(fx.Site.Id));
+        int relabelled = fx.Store.SetTrapPaths(fx.Site.Id, new[] { "# decoys", "Disallow: /example-trap/", "", "/EXAMPLE-TRAP/" });
+        Assert.Equal(new[] { "/example-trap/" }, fx.Store.TrapPaths(fx.Site.Id));
         Assert.Equal(1, relabelled); // the person; the named bot was looked at but stays Known
 
         var caught = Visitor(fx, "203.0.113.71");
         Assert.Equal(VisitorLabel.LikelyBot, caught.Label);
-        Assert.Equal("Requested a trap path (/old-backups/)", caught.Reason);
+        Assert.Equal("Requested a trap path (/example-trap/)", caught.Reason);
         Assert.Equal(3, RequestsLabelled(fx, "203.0.113.71", VisitorLabel.LikelyBot));
         Assert.Equal(VisitorLabel.KnownBot, Visitor(fx, "203.0.113.72").Label);   // Known stays Known
-        Assert.Equal(VisitorLabel.Person, Visitor(fx, "203.0.113.73").Label);     // /old-backups-2/ is not under it
+        Assert.Equal(VisitorLabel.Person, Visitor(fx, "203.0.113.73").Label);     // /example-trap-2/ is not under it
         Assert.False(fx.Store.NeedsRecheck(fx.Site.Id));
-        Assert.Equal(0, fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/old-backups/" })); // no change, no work
+        Assert.Equal(0, fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/example-trap/" })); // no change, no work
     }
 
     [Fact]
     public void Changing_the_list_relabels_past_visitors()
     {
         using var fx = Site();
-        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/old-backups/" });
+        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/example-trap/" });
         Assert.Equal(VisitorLabel.LikelyBot, Visitor(fx, "203.0.113.71").Label);
 
         // Taken off the list: back to what the other rules say.
@@ -129,9 +129,9 @@ public class TrapPathTests
         Assert.Equal(0, RequestsLabelled(fx, "203.0.113.71", VisitorLabel.LikelyBot));
 
         // A different trap catches a different visitor.
-        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/old-backups-2" });
+        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/example-trap-2" });
         Assert.Equal(VisitorLabel.Person, Visitor(fx, "203.0.113.71").Label);
-        Assert.Equal("Requested a trap path (/old-backups-2)", Visitor(fx, "203.0.113.73").Reason);
+        Assert.Equal("Requested a trap path (/example-trap-2)", Visitor(fx, "203.0.113.73").Reason);
 
         // A full recheck and a later import use the list too.
         fx.Store.Recheck(fx.Site.Id);
@@ -139,9 +139,9 @@ public class TrapPathTests
         var file = Directory.GetFiles(fx.Logs).OrderBy(f => f).Last();
         File.AppendAllText(file, Line("23:59:00", "203.0.113.74", Chrome, "/about/") +
             Line("23:59:01", "203.0.113.74", Chrome, "/assets/css/site.css") +
-            Line("23:59:02", "203.0.113.74", Chrome, "/old-backups-2/keys.txt", 404));
+            Line("23:59:02", "203.0.113.74", Chrome, "/example-trap-2/keys.txt", 404));
         fx.Store.Import(fx.Source.Id);
-        Assert.Equal("Requested a trap path (/old-backups-2)", Visitor(fx, "203.0.113.74").Reason);
+        Assert.Equal("Requested a trap path (/example-trap-2)", Visitor(fx, "203.0.113.74").Reason);
     }
 
     [Fact]
@@ -150,7 +150,7 @@ public class TrapPathTests
         using var fx = Site();
         var id = Visitor(fx, "203.0.113.71").VisitorId;
         fx.Store.SetLabelOverride(id, VisitorLabel.Person);
-        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/old-backups/" });
+        fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/example-trap/" });
         var v = Visitor(fx, "203.0.113.71");
         Assert.True(v.Overridden);
         Assert.Equal(VisitorLabel.Person, v.Label);
@@ -185,11 +185,11 @@ public class TrapPathTests
             Console.WriteLine($"TRAP-PERF {what}: {n:N0} visitors relabelled in {sw.ElapsedMilliseconds:N0} ms");
         }
         store.SetTrapPaths(site.Id, Array.Empty<string>());
-        Time("add a trap nobody asked for", () => store.SetTrapPaths(site.Id, new[] { "/old-backups/" }));
-        Time("add a trap a few asked for (/resmue)", () => store.SetTrapPaths(site.Id, new[] { "/old-backups/", "/resmue" }));
-        Time("remove it again", () => store.SetTrapPaths(site.Id, new[] { "/old-backups/" }));
-        Time("add a trap on /projects/", () => store.SetTrapPaths(site.Id, new[] { "/old-backups/", "/projects/" }));
-        Time("add a trap on /blog/ (most visitors)", () => store.SetTrapPaths(site.Id, new[] { "/old-backups/", "/projects/", "/blog/" }));
+        Time("add a trap nobody asked for", () => store.SetTrapPaths(site.Id, new[] { "/example-trap/" }));
+        Time("add a trap a few asked for (/resmue)", () => store.SetTrapPaths(site.Id, new[] { "/example-trap/", "/resmue" }));
+        Time("remove it again", () => store.SetTrapPaths(site.Id, new[] { "/example-trap/" }));
+        Time("add a trap on /projects/", () => store.SetTrapPaths(site.Id, new[] { "/example-trap/", "/projects/" }));
+        Time("add a trap on /blog/ (most visitors)", () => store.SetTrapPaths(site.Id, new[] { "/example-trap/", "/projects/", "/blog/" }));
         Time("clear the list", () => store.SetTrapPaths(site.Id, Array.Empty<string>()));
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var r = store.Recheck(site.Id);
@@ -201,10 +201,10 @@ public class TrapPathTests
     {
         using var fx = Site();
         var other = fx.Store.GetOrCreateSite("example.org");
-        fx.Store.SetTrapPaths(other.Id, new[] { "/old-backups/" });
+        fx.Store.SetTrapPaths(other.Id, new[] { "/example-trap/" });
         Assert.Empty(fx.Store.TrapPaths(fx.Site.Id));
         Assert.Equal(VisitorLabel.Person, Visitor(fx, "203.0.113.71").Label);
-        Assert.Throws<ArgumentException>(() => fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/old-backups/", "/" }));
+        Assert.Throws<ArgumentException>(() => fx.Store.SetTrapPaths(fx.Site.Id, new[] { "/example-trap/", "/" }));
         Assert.Empty(fx.Store.TrapPaths(fx.Site.Id));
     }
 }

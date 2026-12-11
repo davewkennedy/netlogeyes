@@ -7,7 +7,7 @@ namespace NetLogEyes.Core.Storage;
 // (a "Trap paths" box per site on Log sources) is Bobby's.
 //
 //   IReadOnlyList<string> LogStore.TrapPaths(long siteId)
-//       The site's trap paths, normalized ("/old-backups/"), in the order
+//       The site's trap paths, normalized ("/example-trap/"), in the order
 //       saved. Empty when none.
 //   int LogStore.SetTrapPaths(long siteId, IEnumerable<string> lines)
 //       Saves the list (one path per line; blank lines and # comments are
@@ -24,7 +24,7 @@ namespace NetLogEyes.Core.Storage;
 //       the box before saving.
 //
 // A visitor caught by a trap is Likely bot with the reason "Requested a
-// trap path (/old-backups/)". A Known bot stays Known, and a label set by
+// trap path (/example-trap/)". A Known bot stays Known, and a label set by
 // hand still wins.
 public sealed partial class LogStore
 {

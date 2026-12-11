@@ -11,8 +11,8 @@ public static class TrapPaths
     /// <summary>
     /// The trap path a line stands for, or null if the line is blank or a
     /// comment. Accepts what a robots.txt line looks like, so a user can
-    /// paste "Disallow: /old-backups/" or "/old-backups/*" as well as
-    /// "old-backups". Call <see cref="Problem"/> first for a reason why a
+    /// paste "Disallow: /example-trap/" or "/example-trap/*" as well as
+    /// "example-trap". Call <see cref="Problem"/> first for a reason why a
     /// line can't be used; this throws ArgumentException for one.
     /// </summary>
     public static string? Normalize(string line)
@@ -35,9 +35,9 @@ public static class TrapPaths
         if (s.Length == 0 || s.Trim('/').Length == 0)
             return (null, "A trap path can't be the whole site (\"/\")");
         if (s.Contains("://", StringComparison.Ordinal))
-            return (null, "A trap path is a path such as /old-backups/, not a whole address");
+            return (null, "A trap path is a path such as /example-trap/, not a whole address");
         if (s.IndexOfAny(new[] { '*', '$', '?', '#', ' ', '\t' }) >= 0)
-            return (null, "A trap path is a plain path such as /old-backups/: no *, $, ?, # or spaces");
+            return (null, "A trap path is a plain path such as /example-trap/: no *, $, ?, # or spaces");
         if (!s.StartsWith('/')) s = "/" + s;
         while (s.Contains("//", StringComparison.Ordinal)) s = s.Replace("//", "/", StringComparison.Ordinal);
         return (s, null);
@@ -45,9 +45,9 @@ public static class TrapPaths
 
     /// <summary>
     /// The trap a request's path falls under, or null. Case-insensitive, on
-    /// whole segments: "/old-backups/" matches /old-backups, /old-backups/
-    /// and /Old-Backups/db.zip, but not /old-backups-2/. Repeated slashes
-    /// in the request ("//old-backups") count as one.
+    /// whole segments: "/example-trap/" matches /example-trap, /example-trap/
+    /// and /Example-Trap/db.zip, but not /example-trap-2/. Repeated slashes
+    /// in the request ("//example-trap") count as one.
     /// </summary>
     public static string? Match(string uriStem, IReadOnlyList<string> traps)
     {
