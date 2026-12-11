@@ -41,14 +41,19 @@ internal sealed class VisitorClassifier
         }
 
         var agents = new Dictionary<long, Agent>();
+        var overrides = new Dictionary<long, int>();
         using (var cmd = _store.Cmd("""
-            SELECT v.id, a.kind, a.browser, a.browser_version, a.bot_name FROM visitors v JOIN agents a ON a.id = v.agent_id
+            SELECT v.id, a.kind, a.browser, a.browser_version, a.bot_name, v.override_label
+            FROM visitors v JOIN agents a ON a.id = v.agent_id
             WHERE v.id IN (SELECT id FROM touched)
             """, tx))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
+            {
                 agents[r.GetInt64(0)] = new Agent((AgentKind)r.GetInt32(1), r.GetString(2), r.GetString(3),
                     r.IsDBNull(4) ? null : r.GetString(4));
+                if (!r.IsDBNull(5)) overrides[r.GetInt64(0)] = r.GetInt32(5);
+            }
 
         _store.Exec("DELETE FROM visits WHERE visitor_id IN (SELECT id FROM touched)", tx);
 
@@ -57,12 +62,14 @@ internal sealed class VisitorClassifier
                 first_ts = @f, last_ts = @t WHERE id = @id
             """, tx, ("@l", 0), ("@r", ""), ("@n", 0), ("@p", 0), ("@a", 0), ("@f", 0L), ("@t", 0L), ("@id", 0L));
         using var insVisit = _store.Cmd("""
-            INSERT INTO visits(id, visitor_id, start_ts, end_ts, requests, pages, entry_uri_id, entry_referer_id)
-            VALUES (@id, @v, @s, @e, @n, @p, @u, @rf)
-            """, tx, ("@id", 0L), ("@v", 0L), ("@s", 0L), ("@e", 0L), ("@n", 0), ("@p", 0), ("@u", null), ("@rf", null));
+            INSERT INTO visits(id, visitor_id, start_ts, end_ts, requests, pages, entry_uri_id, entry_referer_id, exit_uri_id)
+            VALUES (@id, @v, @s, @e, @n, @p, @u, @rf, @x)
+            """, tx, ("@id", 0L), ("@v", 0L), ("@s", 0L), ("@e", 0L), ("@n", 0), ("@p", 0), ("@u", null), ("@rf", null), ("@x", null));
+        // The visitor's effective label is copied onto its requests in the
+        // same statement that marks their visit: no extra pass.
         using var updReq = _store.Cmd("""
-            UPDATE requests SET visit_id = @visit WHERE visitor_id = @v AND ts BETWEEN @s AND @e
-            """, tx, ("@visit", 0L), ("@v", 0L), ("@s", 0L), ("@e", 0L));
+            UPDATE requests SET visit_id = @visit, label = @lb WHERE visitor_id = @v AND ts BETWEEN @s AND @e
+            """, tx, ("@visit", 0L), ("@lb", 0), ("@v", 0L), ("@s", 0L), ("@e", 0L));
         using var read = _store.Cmd("""
             SELECT r.id, r.ts, r.method, r.status, r.is_page, r.is_asset, r.is_probe, r.uri_id, r.referer_id, u.text
             FROM requests r JOIN uris u ON u.id = r.uri_id
@@ -95,6 +102,7 @@ internal sealed class VisitorClassifier
             updVisitor.Parameters["@t"].Value = reqs[^1].Ts;
             updVisitor.Parameters["@id"].Value = current;
             updVisitor.ExecuteNonQuery();
+            updReq.Parameters["@lb"].Value = overrides.TryGetValue(current, out var o) ? o : (int)label;
             WriteVisits(current, reqs, insVisit, updReq);
             count++;
         }
@@ -110,6 +118,7 @@ internal sealed class VisitorClassifier
             if (i < reqs.Count && reqs[i].Ts - reqs[i - 1].Ts <= VisitGapSeconds) continue;
             var visit = reqs.GetRange(start, i - start);
             var entry = visit.FirstOrDefault(x => x.Page) ?? visit[0];
+            var exit = visit.LastOrDefault(x => x.Page); // none if no page was viewed
             long id = visit[0].Id;
             ins.Parameters["@id"].Value = id;
             ins.Parameters["@v"].Value = visitor;
@@ -119,6 +128,7 @@ internal sealed class VisitorClassifier
             ins.Parameters["@p"].Value = visit.Count(x => x.Page);
             ins.Parameters["@u"].Value = entry.UriId;
             ins.Parameters["@rf"].Value = (object?)entry.RefId ?? DBNull.Value;
+            ins.Parameters["@x"].Value = exit is null ? DBNull.Value : exit.UriId;
             ins.ExecuteNonQuery();
             upd.Parameters["@visit"].Value = id;
             upd.Parameters["@v"].Value = visitor;

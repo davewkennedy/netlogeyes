@@ -24,13 +24,15 @@ public sealed partial class Analytics
 {
     // The label the user sees: their own override if they set one.
     private const string EffectiveLabel = "COALESCE(v.override_label, v.label)";
+    // The same, stored on each request: for conditions in a FilterSql WHERE.
+    private const string RequestLabel = "r.label";
 
     /// <summary>Visitors and requests per label (Bots screen header).</summary>
     /// <remarks>Every label is listed, in order, even with no visitors.</remarks>
     public IReadOnlyList<LabelCount> LabelBreakdown(QueryScope q)
     {
         var (where, args) = new FilterSql(_store).Where(q.With(peopleOnly: false));
-        using var cmd = _store.Cmd($"SELECT {EffectiveLabel} AS l, COUNT(DISTINCT r.visitor_id), COUNT(*) {where} GROUP BY l");
+        using var cmd = _store.Cmd($"SELECT {RequestLabel} AS l, COUNT(DISTINCT r.visitor_id), COUNT(*) {where} GROUP BY l");
         FilterSql.Bind(cmd, args);
         var found = new Dictionary<VisitorLabel, LabelCount>();
         using (var r = cmd.ExecuteReader())
@@ -52,7 +54,7 @@ public sealed partial class Analytics
             SELECT CASE WHEN a.kind = {(int)AgentKind.Empty} THEN 'No user agent' ELSE COALESCE(a.bot_name, a.browser) END AS name,
                 {EffectiveLabel} AS l, COUNT(*), SUM(g.n), MAX(g.last)
             FROM (
-                SELECT r.visitor_id AS k, COUNT(*) AS n, MAX(r.ts) AS last {where} AND {EffectiveLabel} >= 2
+                SELECT r.visitor_id AS k, COUNT(*) AS n, MAX(r.ts) AS last {where} AND {RequestLabel} >= 2
                 GROUP BY k
             ) g JOIN visitors v ON v.id = g.k JOIN agents a ON a.id = v.agent_id
             GROUP BY name, l ORDER BY l DESC, SUM(g.n) DESC, name LIMIT @limit
@@ -75,7 +77,7 @@ public sealed partial class Analytics
     public IReadOnlyList<Ranked> Reasons(QueryScope q, VisitorLabel? label, int limit)
     {
         var (where, args) = new FilterSql(_store).Where(q.With(peopleOnly: false));
-        if (label is not null) where += $" AND {EffectiveLabel} = {(int)label}";
+        if (label is not null) where += $" AND {RequestLabel} = {(int)label}";
         using var cmd = _store.Cmd($"""
             SELECT v.reason, v.override_label IS NOT NULL, COUNT(*) FROM visitors v
             WHERE v.id IN (SELECT DISTINCT r.visitor_id {where})
@@ -125,7 +127,7 @@ public sealed partial class Analytics
     public IReadOnlyList<VisitorRow> Visitors(QueryScope q, VisitorLabel? label, int offset, int limit)
     {
         var (where, args) = new FilterSql(_store).Where(label is null ? q : q.With(peopleOnly: false));
-        if (label is not null) where += $" AND {EffectiveLabel} = {(int)label}";
+        if (label is not null) where += $" AND {RequestLabel} = {(int)label}";
         using var cmd = _store.Cmd($"""
             SELECT v.id, i.text, a.text, a.browser, a.os, {EffectiveLabel}, v.override_label IS NOT NULL, v.reason,
                 g.n, g.p, g.f, g.l
@@ -155,7 +157,7 @@ public sealed partial class Analytics
         using var cmd = _store.Cmd($"""
             SELECT u.text, g.st, g.n, g.b FROM (
                 SELECT r.uri_id AS k, r.status AS st, COUNT(*) AS n,
-                    SUM(r.is_probe = 1 OR {EffectiveLabel} >= 2) AS b {where} AND r.status >= 400
+                    SUM(r.is_probe = 1 OR {RequestLabel} >= 2) AS b {where} AND r.status >= 400
                 GROUP BY k, st ORDER BY n DESC, k, st LIMIT @limit
             ) g JOIN uris u ON u.id = g.k
             ORDER BY g.n DESC, u.text, g.st

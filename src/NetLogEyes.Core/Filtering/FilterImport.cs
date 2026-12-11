@@ -28,6 +28,10 @@ public sealed record FilterImportPlan(
     public IReadOnlyList<string> Invalid { get; init; } = Array.Empty<string>();
 }
 
+// Kept until the App's merge-on-import screen is removed; then delete this
+// file and its tests (Milestone3Tests' FilterImportTests and the import
+// cases in Milestone3NotesTests).
+[Obsolete("Importing now makes a new profile (FilterProfiles.Import, REQUIREMENTS 9.15); the merge review is gone.")]
 public static class FilterImport
 {
     /// <summary>Compares saved filters with a file's filters. Session filters are ignored.</summary>

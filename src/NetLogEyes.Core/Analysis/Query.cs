@@ -47,8 +47,11 @@ internal sealed class FilterSql
     public FilterSql(LogStore store) => _store = store;
 
     /// <summary>
-    /// Builds "FROM ... WHERE ..." for the requests table aliased r, joined
-    /// to visitors v. Returns the clause and its parameters.
+    /// Builds "FROM ... WHERE ..." for the requests table aliased r. Returns
+    /// the clause and its parameters. Labels come from r.label (the
+    /// visitor's effective label, stored on each request), so visitors is
+    /// not joined: a query that needs other visitor columns joins it itself
+    /// (InsertJoins with VisitorJoin).
     /// </summary>
     public (string Sql, List<(string, object?)> Args) Where(QueryScope q)
     {
@@ -58,8 +61,8 @@ internal sealed class FilterSql
             ("@from", q.FromUtc == DateTime.MinValue ? long.MinValue : new DateTimeOffset(DateTime.SpecifyKind(q.FromUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
             ("@to", q.ToUtc == DateTime.MaxValue ? long.MaxValue : new DateTimeOffset(DateTime.SpecifyKind(q.ToUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
         };
-        var sb = new StringBuilder(" FROM requests r JOIN visitors v ON v.id = r.visitor_id WHERE r.site_id = @site AND r.ts >= @from AND r.ts < @to");
-        if (q.PeopleOnly) sb.Append(" AND COALESCE(v.override_label, v.label) <= 1");
+        var sb = new StringBuilder(" FROM requests r WHERE r.site_id = @site AND r.ts >= @from AND r.ts < @to");
+        if (q.PeopleOnly) sb.Append(" AND r.label <= 1");
 
         var active = q.Filters.Where(f => f.Enabled && (q.ForRawLog || f.Scope == FilterScope.Everywhere)).ToList();
         // Show-only filters on the same field widen each other (OR); different
@@ -109,7 +112,7 @@ internal sealed class FilterSql
             {
                 var labels = Enum.GetValues<VisitorLabel>()
                     .Where(l => match(VisitorLabels.Display(l)) || match(l.ToString())).Select(l => (int)l).ToList();
-                return labels.Count == 0 ? "0" : $"COALESCE(v.override_label, v.label) IN ({string.Join(',', labels)})";
+                return labels.Count == 0 ? "0" : $"r.label IN ({string.Join(',', labels)})";
             }
             case FilterField.Ip:
                 return $"r.ip_id IN (SELECT id FROM {IdTable("ips", match)})";
@@ -163,6 +166,9 @@ internal sealed class FilterSql
             : $"({column} IS NOT NULL AND {column} IN (SELECT id FROM {IdTable(table, match)}))";
 
     /// <summary>Adds joins to a clause from <see cref="Where"/>, before its WHERE.</summary>
+    /// <summary>For InsertJoins: the visitor of each request, as v.</summary>
+    internal const string VisitorJoin = "JOIN visitors v ON v.id = r.visitor_id";
+
     internal static string InsertJoins(string where, string joins)
     {
         const string anchor = " WHERE r.site_id";
