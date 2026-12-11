@@ -1071,6 +1071,31 @@ void RealInputChecks()
     Pump(vm.RefreshNowAsync(), 300);
     CloseMenus();
 
+    // Bots: the Override drop-down inside a visitor row opens, and choosing
+    // from it sets the override, without the row also filtering (David saw
+    // one click do both, 2026-12-10).
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 300);
+    var combo = win.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.DataContext is VisitorItem);
+    var comboItem = combo?.DataContext as VisitorItem;
+    int chipsBefore = vm.Filters.Count;
+    if (combo is not null) ClickOn(combo);
+    Pump(ms: 300);
+    bool opened = combo?.IsDropDownOpen == true;
+    int chipsAfterOpen = vm.Filters.Count;
+    var choice = InPopup<ComboBoxItem>(i => i.DataContext is OverrideOption o && o != comboItem?.Override);
+    var chosen = choice?.DataContext as OverrideOption;
+    if (choice is not null) ClickOn(choice);
+    Pump(ms: 400);
+    Check(combo is not null && opened && chipsAfterOpen == chipsBefore && chosen is not null
+          && comboItem?.Override == chosen && vm.Filters.Count == chipsBefore,
+        $"Bots: the Override drop-down opens and sets the override, and the row doesn't filter too ({Chips()})");
+    if (comboItem is not null) comboItem.Override = comboItem.Options[0];   // back to Auto
+    vm.ClearAllFilters();
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
+    CloseMenus();
+
     // Resizing a raw log column: drag the heading's right edge; the cells
     // follow and the width is saved. A double-click on the edge fits the
     // text; Back to the default columns resets it.

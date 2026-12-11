@@ -230,6 +230,11 @@ the merge-on-import review.)
 12.6  The PDF cover page shall list the date range, the time zone and
       every active filter.
 12.7  PDFs shall print on a light background regardless of theme.
+12.7.1 A PDF section (a panel: its heading, chart and table) that fits
+       on one page shall not be split across pages; it shall start on a
+       new page when it would not fit in the space left. A section
+       longer than a page shall start where it falls and may be split.
+       (David, 2026-12-10.)
 12.8  The user shall be able to export the raw log view to CSV.
 12.9  Exports shall offer a time zone choice, defaulting to the
       application's setting.
