@@ -118,6 +118,20 @@
                      VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
+      <!-- Watch alerts (REQUIREMENTS 14.17): listed addresses back since last opened. A click opens them. -->
+      <Border x:Name="AlertBanner" DockPanel.Dock="Top" Background="{DynamicResource UnsureBgBrush}" CornerRadius="6" Padding="4,2"
+              Margin="0,0,0,8" IsVisible="{Binding IpAddresses.HasAlerts}">
+        <DockPanel>
+          <Button x:Name="AlertDismiss" DockPanel.Dock="Right" Content="✕" Padding="6,2" Margin="6,0,0,0" Background="Transparent"
+                  Command="{Binding IpAddresses.DismissAlertsCommand}" ToolTip.Tip="Hide until the next import" VerticalAlignment="Center"/>
+          <Button x:Name="AlertOpen" Background="Transparent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                  Padding="6,4" Command="{Binding IpAddresses.OpenAlertsCommand}"
+                  ToolTip.Tip="Open IP Addresses with these entries first">
+            <TextBlock Text="{Binding IpAddresses.AlertText}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"
+                       TextWrapping="Wrap"/>
+          </Button>
+        </DockPanel>
+      </Border>
 
       <!-- Filter bar -->
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">

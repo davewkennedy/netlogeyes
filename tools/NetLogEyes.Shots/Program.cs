@@ -117,7 +117,13 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the q
     Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
-if (Environment.GetEnvironmentVariable("NLE_ONLY_TRAPS") is not null)   // the trap path checks alone
+if (Environment.GetEnvironmentVariable("NLE_ONLY_ALERTS") is not null)   // the watch alert checks alone
+{
+    AlertChecks();
+    Console.WriteLine(failures == 0 ? "ALERT CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_TRAPS") is not null)   // the trap path checks (and those after) alone
 {
     TrapChecks();
     Console.WriteLine(failures == 0 ? "TRAP CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
@@ -635,7 +641,9 @@ void Scan(string where, IEnumerable<string?> texts)
     }
 }
 IEnumerable<string?> OnScreen(Visual root) => root.GetVisualDescendants()
-    .Where(v => v is not TextBox && !v.GetVisualAncestors().OfType<TextBox>().Any())
+    // On screen only: a page once shown stays in the tree, hidden (the IP
+    // Addresses add form's example range, say, which is help, not data).
+    .Where(v => v is not TextBox && !v.GetVisualAncestors().OfType<TextBox>().Any() && (v is not Visual vis || vis.IsEffectivelyVisible))
     .SelectMany(v => v switch
     {
         TextBlock tb => new[] { tb.Text ?? string.Concat(tb.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text) ?? Array.Empty<string>()),
@@ -663,6 +671,14 @@ void MaskWalk(string tag)
         Scan($"{tag} {name}", OnScreen(win));
         Scan($"{tag} {name} menu", RowMenus(win));
     }
+    // IP Addresses, with a message that names an address (Peggy, CHECK 5:
+    // "Added ...", "... is already in the list", Core's import refusals).
+    vm.IpAddresses.Message = "198.51.100.7 is already in the list.";
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    Pump(ms: 300);
+    Scan($"{tag} IP Addresses", OnScreen(win));
+    Scan($"{tag} IP Addresses menu", RowMenus(win));
+    vm.IpAddresses.Message = null;
     // The raw log: agents as written, every cell's menu, an expanded line.
     vm.RawLog.AgentText = true;
     Pump(vm.RefreshNowAsync(), 300);
@@ -1113,6 +1129,8 @@ void RealInputChecks()
     // text; Back to the default columns resets it.
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 400);
+    // The lines first: the fit measures them (Peggy, CHECK 6).
+    WaitFor(() => win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.DataContext is RawCellVM c && c.Column.Column == RawColumn.Page));
     var pageCol = vm.RawLog.Columns.First(c => c.Column == RawColumn.Page);
     var grip = win.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().FirstOrDefault(t => t.DataContext == pageCol);
     double w0 = pageCol.Width;
@@ -1130,16 +1148,24 @@ void RealInputChecks()
           && settings.RawColumns?.Contains($"Page@{pageCol.Width:0}") == true && grip.Cursor is not null,
         $"dragging the Page heading's edge 80 px widens the column and its cells ({w0} -> {pageCol.Width}), saved: {string.Join(",", settings.RawColumns ?? new())}");
     Shot("41-raw-log-resized-column");
-    if (grip is not null)
+    // Both clicks back to back. A double-click is timed on the real clock,
+    // so a stall between them on a busy machine reads as two clicks: once
+    // more if so (Peggy, CHECK 6).
+    for (int attempt = 0; attempt < 2 && grip is not null && Math.Abs(pageCol.Width - (w0 + 80)) < 0.5; attempt++)
     {
+        if (attempt > 0) Console.WriteLine("  note: the edge double-click read as two clicks; once more");
         var p = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), win)!.Value;
         win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
         win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
         Pump(ms: 300);
     }
     double fitted = pageCol.Width;
-    Check(fitted != w0 + 80 && fitted >= RawColumnVM.MinWidth && fitted < w0 + 80,
-        $"a double-click on the edge fits the column to its text ({w0 + 80} -> {fitted})");
+    // What the fit itself works out for these lines: running it again changes nothing.
+    win.GetVisualDescendants().OfType<RawLogView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.AutoFit(pageCol);
+    Pump(ms: 100);
+    double measured = pageCol.Width;
+    Check(Math.Abs(fitted - measured) < 1 && fitted >= RawColumnVM.MinWidth && fitted < w0 + 80,
+        $"a double-click on the edge fits the column to its text ({w0 + 80} -> {fitted}; the fit measures {measured})");
     var columnsButton = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Columns...");
     if (columnsButton is not null) ClickOn(columnsButton);
     var reset = InPopup<Button>(b => b.Content as string == "Back to the default columns");
@@ -1509,6 +1535,26 @@ void ProfilesChecks()
         "click a profile in the list, then Make active");
     vm.DeleteProfile(work);
     CloseMenus();
+
+    // A session filter survives a profile that has the same one saved
+    // (9.5; Peggy, CHECK 4): set aside while that profile is active, back after.
+    vm.ClearAllFilters();
+    vm.AddFilter(FilterField.Page, "/session-hide-example/", FilterAction.Hide);
+    var coverName = vm.CreateProfile("Covers it");
+    FilterFile.Save(vm.ProfileStore.List().First(p => p.Name == coverName).Path, new[]
+    {
+        new FilterDefinition { Field = FilterField.Page, Value = "/session-hide-example/", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
+    });
+    int Hides() => vm.Filters.Count(c => c.Filter.Value == "/session-hide-example/");
+    vm.SwitchProfile(coverName);
+    Pump(ms: 200);
+    bool coveredOnce = Hides() == 1 && vm.Filters.Any(c => c.Filter.Value == "/session-hide-example/" && !c.IsSession);
+    vm.SwitchProfile("Default");
+    Pump(ms: 200);
+    Check(coveredOnce && Hides() == 1 && vm.Filters.Any(c => c.Filter.Value == "/session-hide-example/" && c.IsSession),
+        $"a session Hide survives switching to a profile with the same filter saved and back: {Chips()}");
+    vm.DeleteProfile(coverName);
+    vm.ClearAllFilters();
     IpChecks();
 }
 
@@ -1630,7 +1676,7 @@ void IpChecks()
     WaitFor(() => ips.Detail is { IsRange: true } d2 && d2.MembersText.Contains("addresses seen"));
     Check(ips.Detail?.MembersText.Contains("addresses seen") == true && ips.Detail.Members.Count == 0,
         "a range says how many addresses it saw, and lists them only on request: " + ips.Detail?.MembersText);
-    if (Named("ListMembersButton") is Button listThem) ClickOn(listThem);
+    if (Named("ListMembersButton") is Button listThem) { listThem.BringIntoView(); Pump(ms: 150); ClickOn(listThem); }
     WaitFor(() => ips.Detail is { IsRange: true, Members.Count: > 0 });
     var members = ips.Detail?.Members ?? Array.Empty<IpMemberItem>();
     Check(members.Count > 0 && members.All(m => m.Member.Ip.StartsWith("203.0.113.")),
@@ -1712,9 +1758,14 @@ void IpChecks()
     foreach (var bak in Directory.GetFiles(Path.GetDirectoryName(listFile)!, IpList.FileName + ".*.bak")) File.Delete(bak);
 
     // New activity since last opened: the marker shows, and opening clears it.
-    // (Opened "before" its last line: as if it came back since.)
-    var personSeen = ips.Rows.First(r => r.Entry.Address == person).Summary?.LastSeenUtc ?? DateTime.UtcNow;
-    settings.IpLastOpened = new Dictionary<string, DateTime>(settings.IpLastOpened ?? new()) { [person] = personSeen.AddHours(-1) };
+    // It was opened above; a line just after its watermark is imported.
+    WaitFor(() => ips.SeenUpTo(person) is { } w && w > IpAddressesViewModel.NeverSeen);
+    var personSeen = ips.SeenUpTo(person) ?? DateTime.UtcNow;
+    var personLog = GrowLog(new[] { (person, personSeen.AddSeconds(1)) });
+    Pump(vm.ImportAllCommand.ExecuteAsync(null), 300);
+    File.Delete(personLog);
+    vm.IpAddresses.DismissAlertsCommand.Execute(null);
+    personSeen = personSeen.AddSeconds(1);
     RefreshIps();
     var personRow = ips.Rows.FirstOrDefault(r => r.Entry.Address == person);
     bool pill = Item(person)?.GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("pill") && b.IsEffectivelyVisible) == true;
@@ -2011,6 +2062,182 @@ void TrapChecks()
     vm.DismissJobCommand.Execute(null);
     vm.PeopleOnly = true;
     Pump(vm.RefreshNowAsync(), 300);
+    AlertChecks();
+}
+
+// Watch alerts (REQUIREMENTS 14.17), clicked like a person: an import names
+// the listed entries that are back; a click opens IP Addresses with them
+// first and marked new; opening one quiets it; one with alerts off never
+// shows, and its "Alert me" box turns it off and on.
+void AlertChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Button? ButtonText(string text) => win.GetVisualDescendants().OfType<Button>()
+        .FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == text);
+    var ips = vm.IpAddresses;
+    vm.ClearAllFilters();
+    vm.MaskIps = false;
+    vm.DismissJobCommand.Execute(null);
+
+    // Six busy addresses in the generated data whose last line is well
+    // before the wall clock, so new lines can be stamped between the two.
+    var info = vm.CaptureInfoAsync() is { } capture ? capture.GetAwaiter().GetResult() : null;
+    Pump(ms: 100);
+    if (info is null) { Check(false, "watch alerts: a site to check with"); return; }
+    var allTime = new QueryScope { SiteId = info.Scope.SiteId, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
+    DateTime LastLine(string ip) => data.RunAsync(d => d.Analytics.IpSummaries(allTime, new[] { new IpEntry(ip) })[0].LastSeenUtc)
+        .GetAwaiter().GetResult() ?? DateTime.MinValue;
+    var six = data.RunAsync(d => d.RawLog.DistinctValues(new QueryScope
+    {
+        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc,
+    }, RawColumn.Ip).OrderByDescending(v => v.Count).Select(v => v.Value).Take(40).ToList()).GetAwaiter().GetResult()
+        .Where(ip => LastLine(ip) < DateTime.UtcNow.AddHours(-3)).Take(6).ToList();
+    Check(six.Count == 6, "watch alerts: six addresses in the generated data last seen hours ago: " + string.Join(", ", six));
+    if (six.Count < 6) return;
+    // The two busiest are the ones that never alert, so sorted by requests
+    // they would come first: the banner's click must put the four above them.
+    six = new List<string> { six[2], six[3], six[4], six[5], six[0], six[1] };
+
+    // All six opened (their watermark: their last line), then new lines
+    // for five of them, stamped before the wall clock: four are back, one
+    // has alerts off, and the sixth has nothing new.
+    // The fourth has no name: the banner shows its address, masked when masking.
+    string?[] names = { "Watch A", "Watch B", "Watch C", null, "Quiet one", "Seen one" };
+    var listFile = ips.ListPath;
+    IpList.Save(listFile, six.Select((ip, i) => new IpEntry(ip) { Name = names[i], Group = "Alerts", AddedUtc = DateTime.UtcNow }).ToList());
+    settings.IpLastOpened = null;
+    settings.IpAlerts = new Dictionary<string, bool> { [six[4]] = false };
+    ips.Reload();
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    foreach (var ip in six)
+    {
+        ips.Select(ip);
+        var last = LastLine(ip);
+        WaitFor(() => ips.SeenUpTo(ip) == last);
+    }
+    Check(six.All(ip => ips.SeenUpTo(ip) == LastLine(ip)),
+        "watch alerts: opening an entry keeps its last line's time (log time, not the clock) as its watermark");
+    var grown = new List<string>();
+    void Grow(params string[] who) => grown.Add(GrowLog(who.Select(ip => (ip, LastLine(ip).AddMinutes(1)))));
+    Grow(six.Take(5).ToArray());
+
+    void ImportNow()
+    {
+        Page(() => vm.ShowSourcesCommand.Execute(null));
+        var import = ButtonText("Import new lines");
+        if (import is null) { Check(false, "watch alerts: the Import new lines button"); return; }
+        import.BringIntoView();
+        Pump(ms: 150);
+        ClickOn(import);
+        WaitFor(() => !vm.Busy, 30000);
+        Pump(ms: 600);
+        Page(() => vm.ShowOverviewCommand.Execute(null));
+    }
+    ImportNow();
+    var banner = Shown("AlertOpen") as Button;
+    string want = "4 watched addresses are back: Watch A, Watch B, Watch C +1 more";
+    Check(banner is not null && ips.AlertText == want && ips.AlertAddresses.SequenceEqual(six.Take(4)),
+        $"watch alerts: after an import the banner names who is back, three then +N more: \"{ips.AlertText}\"");
+    Shot("61-watch-alert");
+
+    // The banner opens IP Addresses with them first, marked new.
+    ips.SortOnCommand.Execute(IpSort.Requests);   // an order the alert must override
+    Pump(ms: 200);
+    if (banner is not null) ClickOn(banner);
+    Pump(vm.RefreshNowAsync(), 300);
+    Pump(ms: 400);
+    var top = ips.Rows.Take(4).Select(r => r.Entry.Address).ToHashSet();
+    Check(vm.IsIpAddresses && top.SetEquals(six.Take(4)) && ips.Rows.Take(4).All(r => r.IsNew)
+          && !ips.HasAlerts && Shown("AlertBanner") is null,
+        "watch alerts: a click opens IP Addresses with the four first and marked new, and the banner goes: "
+        + string.Join(", ", ips.Rows.Select(r => r.NameShown + (r.IsNew ? "*" : ""))));
+    // Peggy's CHECK 3: lines imported after opening, stamped before the
+    // wall clock, still make an entry New (alerts off or not).
+    var quiet = ips.Rows.FirstOrDefault(r => r.Entry.Address == six[4]);
+    var seen = ips.Rows.FirstOrDefault(r => r.Entry.Address == six[5]);
+    Check(quiet?.IsNew == true && seen?.IsNew == false && LastLine(six[4]) < DateTime.UtcNow.AddHours(-2),
+        $"lines imported after opening but stamped hours before now mark the entry new (last line {LastLine(six[4]):u}); one with none isn't");
+    Shot("62-watch-alert-list");
+
+    // Opening one (a real click on its row) quiets it.
+    var firstRow = win.GetVisualDescendants().OfType<ListBoxItem>()
+        .FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == ips.Rows[0].Entry.Address);
+    var opened = ips.Rows[0];
+    if (firstRow is not null) ClickOn(firstRow);
+    Pump(ms: 400);
+    Check(ips.Selected == opened && !opened.IsNew, "watch alerts: opening an entry clears its new mark: " + opened.NameShown);
+    ImportNow();
+    Check(ips.HasAlerts && !ips.AlertAddresses.Contains(opened.Entry.Address) && ips.AlertAddresses.Count == 3
+          && !ips.AlertAddresses.Contains(six[4]) && !ips.AlertAddresses.Contains(six[5]),
+        $"watch alerts: after the next import the opened one stays quiet, alerts-off and seen ones never show: \"{ips.AlertText}\"");
+
+    // "Alert me" off for another, by a real click: it never shows again,
+    // even with activity since it was last opened.
+    ips.DismissAlertsCommand.Execute(null);
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    ips.Select(six[1]);
+    Pump(ms: 400);
+    var toggle = Shown("AlertToggle") as CheckBox;
+    Check(toggle?.IsChecked == true, "watch alerts: Alert me is on by default");
+    if (toggle is not null) { toggle.BringIntoView(); Pump(ms: 100); ClickOn(toggle); }
+    Pump(ms: 200);
+    Check(toggle?.IsChecked == false && settings.IpAlerts?.GetValueOrDefault(six[1], true) == false,
+        "watch alerts: one click turns Alert me off, kept in the settings by address");
+    Grow(six[1], six[2]);
+    ImportNow();
+    Check(!ips.AlertAddresses.Contains(six[1]) && ips.AlertAddresses.Contains(six[2]),
+        $"watch alerts: an entry with Alert me off never alerts: \"{ips.AlertText}\"");
+    // On again: it comes back with the next import.
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    toggle = Shown("AlertToggle") as CheckBox;
+    if (toggle is not null) ClickOn(toggle);
+    Pump(ms: 200);
+    ImportNow();
+    Check(toggle?.IsChecked == true && ips.AlertAddresses.Contains(six[1]),
+        $"watch alerts: turned back on, it alerts again: \"{ips.AlertText}\"");
+
+    // Masked like everything else.
+    vm.MaskIps = true;
+    Pump(ms: 200);
+    var maskedD = vm.Display(FilterField.Ip, six[3]);
+    Check(ips.AlertText.Contains("Watch C") && maskedD != six[3] && ips.AlertText.Contains(maskedD) && !ips.AlertText.Contains(six[3]),
+        "watch alerts: masking masks an unnamed entry's address in the banner: " + ips.AlertText);
+    vm.MaskIps = false;
+
+    ips.DismissAlertsCommand.Execute(null);
+    File.Delete(listFile);
+    foreach (var f in grown) File.Delete(f);   // their lines stay imported
+    settings.IpLastOpened = null;
+    settings.IpAlerts = null;
+    ips.Reload();
+    ips.SortOnCommand.Execute(IpSort.Name);
+    vm.DismissJobCommand.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
+// New log lines for the given addresses, in a new log file in the site's
+// first folder: each a copy of that address's latest line in the folder,
+// restamped. Returns the file (delete it when done; the lines stay).
+string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines)
+{
+    var folder = vm.LogSources.First().Path;
+    var files = Directory.GetFiles(folder, "u_ex*.log").OrderByDescending(f => f, StringComparer.Ordinal).ToList();
+    var header = File.ReadLines(files[0]).TakeWhile(l => l.StartsWith('#')).ToList();
+    var fields = header.Last(l => l.StartsWith("#Fields:")).Split(' ').Skip(1).ToList();
+    int di = fields.IndexOf("date"), ti = fields.IndexOf("time"), ci = fields.IndexOf("c-ip");
+    var text = new System.Text.StringBuilder();
+    foreach (var h in header) text.Append(h).Append("\r\n");
+    foreach (var (ip, utc) in lines)
+    {
+        var template = files.SelectMany(File.ReadLines)
+            .Select(l => l.Split(' ')).First(p => p.Length == fields.Count && p[ci] == ip);
+        template[di] = utc.ToString("yyyy-MM-dd");
+        template[ti] = utc.ToString("HH:mm:ss");
+        text.Append(string.Join(' ', template)).Append("\r\n");
+    }
+    var path = Path.Combine(folder, $"u_ex{DateTime.UtcNow:yyMMdd}_shots{Guid.NewGuid():N}.log");
+    File.WriteAllText(path, text.ToString());
+    return path;
 }
 
 // Milestone 2 screens, dark then light.
