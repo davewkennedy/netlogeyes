@@ -25,6 +25,8 @@ public enum FilterField
     /// queries narrow each other (AND): each is a whole condition already.
     /// </summary>
     RawQuery,
+    /// <summary>The raw log's Type column (Page, Image...), guessed from the path's extension: see UriTypes.</summary>
+    Type,
 }
 
 /// <summary>Show only matching requests, or hide them.</summary>

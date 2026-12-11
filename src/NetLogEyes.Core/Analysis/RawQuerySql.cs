@@ -21,6 +21,7 @@ internal sealed partial class FilterSql
     {
         RawColumn.Ip => ("ips", "text", "r.ip_id", false),
         RawColumn.Page => ("uris", "text", "r.uri_id", false),
+        RawColumn.Type => ("uris", "type", "r.uri_id", false),
         RawColumn.Query => ("queries", "text", "r.query_id", true),
         RawColumn.Referrer => ("referers", "text", "r.referer_id", true),
         RawColumn.Agent => ("agents", "text", "r.agent_id", false),

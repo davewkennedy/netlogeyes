@@ -77,7 +77,12 @@ public sealed partial class LogStore : IDisposable
         bool hasKey = Columns("ips").Contains("sort_key");
         bool hasLabel = Columns("requests").Contains("label");
         bool hasExit = Columns("visits").Contains("exit_uri_id");
-        if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit) return;
+        bool hasType = Columns("uris").Contains("type");
+        if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit && hasType)
+        {
+            FillUriTypes();
+            return;
+        }
         using var tx = _db.BeginTransaction();
         if (!hasKey) Exec("ALTER TABLE ips ADD COLUMN sort_key BLOB", tx);
         FillIpSortKeys(tx);
@@ -90,9 +95,47 @@ public sealed partial class LogStore : IDisposable
         // So Recheck builds both tables again instead (RebuildTables).
         if (!hasLabel) Exec("ALTER TABLE requests ADD COLUMN label INTEGER NOT NULL DEFAULT 1", tx);
         if (!hasExit) Exec("ALTER TABLE visits ADD COLUMN exit_uri_id INTEGER", tx);
+        // Version 4: the dictionary of paths only, filled just below.
+        if (!hasType) Exec("ALTER TABLE uris ADD COLUMN type TEXT", tx);
         if (!hasLabel || !hasExit)
             Exec($"INSERT OR REPLACE INTO meta(key, value) VALUES ('{RebuildKey}', '1')", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
+        tx.Commit();
+        FillUriTypes();
+    }
+
+    // The Type column (UriTypes) is worked out per distinct path, not per
+    // line: a site with 1.3 M lines has a few tens of thousands of paths.
+    // Paths added by an import get theirs as they are added (Dictionaries).
+    // This fills the ones an older version added, and every one again when
+    // the rules change (meta "uri_types" is behind UriTypes.Version).
+    private void FillUriTypes()
+    {
+        using var check = Cmd("SELECT value FROM meta WHERE key = 'uri_types'");
+        bool current = check.ExecuteScalar() as string == UriTypes.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (current)
+        {
+            // Cheap: stops at the first path without a type, if any.
+            using var any = Cmd("SELECT EXISTS (SELECT 1 FROM uris WHERE type IS NULL)");
+            if ((long)any.ExecuteScalar()! == 0) return;
+        }
+        var paths = new List<(long Id, string Text)>();
+        using (var cmd = Cmd(current ? "SELECT id, text FROM uris WHERE type IS NULL" : "SELECT id, text FROM uris"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) paths.Add((r.GetInt64(0), r.GetString(1)));
+        using var tx = _db.BeginTransaction();
+        using (var set = Cmd("UPDATE uris SET type = @t WHERE id = @id AND type IS NOT @t", tx, ("@t", ""), ("@id", 0L)))
+        {
+            set.Prepare();
+            foreach (var (id, text) in paths)
+            {
+                set.Parameters["@t"].Value = UriTypes.Of(text);
+                set.Parameters["@id"].Value = id;
+                set.ExecuteNonQuery();
+            }
+        }
+        Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('uri_types', @v)", tx,
+            ("@v", UriTypes.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         tx.Commit();
     }
 
@@ -613,7 +656,15 @@ public sealed partial class LogStore : IDisposable
             _ips[t] = id;
             return id;
         }
-        public long Uri(string t, SqliteTransaction tx) => Get(_uris, "uris", t, tx);
+        public long Uri(string t, SqliteTransaction tx)
+        {
+            if (_uris.TryGetValue(t, out var id)) return id;
+            using var cmd = _s.Cmd("INSERT INTO uris(text, type) VALUES (@t, @y) RETURNING id", tx,
+                ("@t", t), ("@y", UriTypes.Of(t)));
+            id = (long)cmd.ExecuteScalar()!;
+            _uris[t] = id;
+            return id;
+        }
         public long Query(string t, SqliteTransaction tx) => Get(_queries, "queries", t, tx);
 
         public long Agent(string t, SqliteTransaction tx)

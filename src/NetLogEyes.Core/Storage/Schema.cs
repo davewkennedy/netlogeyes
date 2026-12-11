@@ -6,7 +6,9 @@ internal static class Schema
     // 3: requests.label (the visitor's effective label, copied so queries
     //    needn't join visitors) and visits.exit_uri_id. Filled by Recheck:
     //    RulesVersion 3 makes every older site need one.
-    public const int Version = 3;
+    // 4: uris.type (UriTypes.Of, the raw log's Type column), worked out
+    //    once per distinct path; meta "uri_types" holds UriTypes.Version.
+    public const int Version = 4;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -41,7 +43,7 @@ internal static class Schema
         );
 
         CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, sort_key BLOB);
-        CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, type TEXT);
         CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
         CREATE TABLE IF NOT EXISTS agents (
             id INTEGER PRIMARY KEY,

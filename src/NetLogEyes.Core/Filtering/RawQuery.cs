@@ -31,8 +31,9 @@ public enum RawQueryType
 /// <param name="Name">The name to show and suggest (lower case).</param>
 /// <param name="Aliases">Other names that mean the same column.</param>
 /// <param name="Examples">Example conditions, for autocomplete and help.</param>
+/// <param name="Note">A word on what the column means, for help, or null.</param>
 public sealed record RawQueryColumn(string Name, RawColumn Column, RawQueryType Type,
-    IReadOnlyList<string> Aliases, IReadOnlyList<string> Examples);
+    IReadOnlyList<string> Aliases, IReadOnlyList<string> Examples, string? Note = null);
 
 public enum RawQueryOp { Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, Like, Contains, In }
 
@@ -126,6 +127,11 @@ public static class RawQuery
             new[] { "bytes sent > 1000000" }),
         new("bytes received", RawColumn.BytesReceived, RawQueryType.Number, new[] { "received", "cs-bytes" },
             new[] { "bytes received > 10000" }),
+        // Not "content type": it isn't the server's Content-Type header.
+        new("type", RawColumn.Type, RawQueryType.Text, new[] { "kind", "file type" },
+            new[] { "type = Image", "type in (Page, Document)", "not type in (Image, Script, Style, Font)" },
+            "By extension: a guess from the URL, not the server's Content-Type. "
+            + string.Join(", ", UriTypes.All) + "."),
     };
 
     /// <summary>The words of the language, for autocomplete.</summary>

@@ -133,6 +133,7 @@ public static class CsvExport
                     RawColumn.Host => Safe(T(row.Host)),
                     RawColumn.BytesSent => N(row.BytesSent),
                     RawColumn.BytesReceived => N(row.BytesReceived),
+                    RawColumn.Type => row.Type,
                     _ => null,
                 };
                 AppendField(line, value);
@@ -182,6 +183,8 @@ public static class CsvExport
         RawColumn.UserName => "User name",
         RawColumn.BytesSent => "Bytes sent",
         RawColumn.BytesReceived => "Bytes received",
+        // Said in the heading too: a guess, not the server's Content-Type.
+        RawColumn.Type => "Type (by extension)",
         _ => c.ToString(),
     };
 

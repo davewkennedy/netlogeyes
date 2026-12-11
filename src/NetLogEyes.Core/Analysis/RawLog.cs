@@ -15,6 +15,8 @@ public enum RawColumn
     Time, Ip, Method, Page, Query, Status, SubStatus, Win32Status, TimeTaken,
     Referrer, Agent, Browser, BrowserVersion, Os, Device, Label,
     ServerIp, Port, UserName, Host, BytesSent, BytesReceived,
+    /// <summary>Page, Image, Script... guessed from the path's extension (UriTypes), not a logged field.</summary>
+    Type,
 }
 
 /// <summary>One log line as the raw log shows it.</summary>
@@ -31,6 +33,12 @@ public sealed record RawRow(
     /// a field logged as "-" is left out.
     /// </summary>
     public IReadOnlyDictionary<string, string>? Extra { get; init; }
+
+    /// <summary>
+    /// What the line asked for (Page, Image, Script...), guessed from the
+    /// page's extension: see <see cref="UriTypes"/>. Not a logged field.
+    /// </summary>
+    public string Type { get; init; } = UriTypes.Page;
 }
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
@@ -314,6 +322,7 @@ public sealed class RawLog
         {
             RawColumn.Ip => ("ips", "text", "r.ip_id"),
             RawColumn.Page => ("uris", "text", "r.uri_id"),
+            RawColumn.Type => ("uris", "type", "r.uri_id"),
             RawColumn.Query => ("queries", "text", "r.query_id"),
             RawColumn.Referrer => ("referers", "text", "r.referer_id"),
             RawColumn.Agent => ("agents", "text", "r.agent_id"),
@@ -342,7 +351,7 @@ public sealed class RawLog
             var values = new List<(long Id, string Key)>();
             using (var cmd = _store.Cmd($"SELECT id, {d.Text} FROM {d.Table}"))
             using (var r = cmd.ExecuteReader())
-                while (r.Read()) values.Add((r.GetInt64(0), NoCase(r.GetString(1))));
+                while (r.Read()) values.Add((r.GetInt64(0), r.IsDBNull(1) ? "" : NoCase(r.GetString(1))));
             values.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
             for (int i = 0; i < values.Count; i++)
                 ranked.Add((values[i].Id, i > 0 && values[i].Key == values[i - 1].Key));
@@ -384,9 +393,9 @@ public sealed class RawLog
         r.id, r.ts, i.text, r.method, u.text, q.text, r.status, r.substatus, r.win32, r.time_taken, rf.text,
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
-        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra
+        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type
         """;
-    private const int RowColumnCount = 27;
+    private const int RowColumnCount = 28;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -406,7 +415,11 @@ public sealed class RawLog
             r.GetString(3), r.GetString(4), S(5), r.GetInt32(6), I(7), I(8), I(9), S(10),
             r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15),
             (VisitorLabel)r.GetInt32(16), r.GetInt64(17) == 1, S(18) ?? "", r.GetInt64(19),
-            S(20), I(21), S(22), S(23), L(24), L(25)) { Extra = ExtraOf(S(26)) };
+            S(20), I(21), S(22), S(23), L(24), L(25))
+        {
+            Extra = ExtraOf(S(26)),
+            Type = S(27) ?? UriTypes.Of(r.GetString(4)),
+        };
     }
 
     private static IReadOnlyDictionary<string, string>? ExtraOf(string? json) =>
@@ -439,6 +452,7 @@ public sealed class RawLog
         RawColumn.Host => ("r.host COLLATE NOCASE", null),
         RawColumn.BytesSent => ("r.bytes_sent", null),
         RawColumn.BytesReceived => ("r.bytes_received", null),
+        RawColumn.Type => ("su.type", "JOIN uris su ON su.id = r.uri_id"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -471,6 +485,8 @@ public sealed class RawLog
         RawColumn.Host => ("r.host", "g.k", null),
         RawColumn.BytesSent => ("r.bytes_sent", "g.k", null),
         RawColumn.BytesReceived => ("r.bytes_received", "g.k", null),
+        // Grouped by path first, so the type is looked up once per path.
+        RawColumn.Type => ("r.uri_id", "x.type", "JOIN uris x ON x.id = g.k"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -682,6 +698,7 @@ public sealed class RawLog
         RawColumn.Os => FilterField.Os,
         RawColumn.Device => FilterField.Device,
         RawColumn.Label => FilterField.Label,
+        RawColumn.Type => FilterField.Type,
         _ => null,
     };
 }
