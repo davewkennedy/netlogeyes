@@ -37,7 +37,40 @@ public partial class RawLogView : UserControl
             if (_watched is { } old) { old.RowsReplacing -= NoteScroll; old.RowsReplaced -= PutScrollBack; }
             _watched = Vm;
             if (_watched is { } now) { now.RowsReplacing += NoteScroll; now.RowsReplaced += PutScrollBack; }
+            if (_box is { } oldBox) oldBox.SavedPicked -= SavedPicked;
+            _box = Vm?.QueryBox;
+            if (_box is { } box) box.SavedPicked += SavedPicked;
         };
+    }
+
+    // ---- Saved queries: the Saved and Save... pop-ups.
+
+    private QueryBoxViewModel? _box;
+
+    private void SavedOpening(object? sender, EventArgs e) => Vm?.QueryBox?.LoadSaved();
+
+    /// <summary>A saved query was picked: the list closes, the caret goes to the end of the box.</summary>
+    private void SavedPicked()
+    {
+        QuerySaved.Flyout?.Hide();
+        QueryText.Focus();
+        QueryText.CaretIndex = QueryText.Text?.Length ?? 0;
+    }
+
+    private void SaveOpening(object? sender, EventArgs e) => Vm?.QueryBox?.StartSave();
+
+    private void SaveClick(object? sender, RoutedEventArgs e) => SaveNow();
+
+    private void SaveNameKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        SaveNow();
+    }
+
+    private void SaveNow()
+    {
+        if (Vm?.QueryBox is { } q && q.SaveQuery()) QuerySave.Flyout?.Hide();
     }
 
     private RawLogViewModel? _watched;

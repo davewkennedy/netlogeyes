@@ -71,8 +71,10 @@ never leave your computer.
   Mistakes are underlined and explained as you type; column names and
   example values are suggested (Tab takes one); Enter applies it as a
   "Where ..." filter chip that can be saved like any other. Up and Down
-  recall the last 20; "?" lists every column with examples. Queries are
-  checked and parameterised, never run as typed.
+  recall the last 20; "?" lists every column with examples. Save...
+  keeps a query under a name; Saved lists them to pick (it fills the
+  box), rename or delete. Queries are checked and parameterised, never
+  run as typed.
 - PDF reports (printed light, with or without tables) and CSV export of
   the raw log.
 - **Mask IP addresses** for screenshots and screen sharing: the last
