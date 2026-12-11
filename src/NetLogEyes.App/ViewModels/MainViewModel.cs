@@ -39,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
         Errors = new ErrorsViewModel(this, data);
         Bots = new BotsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
+        IpAddresses = new IpAddressesViewModel(this, data, settings);
         Pdf = new PdfExportViewModel(this, data);
         FiltersScreen = new FiltersViewModel(this);
         Settings = new SettingsViewModel(this);
@@ -50,6 +51,10 @@ public sealed partial class MainViewModel : ObservableObject
     public ErrorsViewModel Errors { get; }
     public BotsViewModel Bots { get; }
     public RawLogViewModel RawLog { get; }
+    /// <summary>The IP Addresses screen (REQUIREMENTS 14).</summary>
+    public IpAddressesViewModel IpAddresses { get; }
+    /// <summary>The settings, for a second raw log (an IP Addresses entry's lines).</summary>
+    public AppSettings SettingsStore => _settings;
     public PdfExportViewModel Pdf { get; }
     /// <summary>The Filters screen: profiles and saved filters (REQUIREMENTS 9).</summary>
     public FiltersViewModel FiltersScreen { get; }
@@ -58,18 +63,18 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
     [RelayCommand]
     private void OpenPdf() => Pdf.Open();
-    public bool CanExportPdf => IsDataPage && Page != RawLogPage;
+    public bool CanExportPdf => IsDataPage && Page != RawLogPage && Page != IpAddressesPage;
 
     // ---------------------------------------------------------------- pages
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", ErrorsPage = "Errors",
-        BotsPage = "Bots",
+        BotsPage = "Bots", IpAddressesPage = "IP Addresses",
         RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters";
-    private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, RawLogPage };
+    private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, IpAddressesPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsRawLog),
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsIpAddresses), nameof(IsRawLog),
         nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
@@ -79,6 +84,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPages => Page == PagesPage;
     public bool IsErrors => Page == ErrorsPage;
     public bool IsBots => Page == BotsPage;
+    public bool IsIpAddresses => Page == IpAddressesPage;
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
     public bool IsSettings => Page == SettingsPage;
@@ -91,6 +97,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowPages() => Page = PagesPage;
     [RelayCommand] private void ShowErrors() => Page = ErrorsPage;
     [RelayCommand] private void ShowBots() => Page = BotsPage;
+    [RelayCommand] private void ShowIpAddresses() => Page = IpAddressesPage;
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
     [RelayCommand] private void ShowSettings() => Page = SettingsPage;
@@ -176,6 +183,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.MaskIps = value;
         RawLog?.MaskChanged();
         Bots?.MaskChanged();
+        IpAddresses?.MaskChanged();
         foreach (var c in Filters) c.MaskChanged();
         FiltersScreen?.FiltersChanged();   // another profile's rows are made again, masked
         OnPropertyChanged(nameof(FilterFileErrorShown));
@@ -482,9 +490,17 @@ public sealed partial class MainViewModel : ObservableObject
             menu.Add(new MenuChoice(FilterMenu.ShowOnlyText(this, f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.ShowOnly))));
             menu.Add(new MenuChoice(FilterMenu.HideText(this, f, v), new RelayCommand(() => AddFilter(f, v, FilterAction.Hide))));
         }
+        // 14.5: any single address offers itself to the IP Addresses list.
+        foreach (var (f, v) in values.Where(i => i.Field == FilterField.Ip && System.Net.IPAddress.TryParse(i.Value, out _)))
+            menu.Add(AddToIpAddresses(v));
         var (field, value) = values[0];
         return new RowFilter(menu, IsShownOnly(field, value), add => ClickFilter(field, value, add));
     }
+
+    /// <summary>"Add 198.51.100.7 to IP Addresses" (14.5), or "Open ..." when it is listed already.</summary>
+    public MenuChoice AddToIpAddresses(string ip) => IpAddresses.IsListedNow(ip)
+        ? new MenuChoice($"Open {Display(FilterField.Ip, ip)} in IP Addresses", new RelayCommand(() => IpAddresses.AddFromMenu(ip)))
+        : new MenuChoice($"Add {Display(FilterField.Ip, ip)} to IP Addresses...", new RelayCommand(() => IpAddresses.AddFromMenu(ip)));
 
     /// <summary>
     /// A row that stands for two values together, broad first: a likely-bot
@@ -720,7 +736,10 @@ public sealed partial class MainViewModel : ObservableObject
             var hides = Filters.Where(c => c.Enabled && c.IsHide && c.Filter.Field == FilterField.Ip && !c.IsRawLogOnly)
                 .Select(c => IpRange.TryParse(c.Filter.Value, out var r) ? r : null).OfType<IpRange>().ToList();
             RecentAddresses = list.Select(r => new RecentAddressItem(r.Ip, Ago(r.LastSeenUtc, now),
-                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)), ShowIp(r.Ip))).ToList();
+                $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)), ShowIp(r.Ip))
+            {
+                AddToList = new RelayCommand(() => IpAddresses.AddFromMenu(r.Ip)),
+            }).ToList();
             RecentText = list.Count == 0 ? "No visits by people yet."
                 : "Visiting your own site? Open it in a browser, press Import new lines, and your visit will be near the top.";
         }
@@ -1072,6 +1091,10 @@ public sealed partial class MainViewModel : ObservableObject
         _ = RefreshPageAsync(Page, version);
     }
 
+    /// <summary>The current scope, resolved; null with no site or no data.</summary>
+    public Task<ScopeInfo?>? CaptureInfoAsync() => CaptureScope() is { } inputs
+        ? _data.RunAsync(d => ScopeInfo.Resolve(d, inputs)) : null;
+
     /// <summary>For the screenshot tool: refreshes the current page and waits for it.</summary>
     public Task RefreshNowAsync()
     {
@@ -1104,6 +1127,7 @@ public sealed partial class MainViewModel : ObservableObject
                     case PagesPage: await Pages.RefreshAsync(info); break;
                     case ErrorsPage: await Errors.RefreshAsync(info); break;
                     case BotsPage: await Bots.RefreshAsync(info); break;
+                    case IpAddressesPage: await IpAddresses.RefreshAsync(info); break;
                     case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
                 }
             }

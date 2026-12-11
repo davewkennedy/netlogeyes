@@ -323,4 +323,7 @@ public sealed record RecentAddressItem(string Ip, string Ago, string Agent, stri
 
     /// <summary>The address as shown (masked when Mask IP addresses is on); picking it uses the full one.</summary>
     public string ShownIp => Shown ?? Ip;
+
+    /// <summary>Right-click: Add to IP Addresses (14.5).</summary>
+    public CommunityToolkit.Mvvm.Input.IRelayCommand? AddToList { get; init; }
 }

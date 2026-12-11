@@ -215,6 +215,7 @@ public sealed partial class AutoFilterViewModel : ObservableObject
             Values.Where(v => v.IsChecked).Select(v => v.Value).ToList(),
             Values.Where(v => !v.IsChecked).Select(v => v.Value).ToList());
         Main.SetFieldFilters(field, wanted, Scope);
+        _owner.FilterUsed?.Invoke();
     }
 
     [RelayCommand]
@@ -287,5 +288,6 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         var text = SearchText.Trim();
         if (Column.Field is not { } field || text.Length == 0 || !AllMatches) return;
         Main.SetFieldFilters(field, new[] { ($"*{text}*", action) }, Scope);
+        _owner.FilterUsed?.Invoke();
     }
 }

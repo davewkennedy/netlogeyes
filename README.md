@@ -42,6 +42,13 @@ never leave your computer.
   pages, server errors, and missing pages people asked for.
 - **Bots**: who is crawling, why each visitor got its label, and a list
   of every visitor you can override.
+- **IP Addresses**: a list of addresses, prefixes or ranges you want to
+  keep an eye on, with a name, group and notes (one plain JSON file).
+  Sort by last seen, requests or label; entries active since you last
+  opened them are marked new. Open one for everything it did in the date
+  range (your filters are ignored unless you tick Apply my filters), its
+  raw lines, and for a range the addresses in it. Tick two to compare
+  them side by side. Right-click any address in the app to add it.
 - **Raw log**: every line, Excel-style column filters, a from/to time
   range, sorting, and the full original line on a click. Fields the app
   doesn't know (`cs(Cookie)`, say) show as extra columns.
@@ -68,6 +75,7 @@ the [concept mockups](docs/concept-mockups/png/).
 |---|---|
 | ![Bots](docs/screenshots/07-bots-dark.png) | ![Raw log](docs/screenshots/09-raw-log-expanded.png) |
 | ![Audience, light theme](docs/screenshots/12-audience-light.png) | ![Settings](docs/screenshots/32-settings.png) |
+| ![IP Addresses](docs/screenshots/48-ip-addresses.png) | ![Two IP Addresses entries compared](docs/screenshots/53-ip-compare.png) |
 
 More in [docs/screenshots](docs/screenshots/).
 
