@@ -2338,6 +2338,34 @@ void AlertChecks()
     Check(hadBoth && ips.DismissedUpTo(six[2]) is null && settings.IpAlerts?.ContainsKey(six[3]) != true && ips.DismissedUpTo(six[1]) is not null,
         $"watch alerts: addresses no longer listed lose their dismissal mark and Alert me choice (others keep theirs): {string.Join(",", settings.IpAlertsDismissed?.Keys ?? Enumerable.Empty<string>())}");
 
+    // A missing list file (moved away, a share not there yet) isn't an
+    // emptied list: the start with no file keeps every mark and choice
+    // (Peggy, post-push e401254).
+    settings.IpAlerts = new Dictionary<string, bool>(settings.IpAlerts ?? new()) { [six[4]] = false };
+    var keptMarks = settings.IpAlertsDismissed?.Count ?? 0;
+    File.Move(listFile, listFile + ".away");
+    ips.Reload();
+    Pump(ms: 200);
+    Check(ips.Rows.Count == 0 && keptMarks > 0 && settings.IpAlertsDismissed?.Count == keptMarks && ips.DismissedUpTo(six[1]) is not null
+          && settings.IpAlerts?.GetValueOrDefault(six[4], true) == false,
+        $"watch alerts: a start with the list file missing keeps the dismissal marks ({settings.IpAlertsDismissed?.Count ?? 0} of {keptMarks}) and Alert me choices");
+    File.Move(listFile + ".away", listFile);
+
+    // A hand-edited settings.json may hold one address twice, in two cases:
+    // the prune keeps one (the last), instead of throwing.
+    var v6 = "2001:db8::a";
+    IpList.Save(listFile, IpList.Load(listFile).Entries.Append(new IpEntry(v6) { Name = "Case test", AddedUtc = DateTime.UtcNow }).ToList());
+    settings.IpAlerts = new Dictionary<string, bool>(settings.IpAlerts ?? new()) { [v6] = true, ["2001:DB8::A"] = false, ["2001:db8::dead"] = false };
+    string? caseProblem = null;
+    try { ips.Reload(); Pump(ms: 200); }
+    catch (Exception e) { caseProblem = e.GetType().Name + ": " + e.Message; }
+    Check(caseProblem is null && ips.AlertsOn(v6) == false && settings.IpAlerts?.ContainsKey("2001:db8::dead") != true
+          && settings.IpAlerts?.Keys.Count(k => string.Equals(k, v6, StringComparison.OrdinalIgnoreCase)) == 1,
+        $"watch alerts: settings with an address twice in two cases load (last one wins) and still prune: {caseProblem}");
+    IpList.Save(listFile, IpList.Load(listFile).Entries.Where(e => e.Address != v6).ToList());
+    ips.Reload();
+    Pump(ms: 200);
+
     ips.DismissAlertsCommand.Execute(null);
     File.Delete(listFile);
     foreach (var f in grown) File.Delete(f);   // their lines stay imported

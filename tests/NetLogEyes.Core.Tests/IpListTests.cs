@@ -27,6 +27,16 @@ public sealed class IpListFileTests : IDisposable
         Assert.Empty(load.Entries);
         Assert.Null(load.Error);
         Assert.False(load.ReadOnlyBecauseOfProblems);
+        Assert.False(load.FileFound);   // the App keeps its alert settings then
+    }
+
+    [Fact]
+    public void A_file_that_is_there_is_found_even_empty_or_broken()
+    {
+        IpList.Save(List, Array.Empty<IpEntry>());
+        Assert.True(IpList.Load(List).FileFound);
+        File.WriteAllText(List, "{ not json");
+        Assert.True(IpList.Load(List).FileFound);
     }
 
     [Fact]

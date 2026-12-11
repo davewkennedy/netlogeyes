@@ -179,7 +179,10 @@ public sealed partial class IpAddressesViewModel : ObservableObject
                   + string.Join("; ", load.Skipped.Select(s => s.TrimEnd('.'))) + ". "
                   + (_readOnly ? $"Fix {IpList.FileName}, then restart. Saving the list is paused until then." : "")
                 : null;
-        if (!_readOnly) PruneAlertSettings();   // a list with problems may be missing entries: keep their settings
+        // A list with problems may be missing entries, and a missing file
+        // (moved away, a share not there yet) isn't an emptied list: both
+        // keep the settings. A clean save prunes them later.
+        if (!_readOnly && load.FileFound) PruneAlertSettings();
         Rebuild();
     }
 
@@ -193,14 +196,26 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         var listed = _entries.Select(e => e.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (_settings.IpAlertsDismissed is { } dismissed && dismissed.Keys.Any(a => !listed.Contains(a)))
         {
-            var kept = dismissed.Where(kv => listed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            var kept = Fold(dismissed.Where(kv => listed.Contains(kv.Key)));
             _settings.IpAlertsDismissed = kept.Count == 0 ? null : kept;
         }
         if (_settings.IpAlerts is { } alerts && alerts.Keys.Any(a => !listed.Contains(a)))
         {
-            var kept = alerts.Where(kv => listed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            var kept = Fold(alerts.Where(kv => listed.Contains(kv.Key)));
             _settings.IpAlerts = kept.Count == 0 ? null : kept;
         }
+    }
+
+    /// <summary>
+    /// A settings map keyed by address, ignoring case. Built with the
+    /// indexer, so a hand-edited settings.json with two keys differing only
+    /// in case doesn't throw: the last one wins (Peggy, post-push e401254).
+    /// </summary>
+    private static Dictionary<string, T> Fold<T>(IEnumerable<KeyValuePair<string, T>>? from)
+    {
+        var map = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (k, v) in from ?? Enumerable.Empty<KeyValuePair<string, T>>()) map[k] = v;
+        return map;
     }
 
     /// <summary>Reads the list file again (the Shots tool, after changing it on disk).</summary>
@@ -261,7 +276,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
         int version = ++_version;
         var entries = _entries.ToList();
-        var opened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase);
+        var opened = Fold(_settings.IpLastOpened);
         var summaries = await _data.RunAsync(d => entries.Count == 0 ? Array.Empty<IpSummary>()
             : Panel.Try(() => d.Analytics.IpSummaries(info.Scope, entries)));
         // New (14.11): seen (over all time) after it was last opened. Never opened = not new.
@@ -350,10 +365,9 @@ public sealed partial class IpAddressesViewModel : ObservableObject
 
     private void SetSeen(string address, DateTime lastLine)
     {
-        _settings.IpLastOpened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase)
-        {
-            [address] = lastLine,
-        };
+        var map = Fold(_settings.IpLastOpened);
+        map[address] = lastLine;
+        _settings.IpLastOpened = map;
     }
 
     /// <summary>The entry's latest line over all time, on the site, becomes its watermark.</summary>
@@ -493,12 +507,19 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         Editing = false;
         _selectedAddress = address;
         if (i < 0) _ = WatermarkAsync(entry);   // added: what it did so far is known, so not "back" (14.17)
-        if (_editingAddress is { } old && old != address && _settings.IpLastOpened is { } map && map.Remove(old, out var when))
-            _settings.IpLastOpened = new Dictionary<string, DateTime>(map) { [address] = when };
+        if (_editingAddress is { } old && old != address && Fold(_settings.IpLastOpened) is var map && map.Remove(old, out var when))
+        {
+            map[address] = when;
+            _settings.IpLastOpened = map;
+        }
         // Renamed: its Alert me choice and dismissal mark go with it.
         if (renamedQuiet) SetAlertsOn(address, false);
         if (renamedDismissed is { } mark)
-            _settings.IpAlertsDismissed = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase) { [address] = mark };
+        {
+            var marks = Fold(_settings.IpAlertsDismissed);
+            marks[address] = mark;
+            _settings.IpAlertsDismissed = marks;
+        }
         Rebuild();
         Select(address);
         Message = i >= 0 ? "Saved." : $"Added {_main.Display(FilterField.Ip, address)}.";
@@ -649,7 +670,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
 
     public void SetAlertsOn(string address, bool on)
     {
-        var map = new Dictionary<string, bool>(_settings.IpAlerts ?? new(), StringComparer.OrdinalIgnoreCase);
+        var map = Fold(_settings.IpAlerts);
         if (on) map.Remove(address); else map[address] = false;
         _settings.IpAlerts = map.Count == 0 ? null : map;
         if (!on && _alerts.RemoveAll(a => string.Equals(a, address, StringComparison.OrdinalIgnoreCase)) > 0) AlertsChanged();
@@ -668,7 +689,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         if (site is null) return;
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
         int round = await Dispatcher.UIThread.InvokeAsync(() => _alertRound);
-        var opened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase);
+        var opened = Fold(_settings.IpLastOpened);
         // Only entries with a watermark (opened, or added here): one never
         // opened has nothing it could be "back" from.
         // A dismissed alert stays quiet until there are lines after the dismissal's.
@@ -741,7 +762,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     {
         if (addresses.Count == 0) return;
         _alertRound++;   // a check already running stays quiet for these
-        var map = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase);
+        var map = Fold(_settings.IpAlertsDismissed);
         foreach (var a in addresses)
         {
             _dismissedRound[a] = _alertRound;

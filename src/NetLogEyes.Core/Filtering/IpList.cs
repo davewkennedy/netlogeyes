@@ -30,6 +30,12 @@ public sealed record IpListLoad(IReadOnlyList<IpEntry> Entries, string? Error)
     public IReadOnlyList<string> Skipped { get; init; } = Array.Empty<string>();
     /// <summary>True when the file must not be written over until the user fixes it.</summary>
     public bool ReadOnlyBecauseOfProblems { get; init; }
+    /// <summary>
+    /// The file was there. False for "no file yet" (an empty list): a list
+    /// file moved away, or a share not mounted, must not count as a list
+    /// that was emptied (Peggy, post-push e401254).
+    /// </summary>
+    public bool FileFound { get; init; }
 }
 
 /// <summary>What an import did (14.7).</summary>
@@ -60,7 +66,7 @@ public static class IpList
     /// <summary>How addresses are compared: like filters, ignoring case and surrounding spaces.</summary>
     private static string Key(string address) => address.Trim().ToLowerInvariant();
 
-    /// <summary>Loads the list, skipping unusable entries (bad address: IpRange.Problem). No file = empty list.</summary>
+    /// <summary>Loads the list, skipping unusable entries (bad address: IpRange.Problem). No file = empty list, FileFound false.</summary>
     /// <remarks>
     /// A skipped entry (bad or repeated address) makes the load read-only,
     /// so saving can't drop it; a file that isn't valid JSON loads nothing
@@ -81,7 +87,7 @@ public static class IpList
         try
         {
             var (entries, skipped) = Read(json);
-            return new IpListLoad(entries, null) { Skipped = skipped, ReadOnlyBecauseOfProblems = skipped.Count > 0 };
+            return new IpListLoad(entries, null) { Skipped = skipped, ReadOnlyBecauseOfProblems = skipped.Count > 0, FileFound = true };
         }
         catch (InvalidDataException e)
         {
@@ -90,7 +96,7 @@ public static class IpList
     }
 
     private static IpListLoad Broken(string error) =>
-        new(Array.Empty<IpEntry>(), error) { ReadOnlyBecauseOfProblems = true };
+        new(Array.Empty<IpEntry>(), error) { ReadOnlyBecauseOfProblems = true, FileFound = true };
 
     // The entries that can be used, and why the others can't. Throws
     // InvalidDataException if the text isn't a list file at all.
