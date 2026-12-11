@@ -65,8 +65,13 @@ public sealed partial class LogStore : IDisposable
         // the table, so this is instant even on millions of lines. The values
         // come from the Recheck that RulesVersion 3 asks for (with the app's
         // "Updating..." banner); until then every line counts as Unsure.
+        // Filling a column added this way makes every row grow, which splits
+        // pages all over the table: slow to fill and slower to read after.
+        // So Recheck builds both tables again instead (RebuildTables).
         if (!hasLabel) Exec("ALTER TABLE requests ADD COLUMN label INTEGER NOT NULL DEFAULT 1", tx);
         if (!hasExit) Exec("ALTER TABLE visits ADD COLUMN exit_uri_id INTEGER", tx);
+        if (!hasLabel || !hasExit)
+            Exec($"INSERT OR REPLACE INTO meta(key, value) VALUES ('{RebuildKey}', '1')", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
         tx.Commit();
     }

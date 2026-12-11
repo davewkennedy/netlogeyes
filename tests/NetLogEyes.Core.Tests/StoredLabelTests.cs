@@ -13,10 +13,10 @@ namespace NetLogEyes.Core.Tests;
 
 public class StoredLabelTests
 {
-    private static Fixture Make() => new Fixture(days: 3, seed: 17).Then(fx => fx.Store.Import(fx.Source.Id));
+    internal static Fixture Make() => new Fixture(days: 3, seed: 17).Then(fx => fx.Store.Import(fx.Source.Id));
 
     // Some overrides in each direction, and one set then cleared.
-    private static void Override(Fixture fx)
+    internal static void Override(Fixture fx)
     {
         var v = new Analytics(fx.Store).Visitors(fx.Scope(), null, 0, 10_000);
         var bots = v.Where(x => x.Label >= VisitorLabel.LikelyBot).ToList();
@@ -28,20 +28,20 @@ public class StoredLabelTests
         fx.Store.SetLabelOverride(people[1].VisitorId, null);
     }
 
-    private static long Scalar(LogStore s, string sql, params (string, object?)[] args)
+    internal static long Scalar(LogStore s, string sql, params (string, object?)[] args)
     {
         using var cmd = s.Cmd(sql, args);
         return (long)cmd.ExecuteScalar()!;
     }
 
     // The copy matches the visitor's label on every line.
-    private static void AssertInStep(LogStore s) => Assert.Equal(0L, Scalar(s, """
+    internal static void AssertInStep(LogStore s) => Assert.Equal(0L, Scalar(s, """
         SELECT COUNT(*) FROM requests r JOIN visitors v ON v.id = r.visitor_id
         WHERE r.label IS NOT COALESCE(v.override_label, v.label)
         """));
 
     // Every visit's exit page is its last page view, by the join.
-    private static void AssertExitsRight(LogStore s) => Assert.Equal(0L, Scalar(s, """
+    internal static void AssertExitsRight(LogStore s) => Assert.Equal(0L, Scalar(s, """
         SELECT COUNT(*) FROM visits vi
         WHERE vi.exit_uri_id IS NOT (
             SELECT p.uri_id FROM requests p WHERE p.visit_id = vi.id AND p.is_page = 1 ORDER BY p.ts DESC, p.id DESC LIMIT 1)
@@ -96,7 +96,7 @@ public class StoredLabelTests
     }
 
     // Everything every screen shows, as text, for comparing two databases.
-    private static string Everything(Fixture fx, LogStore store)
+    internal static string Everything(Fixture fx, LogStore store)
     {
         var a = new Analytics(store);
         var raw = new RawLog(store);
