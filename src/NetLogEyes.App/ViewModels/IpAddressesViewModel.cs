@@ -630,15 +630,21 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     /// that have lines after their watermark (the latest line when they
     /// were last opened or added) on the site. They make the banner (14.17.1).
     /// </summary>
-    public async Task CheckAlertsAsync(SiteInfo? site)
+    /// <param name="automatic">An automatic import: entries dismissed this
+    /// session stay quiet however busy they are, until opened. A click on
+    /// Import still names them when they have lines past the dismissal.</param>
+    public async Task CheckAlertsAsync(SiteInfo? site, bool automatic = false)
     {
         if (site is null) return;
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
+        int round = await Dispatcher.UIThread.InvokeAsync(() => _alertRound);
         var opened = new Dictionary<string, DateTime>(_settings.IpLastOpened ?? new(), StringComparer.OrdinalIgnoreCase);
         // Only entries with a watermark (opened, or added here): one never
         // opened has nothing it could be "back" from.
+        // A dismissed alert stays quiet until there are lines after the dismissal's.
+        var dismissed = _settings.IpAlertsDismissed ?? new();
         var watch = _entries.Where(e => AlertsOn(e.Address) && opened.ContainsKey(e.Address))
-            .Select(e => (Entry: e, Since: opened[e.Address]))
+            .Select(e => (Entry: e, Since: dismissed.TryGetValue(e.Address, out var d) && d > opened[e.Address] ? d : opened[e.Address]))
             .ToList();
         if (watch.Count == 0) { await Dispatcher.UIThread.InvokeAsync(() => { _alerts = new(); AlertsChanged(); }); return; }
         var back = await _data.RunAsync(d => watch
@@ -649,7 +655,10 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             // Opened, or turned off, while this ran: stays quiet.
             bool OpenedMeanwhile(string a) => _settings.IpLastOpened is { } now && now.TryGetValue(a, out var t)
                                               && (!opened.TryGetValue(a, out var was) || t != was);
-            _alerts = back.Where(a => AlertsOn(a) && _rowByAddress.ContainsKey(a) && !OpenedMeanwhile(a)).ToList();
+            // Dismissed while this ran, or its mark not yet known: stays quiet.
+            bool DismissedMeanwhile(string a) => _quieting.Contains(a) || automatic && _quietThisSession.Contains(a)
+                                                 || _dismissedRound.TryGetValue(a, out var r) && r > round;
+            _alerts = back.Where(a => AlertsOn(a) && _rowByAddress.ContainsKey(a) && !OpenedMeanwhile(a) && !DismissedMeanwhile(a)).ToList();
             AlertsChanged();
         });
     }
@@ -664,6 +673,8 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         foreach (var a in list) if (_rowByAddress.TryGetValue(a, out var r)) r.IsNew = true;
         _alerts = new();
         AlertsChanged();
+        // No dismissal mark here: those not opened yet are still "back"
+        // and show again with the next import (14.17.2).
         SelectedGroup = AllGroups;
         _main.ShowIpAddressesCommand.Execute(null);
         Show();
@@ -672,14 +683,62 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     [RelayCommand]
     private void DismissAlerts()
     {
+        var list = _alerts.ToList();
         _alerts = new();
         AlertsChanged();
+        foreach (var a in list) _quietThisSession.Add(a);   // automatic imports leave them be
+        _ = QuietUpToNowAsync(list);
     }
+
+    /// <summary>
+    /// Dismissed (or clicked): each entry's latest line now becomes its
+    /// "dismissed up to" mark, so a busy address doesn't bring the banner
+    /// back with every automatic import; later lines still do (Peggy's
+    /// round 4, CHECK 2).
+    /// </summary>
+    private async Task QuietUpToNowAsync(IReadOnlyList<string> addresses)
+    {
+        if (addresses.Count == 0 || _main.SelectedSite is not { } site) return;
+        // Until the mark is known (and for any check already running), these stay quiet.
+        _alertRound++;
+        foreach (var a in addresses) { _quieting.Add(a); _dismissedRound[a] = _alertRound; }
+        try { await MarkDismissedAsync(addresses, site); }
+        finally { foreach (var a in addresses) _quieting.Remove(a); }
+    }
+
+    private int _alertRound;
+    private readonly HashSet<string> _quieting = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _quietThisSession = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, int> _dismissedRound = new(StringComparer.OrdinalIgnoreCase);
+
+    private async Task MarkDismissedAsync(IReadOnlyList<string> addresses, SiteInfo site)
+    {
+        var entries = addresses.Select(a => _entries.FirstOrDefault(e => string.Equals(e.Address, a, StringComparison.OrdinalIgnoreCase)))
+            .OfType<IpEntry>().ToList();
+        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
+        var s = await _data.RunAsync(d => Panel.Try(() => d.Analytics.IpSummaries(scope, entries)));
+        if (s is null) return;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            var map = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase);
+            foreach (var one in s)
+            {
+                var last = one.LastSeenUtc ?? NeverSeen;
+                if (!map.TryGetValue(one.Address, out var was) || was < last) map[one.Address] = last;
+            }
+            _settings.IpAlertsDismissed = map;
+        });
+    }
+
+    /// <summary>The "dismissed up to" mark has been worked out (the Shots tool waits for it).</summary>
+    public DateTime? DismissedUpTo(string address) =>
+        _settings.IpAlertsDismissed is { } map && map.TryGetValue(address, out var t) ? t : null;
 
     /// <summary>Opening an entry quiets its alert (14.17.4).</summary>
     private void AlertSeen(string address)
     {
         _alertNew.Remove(address);
+        _quietThisSession.Remove(address);   // opened: "back since you last opened it" again
         if (_alerts.RemoveAll(a => string.Equals(a, address, StringComparison.OrdinalIgnoreCase)) > 0) AlertsChanged();
     }
 }

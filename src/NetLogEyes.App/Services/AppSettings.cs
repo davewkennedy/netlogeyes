@@ -44,6 +44,13 @@ public sealed class AppSettings
     /// <summary>IP Addresses entries with watch alerts turned off, by address (14.17.3; missing = on).</summary>
     public Dictionary<string, bool>? IpAlerts { get; set; }
 
+    /// <summary>
+    /// Watch alerts dismissed: by address, the entry's latest log line then.
+    /// It alerts again only for lines after that (14.17; the New mark still
+    /// follows IpLastOpened).
+    /// </summary>
+    public Dictionary<string, DateTime>? IpAlertsDismissed { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)

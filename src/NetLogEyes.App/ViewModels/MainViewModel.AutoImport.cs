@@ -28,27 +28,44 @@ public sealed partial class SourceRow : ObservableObject
     [ObservableProperty] private bool _autoImport;
     private bool _setting;
 
+    /// <summary>Clicks on the box so far; a reply for an older one is stale.</summary>
+    public int Clicks { get; private set; }
+    /// <summary>Box changes not yet saved: a reload doesn't flick the box back meanwhile.</summary>
+    public int Saving { get; set; }
+
     partial void OnAutoImportChanged(bool value)
     {
-        if (!_setting) _ = _main.SetAutoImportAsync(this, value);
+        if (_setting) return;
+        // The box shows the choice at once; the database follows (Peggy's round 4, CHECK 7).
+        _ = _main.SetAutoImportAsync(this, value, ++Clicks);
     }
 
-    /// <summary>The box follows the database (a reload), without turning a watcher on or off.</summary>
-    public void Update(SourceInfo info)
+    /// <summary>Sets the box without saving or turning a watcher on or off.</summary>
+    public void SetBox(bool on)
     {
-        Info = info;
         _setting = true;
-        try { AutoImport = info.AutoImport; }
+        try { AutoImport = on; }
         finally { _setting = false; }
     }
 
+    /// <summary>The numbers follow the database (a reload); the box too, unless a change is being saved.</summary>
+    public void Update(SourceInfo info)
+    {
+        Info = info;
+        if (Saving == 0) SetBox(info.AutoImport);
+    }
+
+    /// <summary>An automatic import that failed outright (it couldn't store its own outcome); cleared by the next.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText), nameof(HasError), nameof(ErrorText))]
+    private string? _failure;
+
     /// <summary>"Last import 3 min ago: 120 new lines" (5.8.6); empty before the first.</summary>
-    public string StatusText => Info.LastImport is not { } last ? "Not imported yet"
+    public string StatusText => Info.LastImport is not { } last ? (Failure is null ? "Not imported yet" : "Automatic import failed")
         : $"Last import {MainViewModel.Ago(last.Utc, DateTime.UtcNow)}: "
           + (last.NewLines == 1 ? "1 new line" : $"{last.NewLines:N0} new lines")
-          + (last.Error is null ? "" : ", with a problem");
-    public bool HasError => Info.LastImport?.Error is not null;
-    public string? ErrorText => Info.LastImport?.Error;
+          + (last.Error is null && Failure is null ? "" : ", with a problem");
+    public bool HasError => Failure is not null || Info.LastImport?.Error is not null;
+    public string? ErrorText => Failure ?? Info.LastImport?.Error;
 
     /// <summary>Ages in the status move on (the screen is shown again).</summary>
     public void Tick() => OnPropertyChanged(nameof(StatusText));
@@ -58,6 +75,9 @@ public sealed partial class SourceRow : ObservableObject
 public sealed partial class MainViewModel
 {
     private readonly Dictionary<long, SourceWatcher> _watchers = new();
+
+    /// <summary>Watchers running (the Shots tool checks it).</summary>
+    public int WatcherCount => _watchers.Count;
 
     /// <summary>Timings for the watchers; the Shots tool shortens them.</summary>
     public SourceWatcherOptions WatcherOptions { get; set; } = new();
@@ -76,6 +96,12 @@ public sealed partial class MainViewModel
     {
         if (_watchers.TryGetValue(source.Id, out var running)) return running;
         var w = new SourceWatcher(source, ct => AutoImportAsync(source, ct), WatcherOptions);
+        // An import that threw: said on the folder's status line (5.8.6).
+        w.ImportFailed += (_, e) => Dispatcher.UIThread.Post(() =>
+        {
+            if (SourceRows.FirstOrDefault(r => r.Id == source.Id) is { } row)
+                row.Failure = "Automatic import failed: " + e.Message;
+        });
         _watchers[source.Id] = w;
         return w;
     }
@@ -86,9 +112,16 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>The box was ticked or cleared: saved, and the watcher made or stopped.</summary>
-    public async Task SetAutoImportAsync(SourceRow row, bool on)
+    /// <remarks>
+    /// The box and the watcher follow the click at once; the saves run in
+    /// order, and a reply for an older click is ignored, so quick on-off
+    /// never flicks the box (Peggy's round 4, CHECK 7).
+    /// </remarks>
+    public async Task SetAutoImportAsync(SourceRow row, bool on, int click)
     {
         var id = row.Id;
+        if (on) Watch(row.Info).Poke(); else Unwatch(id);
+        row.Saving++;
         try
         {
             var info = await _data.RunAsync(d =>
@@ -96,21 +129,29 @@ public sealed partial class MainViewModel
                 d.Store.SetAutoImport(id, on);
                 return d.Store.Sources(row.Info.SiteId).FirstOrDefault(s => s.Id == id);
             });
-            if (info is null) return;   // removed meanwhile
+            row.Saving--;
+            if (info is null) { Unwatch(id); return; }   // removed meanwhile
+            if (click != row.Clicks) return;              // a later click is on its way
             row.Update(info);
-            if (on) Watch(info).Poke(); else Unwatch(id);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
+            row.Saving--;
             ImportText = "Couldn't change automatic import: " + e.Message;
+            if (click != row.Clicks) return;
+            // Not saved: the box and the watcher go back to what is stored.
+            row.SetBox(!on);
+            if (on) Unwatch(id); else Watch(row.Info);
         }
     }
 
     // A watcher's import, on a pool thread. Import has stored the outcome
     // (LastImport); the screens catch up without losing the user's place.
-    private async Task AutoImportAsync(SourceInfo source, CancellationToken ct)
+    // Its result goes back to the watcher: one with a Problem (a locked
+    // file, say) is tried again at the next poll.
+    private async Task<ImportResult?> AutoImportAsync(SourceInfo source, CancellationToken ct)
     {
-        if (_shutdown.IsCancellationRequested) return;
+        if (_shutdown.IsCancellationRequested) return null;
         ImportResult? r = null;
         try
         {
@@ -123,14 +164,16 @@ public sealed partial class MainViewModel
                 await Dispatcher.UIThread.InvokeAsync(async () =>
                 {
                     AutoImports++;
+                    if (r is not null && SourceRows.FirstOrDefault(x => x.Id == source.Id) is { } done) done.Failure = null;
                     await LoadSourcesAsync();
                     if (r is { NewLines: > 0 } && SelectedSite?.Id == source.SiteId)
                     {
                         RefreshKeepingPlace();
-                        await CheckWatchAlertsAsync();
+                        await CheckWatchAlertsAsync(automatic: true);
                     }
                 });
         }
+        return r;
     }
 
     /// <summary>The app is closing, or the Shots tool is done: every watcher stops.</summary>

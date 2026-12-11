@@ -31,12 +31,12 @@ public partial class RawLogView : UserControl
                 QueryText.CaretIndex = q.Caret;
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
-        // New lines came in (5.8.5): the lines are redrawn, the scroll stays.
+        // New lines came in (5.8.5): the line the user was on stays put.
         DataContextChanged += (_, _) =>
         {
-            if (_watched is { } old) { old.RowsReplacing -= NoteScroll; old.RowsReplaced -= PutScrollBack; }
+            if (_watched is { } old) { old.ShowRowAt -= ShowRowAt; old.FirstVisibleRow = null; }
             _watched = Vm;
-            if (_watched is { } now) { now.RowsReplacing += NoteScroll; now.RowsReplaced += PutScrollBack; }
+            if (_watched is { } now) { now.ShowRowAt += ShowRowAt; now.FirstVisibleRow = FirstVisibleRow; }
             if (_box is { } oldBox) oldBox.SavedPicked -= SavedPicked;
             _box = Vm?.QueryBox;
             if (_box is { } box) box.SavedPicked += SavedPicked;
@@ -47,7 +47,12 @@ public partial class RawLogView : UserControl
 
     private QueryBoxViewModel? _box;
 
-    private void SavedOpening(object? sender, EventArgs e) => Vm?.QueryBox?.LoadSaved();
+    private void SavedOpening(object? sender, EventArgs e)
+    {
+        if (Vm?.QueryBox is not { } q) return;
+        q.SavedNote = null;
+        q.LoadSaved();
+    }
 
     /// <summary>A saved query was picked: the list closes, the caret goes to the end of the box.</summary>
     private void SavedPicked()
@@ -74,17 +79,39 @@ public partial class RawLogView : UserControl
     }
 
     private RawLogViewModel? _watched;
-    private Vector? _keptScroll;
 
-    private void NoteScroll() => _keptScroll = LinesScroller.Offset;
+    /// <summary>The line container's top within the lines (scroll content), or null when not realized.</summary>
+    private double? TopOf(long id) => LinesItems.GetRealizedContainers()
+        .FirstOrDefault(c => c.DataContext is RawRowVM r && r.Row.Id == id) is { } c
+        ? c.TranslatePoint(default, LinesItems)?.Y : null;
 
-    private void PutScrollBack()
+    /// <summary>The first line on screen, and its top relative to the top of the view.</summary>
+    private (long Id, double Top)? FirstVisibleRow()
     {
-        if (_keptScroll is not { } kept) return;
-        _keptScroll = null;
-        LinesScroller.Offset = kept;
-        // Again once the new lines are laid out (until then the extent may be short).
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => LinesScroller.Offset = kept, Avalonia.Threading.DispatcherPriority.Loaded);
+        double y = LinesScroller.Offset.Y;
+        (long Id, double Top)? best = null;
+        foreach (var c in LinesItems.GetRealizedContainers())
+        {
+            if (c.DataContext is not RawRowVM r || c.TranslatePoint(default, LinesItems)?.Y is not { } top) continue;
+            if (top + c.Bounds.Height <= y) continue;   // wholly above the view
+            if (best is null || top - y < best.Value.Top) best = (r.Row.Id, top - y);
+        }
+        return best;
+    }
+
+    /// <summary>Puts a line back at the height it was (new lines came in, 5.8.5).</summary>
+    private void ShowRowAt(long id, double top)
+    {
+        void Place()
+        {
+            if (TopOf(id) is { } now) LinesScroller.Offset = new Vector(LinesScroller.Offset.X, Math.Max(0, now - top));
+        }
+        int index = Vm?.Rows.ToList().FindIndex(r => r.Row.Id == id) ?? -1;
+        if (index >= 0) LinesItems.ScrollIntoView(index);
+        Place();
+        // Again once the new lines are laid out (heights may change as they realize).
+        Avalonia.Threading.Dispatcher.UIThread.Post(Place, Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(Place, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     /// <summary>The query box's keys: suggestions first, then Enter applies, Up and Down recall (10.10.7).</summary>

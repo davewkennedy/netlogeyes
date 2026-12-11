@@ -32,6 +32,22 @@ AppBuilder.Configure<App>()
     .SetupWithoutStarting();
 
 using var data = new DataService(args[0]);
+// Generated data only: the run changes the database and writes log files
+// into its folders (automatic import), so it refuses anything else.
+var notGenerated = data.RunAsync(d => d.Store.Sites().SelectMany(s => d.Store.Sources(s.Id)).Select(s => s.Path).Distinct()
+    .SelectMany(folder => Directory.Exists(folder)
+        ? Directory.GetFiles(folder, "*.log").Where(f => !File.ReadLines(f).Take(10).Contains(NetLogEyes.Core.Testing.FakeLogGenerator.Marker))
+        : new[] { folder + " (missing)" })
+    .ToList()).GetAwaiter().GetResult();
+if (notGenerated.Count > 0)
+{
+    Console.Error.WriteLine("Shots runs on generated data only (NetLogEyes.Cli generate, then import into a scratch");
+    Console.Error.WriteLine("database): it changes the database and writes log files into its folders. These are not");
+    Console.Error.WriteLine($"generated sample logs (no \"{NetLogEyes.Core.Testing.FakeLogGenerator.Marker[..34]}...\" header):");
+    foreach (var f in notGenerated.Take(5)) Console.Error.WriteLine("  " + f);
+    if (notGenerated.Count > 5) Console.Error.WriteLine($"  ...and {notGenerated.Count - 5} more");
+    return 3;
+}
 var settings = new AppSettings();
 var vm = new MainViewModel(data, settings);
 var win = new MainWindow { DataContext = vm, Width = w, Height = h };
@@ -102,7 +118,8 @@ vm.ClearAllFiltersCommand.Execute(null);
 int failures = 0;
 void Check(bool ok, string what)
 {
-    Console.WriteLine((ok ? "CHECK ok   " : "CHECK FAIL ") + what);
+    var when = Environment.GetEnvironmentVariable("NLE_TIMES") is not null ? $"[{DateTime.Now:HH:mm:ss}] " : "";
+    Console.WriteLine(when + (ok ? "CHECK ok   " : "CHECK FAIL ") + what);
     if (!ok) failures++;
 }
 if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick runs while working on them
@@ -650,19 +667,28 @@ Check(new[] { "198.51.100.7", "x 203.0.113.250)", "2001:db8::5", "2001:db8:85a3:
     "the leak finder finds full addresses and passes masked ones");
 var leaks = new List<string>();
 int scanned = 0;
+// Fixed help text that shows an example range: the only texts allowed to
+// hold a full documentation address. Everything else, shown or hidden, is
+// scanned (Peggy's round 4, CHECK 10).
+var helpText = new HashSet<string>
+{
+    "One address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
+    "Type an address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
+    vm.RawLog.QueryBox!.HelpGrammar,
+};
 void Scan(string where, IEnumerable<string?> texts)
 {
     foreach (var t in texts)
     {
-        if (string.IsNullOrEmpty(t)) continue;
+        if (string.IsNullOrEmpty(t) || helpText.Contains(t)) continue;
         scanned++;
         if (fullIp.Match(t) is { Success: true } m) leaks.Add($"{where}: {m.Value} in \"{(t.Length > 90 ? t[..90] : t)}\"");
     }
 }
 IEnumerable<string?> OnScreen(Visual root) => root.GetVisualDescendants()
-    // On screen only: a page once shown stays in the tree, hidden (the IP
-    // Addresses add form's example range, say, which is help, not data).
-    .Where(v => v is not TextBox && !v.GetVisualAncestors().OfType<TextBox>().Any() && (v is not Visual vis || vis.IsEffectivelyVisible))
+    // Hidden ones too: a page once shown stays in the tree and shows again
+    // as it was. Only what the user typed (a text box) is left out.
+    .Where(v => v is not TextBox && !v.GetVisualAncestors().OfType<TextBox>().Any())
     .SelectMany(v => v switch
     {
         TextBlock tb => new[] { tb.Text ?? string.Concat(tb.Inlines?.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text) ?? Array.Empty<string>()),
@@ -902,6 +928,13 @@ Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FA
 void ClickOn(Control c, MouseButton button = MouseButton.Left, RawInputModifiers mods = RawInputModifiers.None)
 {
     var top = TopLevel.GetTopLevel(c) ?? throw new InvalidOperationException("not on screen: " + c);
+    // A tooltip left open by the last pointer position can sit over the
+    // target and take the click (Peggy's round 4, CHECK 8): close them first.
+    if (Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<ToolTip>().Any() == true)
+    {
+        foreach (var t in win.GetVisualDescendants().OfType<Control>().Where(ToolTip.GetIsOpen).ToList()) ToolTip.SetIsOpen(t, false);
+        Dispatcher.UIThread.RunJobs();
+    }
     var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), top)
             ?? throw new InvalidOperationException("no position: " + c);
     if (Environment.GetEnvironmentVariable("NLE_CLICK_DEBUG") is not null)   // what a click lands on
@@ -1160,40 +1193,48 @@ void RealInputChecks()
         win.MouseDown(p, MouseButton.Left);
         for (int dx = 10; dx <= 80; dx += 10) { win.MouseMove(p + new Vector(dx, 0)); Pump(ms: 30); }
         win.MouseUp(p + new Vector(80, 0), MouseButton.Left);
-        Pump(ms: 300);
+        WaitFor(() => Math.Abs(pageCol.Width - (w0 + 80)) < 2 && settings.RawColumns?.Contains($"Page@{pageCol.Width:0}") == true, 3000);
+        Pump(ms: 100);
     }
     var pageCell = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.DataContext is RawCellVM c && c.Column == pageCol);
-    Check(grip is not null && Math.Abs(pageCol.Width - (w0 + 80)) < 2 && pageCell is not null && Math.Abs(pageCell.Bounds.Width - pageCol.Width) < 1
-          && settings.RawColumns?.Contains($"Page@{pageCol.Width:0}") == true && grip.Cursor is not null,
-        $"dragging the Page heading's edge 80 px widens the column and its cells ({w0} -> {pageCol.Width}), saved: {string.Join(",", settings.RawColumns ?? new())}");
+    {
+        bool widened = Math.Abs(pageCol.Width - (w0 + 80)) < 2, cells = pageCell is not null && Math.Abs(pageCell.Bounds.Width - pageCol.Width) < 1,
+             saved = settings.RawColumns?.Contains($"Page@{pageCol.Width:0}") == true, cursor = grip?.Cursor is not null;
+        Check(grip is not null && widened && cells && saved && cursor,
+            $"dragging the Page heading's edge 80 px widens the column and its cells ({w0} -> {pageCol.Width}; widened {widened}, cells {cells}, saved {saved}, cursor {cursor}): {string.Join(",", settings.RawColumns ?? new())}");
+    }
     Shot("41-raw-log-resized-column");
+    double dragged = pageCol.Width;
     // Both clicks back to back. A double-click is timed on the real clock,
     // so a stall between them on a busy machine reads as two clicks: once
     // more if so (Peggy, CHECK 6).
-    for (int attempt = 0; attempt < 2 && grip is not null && Math.Abs(pageCol.Width - (w0 + 80)) < 0.5; attempt++)
+    for (int attempt = 0; attempt < 3 && grip is not null && Math.Abs(pageCol.Width - dragged) < 0.5; attempt++)
     {
         if (attempt > 0) Console.WriteLine("  note: the edge double-click read as two clicks; once more");
         var p = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), win)!.Value;
         win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
         win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
-        Pump(ms: 300);
+        WaitFor(() => Math.Abs(pageCol.Width - dragged) >= 0.5, 2000);
     }
     double fitted = pageCol.Width;
     // What the fit itself works out for these lines: running it again changes nothing.
     win.GetVisualDescendants().OfType<RawLogView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.AutoFit(pageCol);
     Pump(ms: 100);
     double measured = pageCol.Width;
-    Check(Math.Abs(fitted - measured) < 1 && fitted >= RawColumnVM.MinWidth && fitted < w0 + 80,
-        $"a double-click on the edge fits the column to its text ({w0 + 80} -> {fitted}; the fit measures {measured})");
+    Check(Math.Abs(fitted - measured) < 1 && fitted >= RawColumnVM.MinWidth && Math.Abs(fitted - dragged) >= 0.5,
+        $"a double-click on the edge fits the column to its text ({dragged} -> {fitted}; the fit measures {measured})");
     var columnsButton = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Columns...");
     if (columnsButton is not null) ClickOn(columnsButton);
     var reset = InPopup<Button>(b => b.Content as string == "Back to the default columns");
     if (reset is not null) ClickOn(reset);
-    Pump(ms: 300);
-    var pageAgain = vm.RawLog.Columns.First(c => c.Column == RawColumn.Page);
-    Check(reset is not null && !pageAgain.HasCustomWidth && Math.Abs(pageAgain.Width - w0) < 1
-          && settings.RawColumns?.Any(k => k.Contains('@')) != true,
-        "Back to the default columns resets the widths too");
+    RawColumnVM PageAgain() => vm.RawLog.Columns.First(c => c.Column == RawColumn.Page);
+    WaitFor(() => !PageAgain().HasCustomWidth && Math.Abs(PageAgain().Width - w0) < 1 && settings.RawColumns?.Any(k => k.Contains('@')) != true, 3000);
+    {
+        var pageAgain = PageAgain();
+        bool custom = pageAgain.HasCustomWidth, width = Math.Abs(pageAgain.Width - w0) < 1, saved = settings.RawColumns?.Any(k => k.Contains('@')) == true;
+        Check(reset is not null && !custom && width && !saved,
+            $"Back to the default columns resets the widths too (menu item {reset is not null}, still custom {custom}, width {pageAgain.Width} vs {w0}, a width still saved {saved})");
+    }
     CloseMenus();
     PagesChecks();
     ControlsSweep();
@@ -1572,6 +1613,29 @@ void ProfilesChecks()
     Pump(ms: 200);
     Check(coveredOnce && Hides() == 1 && vm.Filters.Any(c => c.Filter.Value == "/session-hide-example/" && c.IsSession),
         $"a session Hide survives switching to a profile with the same filter saved and back: {Chips()}");
+    // Deleting the saved one that covers it brings it straight back (Peggy's round 4).
+    vm.SwitchProfile(coverName);
+    Pump(ms: 200);
+    if (vm.Filters.FirstOrDefault(c => c.Filter.Value == "/session-hide-example/" && !c.IsSession) is { } covering)
+    {
+        vm.RemoveFilter(covering);
+        if (vm.Confirm is not null) vm.ConfirmYesCommand.Execute(null);
+        Pump(ms: 200);
+    }
+    Check(Hides() == 1 && vm.Filters.Any(c => c.Filter.Value == "/session-hide-example/" && c.IsSession),
+        $"deleting the saved filter that covered a session one brings that back at once: {Chips()}");
+    // Clear all forgets set-aside ones too: nothing comes back on the next switch.
+    FilterFile.Save(vm.ProfileStore.List().First(p => p.Name == coverName).Path, new[]
+    {
+        new FilterDefinition { Field = FilterField.Page, Value = "/session-hide-example/", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
+    });
+    vm.SwitchProfile("Default");
+    vm.SwitchProfile(coverName);   // sets the session one aside again
+    Pump(ms: 200);
+    vm.ClearAllFilters();
+    vm.SwitchProfile("Default");
+    Pump(ms: 200);
+    Check(Hides() == 0, $"Clear all forgets set-aside session filters too: {Chips()}");
     vm.DeleteProfile(coverName);
     vm.ClearAllFilters();
     IpChecks();
@@ -2039,11 +2103,22 @@ void TrapChecks()
     Press(Key.A, RawInputModifiers.Control);
     Type("/example-trap/");
     Press(Key.Enter);
-    // Straight after a key, before the debounce: no pump here, or a slow
-    // machine lets the check catch up first.
+    // Seen as it happens: the moment typing starts a check, Save is off. (A
+    // look afterwards flaked under load: the check could finish first.)
+    bool? saveOffWhileChecking = traps.Checking ? !traps.SaveCommand.CanExecute(null) : null;
+    void Watching(object? _, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TrapPathsViewModel.Checking) && traps.Checking)
+            saveOffWhileChecking = (saveOffWhileChecking ?? true) && !traps.SaveCommand.CanExecute(null);
+    }
+    traps.PropertyChanged += Watching;
     win.KeyTextInput("Disallow: " + trap);
     Dispatcher.UIThread.RunJobs();
-    Check(traps.Checking && !save.IsEffectivelyEnabled, "trap paths: Save waits for the check while typing");
+    traps.PropertyChanged -= Watching;
+    // The button follows the command: off for as long as the check runs.
+    bool saveButtonOff = !traps.Checking || !save.IsEffectivelyEnabled;
+    Check(saveOffWhileChecking == true && saveButtonOff,
+        $"trap paths: Save waits for the check while typing (check started: {saveOffWhileChecking is not null}, command off: {saveOffWhileChecking}, button off: {saveButtonOff})");
     Pump(ms: 500);
     Check(traps.Problems.Count == 0 && save.IsEffectivelyEnabled, "trap paths: fixed, no problems, Save on");
     jobs.Clear();
@@ -2156,9 +2231,12 @@ void AlertChecks()
         if (import is null) { Check(false, "watch alerts: the Import new lines button"); return; }
         import.BringIntoView();
         Pump(ms: 150);
+        var lastBefore = vm.SourceRows.FirstOrDefault()?.Info.LastImport?.Utc;
         ClickOn(import);
+        bool ran = WaitFor(() => vm.SourceRows.FirstOrDefault()?.Info.LastImport?.Utc is { } t && t != lastBefore, 30000);
         WaitFor(() => !vm.Busy, 30000);
         Pump(ms: 600);
+        if (!ran) Check(false, $"watch alerts: Import new lines ran (last import still {lastBefore})");
         Page(() => vm.ShowOverviewCommand.Execute(null));
     }
     ImportNow();
@@ -2211,7 +2289,7 @@ void AlertChecks()
     Pump(ms: 200);
     Check(toggle?.IsChecked == false && settings.IpAlerts?.GetValueOrDefault(six[1], true) == false,
         "watch alerts: one click turns Alert me off, kept in the settings by address");
-    Grow(six[1], six[2]);
+    Grow(six[1], six[2], six[3]);   // dismissed above: only lines after that count
     ImportNow();
     Check(!ips.AlertAddresses.Contains(six[1]) && ips.AlertAddresses.Contains(six[2]),
         $"watch alerts: an entry with Alert me off never alerts: \"{ips.AlertText}\"");
@@ -2323,6 +2401,18 @@ void SavedQueryChecks()
     SaveAs("Blog");
     Check(Kept().Count == 2, "saved queries: a second one: " + KeptText());
 
+    // A name already used: the first Save asks, the second replaces.
+    TypeInBox("page like '/blog/%' and status = 200");
+    SaveAs("Blog");
+    var asked = InPopup<TextBlock>(t => t.Name == "QuerySaveHint")?.Text;
+    Check(asked?.Contains("Save again to replace it") == true && Kept().Any(k => k.Name == "Blog" && k.Query == "page like '/blog/%'"),
+        "saved queries: saving under a used name asks first, nothing replaced yet: " + asked);
+    Press(Key.Enter);
+    Pump(ms: 300);
+    Check(Kept().Count == 2 && Kept().Any(k => k.Name == "Blog" && k.Query == "page like '/blog/%' and status = 200")
+          && InPopup<TextBox>(t => t.Name == "QuerySaveName") is null,
+        "saved queries: Save again replaces it: " + KeptText());
+
     // A broken query is not saved, and the pop-up says why.
     TypeInBox("status >>");
     SaveAs("Broken");
@@ -2369,6 +2459,34 @@ void SavedQueryChecks()
     if (RowButton("SavedDelete", "Blog") is { } delete) ClickOn(delete);
     Check(Kept().Count == 1 && RowButton("SavedPick", "Blog") is null && listScroll?.Offset.X == 0,
         $"saved queries: Delete forgets it, the list never scrolling sideways: {KeptText()} ({vm.JobStatus}, {listScroll?.Offset})");
+
+    // Export... and Import... from the same list.
+    var exportTo = Path.Combine(args[1], "saved-queries-export.json");
+    if (File.Exists(exportTo)) File.Delete(exportTo);
+    var (oldSave, oldOpen) = (vm.PickSavePath, vm.PickOpenPath);
+    vm.PickSavePath = (_, _, _) => Task.FromResult<string?>(exportTo);
+    if (InPopup<Button>(b => b.Name == "SavedExport") is { } export) ClickOn(export);
+    WaitFor(() => File.Exists(exportTo), 3000);
+    Check(File.Exists(exportTo) && File.ReadAllText(exportTo).Contains("Errors, all of them")
+          && InPopup<TextBlock>(t => t.Name == "SavedNoteText")?.Text?.StartsWith("Exported 1 query") == true,
+        "saved queries: Export... writes them to a file: " + InPopup<TextBlock>(t => t.Name == "SavedNoteText")?.Text);
+    var importFrom = Path.Combine(args[1], "saved-queries-import.json");
+    File.WriteAllText(importFrom, """
+        { "netlogeyesSavedQueries": 1,
+          "queries": [ { "name": "Errors, all of them", "query": "status >= 500" },
+                       { "name": "Search engines", "query": "agent contains 'bot'" },
+                       { "name": "Broken", "query": "status >>" } ] }
+        """);
+    vm.PickOpenPath = (_, _) => Task.FromResult<string?>(importFrom);
+    if (InPopup<Button>(b => b.Name == "SavedImport") is { } import) ClickOn(import);
+    WaitFor(() => Kept().Count == 3, 3000);
+    var note = InPopup<TextBlock>(t => t.Name == "SavedNoteText")?.Text;
+    Check(Kept().Any(k => k.Name == "Errors, all of them (2)" && k.Query == "status >= 500") && Kept().Any(k => k.Name == "Search engines")
+          && RowButton("SavedPick", "Search engines") is not null && note?.StartsWith("Imported 2 queries; 1 couldn't be used") == true,
+        $"saved queries: Import... adds a file's queries (a used name gets (2)) and says what it skipped: {KeptText()} ({note})");
+    (vm.PickSavePath, vm.PickOpenPath) = (oldSave, oldOpen);
+    File.Delete(exportTo);
+    File.Delete(importFrom);
     CloseMenus();
 
     // Back as it was.
@@ -2512,33 +2630,61 @@ void AutoImportChecks()
     Pump(ms: 300);
     var raw = vm.RawLog;
     var scroller = win.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == "LinesScroller" && s.IsEffectivelyVisible);
-    if (raw.Rows.Count > 5) Pump(raw.ToggleAsync(raw.Rows[5]), 300);
-    var openId = raw.Rows.Count > 5 ? raw.Rows[5].Row.Id : -1;
+    var lineList = scroller?.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(i => i.Name == "LinesItems");
+    // The line at the top of the view (newest first, as the user sees it) and how far down it sits.
+    (long Id, double Top)? FirstShown()
+    {
+        if (scroller is null || lineList is null) return null;
+        double y = scroller.Offset.Y;
+        return lineList.GetRealizedContainers()
+            .Select(c => (Row: c.DataContext as RawRowVM, Top: c.TranslatePoint(default, lineList)?.Y ?? double.NaN, H: c.Bounds.Height))
+            .Where(t => t.Row is not null && t.Top + t.H > y).OrderBy(t => t.Top)
+            .Select(t => ((long Id, double Top)?)(t.Row!.Row.Id, t.Top - y)).FirstOrDefault();
+    }
+    // New lines that go in at the top (newer than everything shown), pushing the user's line down.
+    var newest = raw.Rows.Count > 0 && raw.Offset == 0 ? raw.Rows[0].Row.TimestampUtc : DateTime.UtcNow;
+    (string, DateTime)[] Newest(string ip, int n)
+    {
+        if (DateTime.UtcNow > newest) newest = DateTime.UtcNow;
+        var start = newest;
+        newest = newest.AddSeconds(n + 1);
+        return Enumerable.Range(1, n).Select(i => (ip, start.AddSeconds(i))).ToArray();
+    }
+    if (raw.Rows.Count > 25) Pump(raw.ToggleAsync(raw.Rows[25]), 300);
+    var openId = raw.Rows.Count > 25 ? raw.Rows[25].Row.Id : -1;
     if (scroller is not null) { scroller.Offset = new Vector(0, 700); Pump(ms: 300); }
-    double y0 = scroller?.Offset.Y ?? -1;
+    var anchor = FirstShown();
     long total0 = raw.Total ?? 0;
+    int offset0 = raw.Offset;
     var someone = raw.Rows.FirstOrDefault()?.Row.Ip ?? "198.51.100.19";
     int before = vm.AutoImports;
     long lines0 = Lines();
-    var file = GrowLog(new[] { (someone, DateTime.UtcNow.AddMinutes(-2)), (someone, DateTime.UtcNow.AddMinutes(-1)) });
+    var file = GrowLog(Newest(someone, 2));
     grown.Add(file);
     bool came = WaitImport(before, lines0);
     WaitFor(() => raw.Total > total0, 5000);
     Pump(ms: 500);
     Check(came && raw.Total == total0 + 2,
         $"auto import: a new log file comes in without a click ({total0:N0} -> {raw.Total:N0} lines in the raw log)");
-    Check(scroller is not null && y0 > 100 && Math.Abs(scroller.Offset.Y - y0) < 1 && raw.Rows.Any(r => r.Row.Id == openId && r.IsExpanded),
-        $"auto import: the raw log keeps its scroll ({y0} -> {scroller?.Offset.Y}) and the open line");
-    // The same file growing, as a web server writes it.
+    var now = FirstShown();
+    Check(anchor is { } a0 && now is { } n0 && a0.Id == n0.Id && Math.Abs(a0.Top - n0.Top) < 2 && raw.Offset == offset0 + 2
+          && raw.Rows.Any(r => r.Row.Id == openId && r.IsExpanded),
+        $"auto import: the raw log keeps the same line at the top of the view, newest first ({anchor} -> {now}, {raw.PageText}) and the open line");
+    // Enough new lines to push the user's line onto the next page: the page follows it.
     before = vm.AutoImports;
     lines0 = Lines();
     long total1 = raw.Total ?? 0;
-    GrowLog(new[] { (someone, DateTime.UtcNow) }, appendTo: file);
+    anchor = FirstShown();
+    GrowLog(Newest(someone, RawLogViewModel.PageSize + 50), appendTo: file);
     came = WaitImport(before, lines0);
     WaitFor(() => raw.Total > total1, 5000);
-    Check(came && raw.Total == total1 + 1 && Math.Abs((scroller?.Offset.Y ?? 0) - y0) < 1,
-        $"auto import: a growing file's new line comes in too, scroll kept ({total1:N0} -> {raw.Total:N0})");
+    Pump(ms: 500);
+    now = FirstShown();
+    Check(came && raw.Total == total1 + RawLogViewModel.PageSize + 50 && raw.Offset >= RawLogViewModel.PageSize
+          && anchor is { } a1 && now is { } n1 && a1.Id == n1.Id && Math.Abs(a1.Top - n1.Top) < 2 && raw.CanNewer,
+        $"auto import: a growing file's {RawLogViewModel.PageSize + 50} new lines push past a page and the same line stays in view ({anchor} -> {now}, {raw.PageText})");
     if (raw.Rows.FirstOrDefault(r => r.IsExpanded) is { } exp) Pump(raw.ToggleAsync(exp), 200);
+    Pump(vm.RefreshNowAsync(), 200);   // back to the first page
 
     // An open IP Addresses entry, on its raw lines, stays open.
     var listFile = ips.ListPath;
@@ -2566,6 +2712,42 @@ void AutoImportChecks()
         $"auto import: an open entry stays open on its raw lines, and its new line shows ({entryLines} -> {detail?.RawLog?.Total})");
     WaitFor(() => ips.HasAlerts, 3000);
     Check(ips.AlertAddresses.Contains(someone), "auto import: an automatic import runs the watch alerts too: " + ips.AlertText);
+
+    // Dismissed (a real click), a busy address stays quiet through more
+    // automatic imports; another watched address that comes back still alerts.
+    var allLines = vm.CaptureInfoAsync()!.GetAwaiter().GetResult()!.RawLog;
+    var other = data.RunAsync(d => d.RawLog.DistinctValues(allLines, RawColumn.Ip)
+        .Select(v => v.Value).First(v => v != someone)).GetAwaiter().GetResult();
+    if (Shown("AlertDismiss") is Button dismiss) ClickOn(dismiss);
+    bool marked = WaitFor(() => ips.DismissedUpTo(someone) is not null, 5000);
+    Check(!ips.HasAlerts && marked, "auto import: Dismiss hides the banner and notes how far it was seen");
+    before = vm.AutoImports;
+    lines0 = Lines();
+    var after = (ips.DismissedUpTo(someone) ?? DateTime.UtcNow).AddSeconds(3);
+    GrowLog(new[] { (someone, after), (someone, after.AddSeconds(1)) }, appendTo: file);
+    came = WaitImport(before, lines0);
+    Pump(ms: 1500);   // the alert check runs after the import
+    Check(came && !ips.HasAlerts, $"auto import: after Dismiss, more lines from the same address bring no banner ({ips.AlertText})");
+    // The other address: watched (opened once, so it has a watermark), then back.
+    IpList.Save(listFile, new[]
+    {
+        new IpEntry(someone) { Name = "Watched while importing", AddedUtc = DateTime.UtcNow },
+        new IpEntry(other) { Name = "Another watched one", AddedUtc = DateTime.UtcNow },
+    });
+    ips.Reload();
+    Pump(ms: 300);
+    var otherItem = win.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == other);
+    if (otherItem is not null) ClickOn(otherItem);
+    WaitFor(() => ips.SeenUpTo(other) is not null);
+    var otherMark = ips.SeenUpTo(other) ?? DateTime.UtcNow;
+    before = vm.AutoImports;
+    lines0 = Lines();
+    var otherStamp = (otherMark > DateTime.UtcNow ? otherMark : DateTime.UtcNow).AddSeconds(2);
+    GrowLog(new[] { (other, otherStamp) }, appendTo: file);
+    came = WaitImport(before, lines0);
+    WaitFor(() => ips.HasAlerts, 5000);
+    Check(came && ips.AlertAddresses.Contains(other) && !ips.AlertAddresses.Contains(someone),
+        "auto import: another watched address coming back still alerts: " + ips.AlertText);
     vm.IpAddresses.DismissAlertsCommand.Execute(null);
 
     // Log sources says how it went.
@@ -2584,6 +2766,28 @@ void AutoImportChecks()
     bool cameAnyway = WaitFor(() => vm.AutoImports > before, 5000);
     Check(box?.IsChecked == false && !data.Store.GetAutoImport(row.Id) && !cameAnyway && Lines() == lines0,
         "auto import: cleared, a new line waits for Import (nothing in 5 s)");
+
+    // Quick on-off-on-off (no pause between clicks): the box follows each
+    // click and never flicks back as the saves come in (Peggy's round 4, CHECK 7).
+    if (box is not null)
+    {
+        var seen = new List<bool?>();
+        void Flip(object? _, AvaloniaPropertyChangedEventArgs e) { if (e.Property == Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty) seen.Add(box.IsChecked); }
+        box.PropertyChanged += Flip;
+        var at = box.TranslatePoint(new Point(box.Bounds.Width / 2, box.Bounds.Height / 2), win)!.Value;
+        win.MouseMove(at);
+        for (int i = 0; i < 4; i++)
+        {
+            win.MouseDown(at, MouseButton.Left);
+            win.MouseUp(at, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        WaitFor(() => row.Saving == 0, 5000);
+        Pump(ms: 500);
+        box.PropertyChanged -= Flip;
+        Check(string.Join(",", seen) == "True,False,True,False" && box.IsChecked == false && !data.Store.GetAutoImport(row.Id) && vm.WatcherCount == 0,
+            $"auto import: quick on-off clicks: the box follows each and stays off, saved off, no watcher ({string.Join(",", seen)}; watchers {vm.WatcherCount})");
+    }
 
     // Back as it was: that line imported by hand, the files gone (their lines stay).
     Pump(vm.ImportAllCommand.ExecuteAsync(null), 300);

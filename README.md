@@ -59,7 +59,8 @@ never leave your computer.
   raw lines, and for a range the addresses in it. Click a page, status
   or referring site in its overview to narrow its raw lines to that
   (a chip in the entry; your session filters stay as they are). Tick
-  two to compare them side by side. Right-click any address in the app to add it.
+  two to compare them side by side. Right-click any address in the app
+  to add it.
   After an import, a banner names the entries that are back since you
   last opened them; a click lists them first. Untick "Alert me when
   it's back" for an entry to keep it quiet.
@@ -73,8 +74,8 @@ never leave your computer.
   "Where ..." filter chip that can be saved like any other. Up and Down
   recall the last 20; "?" lists every column with examples. Save...
   keeps a query under a name; Saved lists them to pick (it fills the
-  box), rename or delete. Queries are checked and parameterised, never
-  run as typed.
+  box), rename or delete, and imports or exports them as a file to share.
+  Queries are checked and parameterised, never run as typed.
 - PDF reports (printed light, with or without tables) and CSV export of
   the raw log.
 - **Mask IP addresses** for screenshots and screen sharing: the last
@@ -193,6 +194,19 @@ the ranges reserved for documentation (RFC 5737), and
 
 ```
 dotnet test
+```
+
+The screenshots and the click-through checks come from
+`tools/NetLogEyes.Shots`, which drives the app headless. It is for
+generated data only: it changes the database it is given and writes
+log files into that database's folders, so it refuses to run unless
+every log there carries the generator's header. Make a scratch set
+first:
+
+```
+dotnet run --project src/NetLogEyes.Cli -- generate <scratch>/logs --days 30 --seed 1
+dotnet run --project src/NetLogEyes.Cli -- import <scratch>/logs --site demo.example --db <scratch>/demo.db
+dotnet run --project tools/NetLogEyes.Shots -- <scratch>/demo.db <scratch>/shots
 ```
 
 ## Licence

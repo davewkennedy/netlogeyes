@@ -288,6 +288,14 @@
                       </ItemsControl.ItemTemplate>
                     </ItemsControl>
                   </ScrollViewer>
+                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                    <Button x:Name="SavedImport" Content="Import..." Padding="8,1" Command="{Binding ImportSavedCommand}"
+                            ToolTip.Tip="Add the queries in a saved-queries file (a name already used gets (2))"/>
+                    <Button x:Name="SavedExport" Content="Export..." Padding="8,1" Command="{Binding ExportSavedCommand}"
+                            IsEnabled="{Binding HasSaved}" ToolTip.Tip="Write these queries to a file, to share or move them"/>
+                  </StackPanel>
+                  <TextBlock x:Name="SavedNoteText" Text="{Binding SavedNote}" IsVisible="{Binding HasSavedNote}"
+                             TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
                 </StackPanel>
               </Flyout>
             </Button.Flyout>
@@ -420,7 +428,7 @@
             </ItemsControl>
 
             <ScrollViewer x:Name="LinesScroller" HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl ItemsSource="{Binding Rows}">
+              <ItemsControl x:Name="LinesItems" ItemsSource="{Binding Rows}">
                 <ItemsControl.ItemsPanel>
                   <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>

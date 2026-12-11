@@ -412,6 +412,14 @@ public sealed partial class MainViewModel : ObservableObject
     private void DeleteFilter(FilterChip chip)
     {
         if (!Filters.Remove(chip)) return;
+        // A session filter it covered (set aside while the profile has it,
+        // 9.5) comes back at once (Peggy's round 4).
+        if (chip.InProfile)
+            foreach (var f in _coveredSessions.Where(f => f.SameTarget(chip.Filter) && f.Scope == chip.Filter.Scope).ToList())
+            {
+                _coveredSessions.Remove(f);
+                Filters.Add(new FilterChip(f, this));
+            }
         FiltersChanged(saveFile: chip.IsSaved);
     }
 
@@ -627,6 +635,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void ClearAllFilters()
     {
+        _coveredSessions.Clear();   // set-aside session filters go too, even with nothing else to clear
         if (!HasClearable) return;
         var before = Filters.Select(c => (c.Filter.Clone(), c.Enabled)).ToList();
         var range = (RawLog.FromUtc, RawLog.ToUtc);
@@ -635,7 +644,6 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             foreach (var c in Filters.Where(c => c.IsSession).ToList()) Filters.Remove(c);
-            _coveredSessions.Clear();   // set-aside session filters go with the rest
             foreach (var c in Filters.Where(c => c.Filter.Lifetime == FilterLifetime.OnDemand)) c.Enabled = false;
             FiltersChanged(saveFile: false);
         }
@@ -946,10 +954,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>After an import (and at start-up): watched addresses that are back (14.17).</summary>
-    private async Task CheckWatchAlertsAsync()
+    private async Task CheckWatchAlertsAsync(bool automatic = false)
     {
         if (_shutdown.IsCancellationRequested) return;
-        try { await IpAddresses.CheckAlertsAsync(SelectedSite); }
+        try { await IpAddresses.CheckAlertsAsync(SelectedSite, automatic); }
         catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
             // An alert is a convenience: the IP Addresses screen still shows what is new.

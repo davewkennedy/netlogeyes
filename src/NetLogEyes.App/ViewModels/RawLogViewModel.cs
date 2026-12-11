@@ -689,39 +689,64 @@ public sealed partial class RawLogViewModel : ObservableObject
     /// <summary>For column menus: the scope inside the time range, so their values match the rows.</summary>
     public QueryScope MenuScope(ScopeInfo info) => Query(info.RawLog, 0, 1).ScopeInRange;
 
-    /// <summary>The lines are about to be replaced, keeping the place: the view notes its scroll.</summary>
-    public event Action? RowsReplacing;
-    /// <summary>...and have been: the view puts the scroll back.</summary>
-    public event Action? RowsReplaced;
+    /// <summary>
+    /// From the view: the first line on screen and how far its top is below
+    /// the top of the lines (negative when part of it is scrolled away).
+    /// </summary>
+    public Func<(long Id, double Top)?>? FirstVisibleRow { get; set; }
+    /// <summary>To the view: put this line back at that height (keeping the place, 5.8.5).</summary>
+    public event Action<long, double>? ShowRowAt;
+
+    /// <summary>The most new lines looked through to find the line the user was on.</summary>
+    private const int MaxAnchorSearch = 20000;
 
     public async Task RefreshAsync(ScopeInfo info, bool resetPage, bool keepPlace = false)
     {
         _info = info;
         if (resetPage) Offset = 0;
         int version = ++_version;
-        var q = Query(info.RawLog, Offset, PageSize);
+        // Keeping the place (new lines came in, 5.8.5): the line the user
+        // was on stays on screen at the same height. New lines can only push
+        // it later (newest first, they go in at the top), so it is found
+        // within that many lines of where it was, and the page follows it.
+        var anchor = keepPlace ? FirstVisibleRow?.Invoke() ?? (Rows.Count > 0 ? ((long, double)?)(Rows[0].Row.Id, 0d) : null) : null;
+        int anchorIndex = anchor is { } a ? Rows.ToList().FindIndex(r => r.Row.Id == a.Id) : -1;
+        if (anchorIndex < 0) anchor = null;
+        long totalBefore = Total ?? 0;
+        int offset = Offset;
+        var scope = info.RawLog;
         var withBots = Query(info.RawLogWithBots, 0, 1);
-        bool people = q.Scope.PeopleOnly;
+        bool people = scope.PeopleOnly;
         long siteId = info.Scope.SiteId;
-        var (rows, total, all, extras) = await _data.RunAsync(d => (
-            Panel.Try(() => d.RawLog.Rows(q)),
-            Panel.TryValue(() => d.RawLog.Count(q)),
-            // People only hides bot lines here too: say how many (same scope, bots in).
-            people ? Panel.TryValue(() => d.RawLog.Count(withBots)) : null,
-            Panel.Try(() => d.RawLog.ExtraFields(siteId))));
+        var (rows, total, all, extras, newOffset) = await _data.RunAsync(d =>
+        {
+            var total = Panel.TryValue(() => d.RawLog.Count(Query(scope, offset, PageSize)));
+            int at = offset;
+            if (anchor is { } an && total is { } t)
+            {
+                int grew = (int)Math.Clamp(t - totalBefore, 0, MaxAnchorSearch);
+                var window = Panel.Try(() => d.RawLog.Rows(Query(scope, offset + anchorIndex, grew + 1)));
+                int j = window?.ToList().FindIndex(r => r.Id == an.Id) ?? -1;
+                if (j > 0) at = offset + j;
+            }
+            return (Panel.Try(() => d.RawLog.Rows(Query(scope, at, PageSize))), total,
+                // People only hides bot lines here too: say how many (same scope, bots in).
+                people ? Panel.TryValue(() => d.RawLog.Count(withBots)) : null,
+                Panel.Try(() => d.RawLog.ExtraFields(siteId)), at);
+        });
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
+            Offset = newOffset;
             SetExtraFields(extras ?? Array.Empty<string>());
             Total = total;
             long hidden = total is { } shown && all is { } every ? every - shown : 0;
             HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by People only" : null;
             Message = rows is null ? "The raw log is " + Panel.NotAvailable.ToLowerInvariant()
                 : rows.Count == 0 ? "No lines match the range and filters." : null;
-            // Keeping the place (new lines came in, 5.8.5): an open line stays
-            // open, and the view puts its scroll back.
+            // Keeping the place: an open line stays open, and the view puts
+            // the line the user was on back where it was.
             var open = keepPlace ? Rows.Where(r => r.IsExpanded).ToDictionary(r => r.Row.Id) : null;
-            if (keepPlace) RowsReplacing?.Invoke();
             Rows = (rows ?? Array.Empty<RawRow>()).Select(r => new RawRowVM(r)).ToList();
             if (open is { Count: > 0 })
                 foreach (var r in Rows)
@@ -732,7 +757,7 @@ public sealed partial class RawLogViewModel : ObservableObject
                         r.IsExpanded = true;
                     }
             RebuildCells();
-            if (keepPlace) RowsReplaced?.Invoke();
+            if (anchor is { } kept && Rows.Any(r => r.Row.Id == kept.Id)) ShowRowAt?.Invoke(kept.Id, kept.Top);
             int first = Rows.Count == 0 ? 0 : Offset + 1, last = Offset + Rows.Count;
             PageText = total is { } t
                 ? (Rows.Count == 0 ? $"{t:N0} lines" : $"Lines {first:N0}-{last:N0} of {t:N0}")

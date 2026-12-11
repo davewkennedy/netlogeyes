@@ -117,6 +117,53 @@ public sealed partial class QueryBoxViewModel
         }
     }
 
+    // ---- Import... and Export... (to share them, or move them to another computer)
+
+    /// <summary>What the last import or export did, shown in the list.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSavedNote))]
+    private string? _savedNote;
+    public bool HasSavedNote => SavedNote is not null;
+
+    [RelayCommand]
+    private async Task ImportSaved()
+    {
+        SavedNote = null;
+        if (Main.PickOpenPath is not { } pick) return;
+        var path = await pick("Import saved queries", "json");
+        if (path is null) return;
+        try
+        {
+            var r = Store.Import(path);
+            SavedNote = (r.Added.Count == 1 ? "Imported 1 query" : $"Imported {r.Added.Count:N0} queries")
+                + (r.Skipped.Count == 0 ? "." : $"; {r.Skipped.Count:N0} couldn't be used, e.g. {r.Skipped[0].Reason}");
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or InvalidDataException
+                                      or FileNotFoundException or IOException or UnauthorizedAccessException)
+        {
+            SavedNote = "Couldn't import it: " + Plain(e) + " Nothing was changed.";
+        }
+        LoadSaved();
+    }
+
+    [RelayCommand]
+    private async Task ExportSaved()
+    {
+        SavedNote = null;
+        if (Saved.Count == 0 || Main.PickSavePath is not { } pick) return;
+        var path = await pick("Export saved queries", "saved-queries.json", "json");
+        if (path is null) return;
+        try
+        {
+            Store.Export(path);
+            SavedNote = (Saved.Count == 1 ? "Exported 1 query" : $"Exported {Saved.Count:N0} queries") + $" to {Path.GetFileName(path)}.";
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            SavedNote = "Couldn't export them: " + Plain(e);
+        }
+    }
+
     // ---- Save...
 
     [ObservableProperty]
@@ -129,13 +176,14 @@ public sealed partial class QueryBoxViewModel
     /// <summary>Under the name box: why it can't be saved, or that it replaces one.</summary>
     public string? SaveHint => SaveProblem
         ?? (Saved.Any(s => string.Equals(s.Name, SaveName.Trim(), StringComparison.OrdinalIgnoreCase))
-            ? $"This replaces the saved query named \"{SaveName.Trim()}\"." : null);
+            ? $"There is already a saved query named \"{SaveName.Trim()}\": Save asks before replacing it." : null);
     public bool HasSaveHint => SaveHint is not null;
 
     /// <summary>The Save... pop-up opens: what is in the box is what will be saved.</summary>
     public void StartSave()
     {
         LoadSaved();
+        _replaceConfirmed = null;
         SaveName = "";
         SaveProblem = Text.Trim().Length == 0 ? "Type a query in the box first (Up recalls the last one)." : null;
     }
@@ -144,6 +192,19 @@ public sealed partial class QueryBoxViewModel
     public bool SaveQuery()
     {
         var text = Text.Trim();
+        // Core's check first: a bad name, or one already used (replacing it takes a second Save).
+        if (Store.NameProblem(SaveName) is { } problem)
+        {
+            bool taken = Saved.Any(s => string.Equals(s.Name, SaveName.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (!taken) { SaveProblem = problem; return false; }
+            if (!string.Equals(_replaceConfirmed, SaveName.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                _replaceConfirmed = SaveName.Trim();
+                SaveProblem = problem + " Save again to replace it.";
+                return false;
+            }
+        }
+        _replaceConfirmed = null;
         try
         {
             Store.Save(SaveName, text);
@@ -157,6 +218,9 @@ public sealed partial class QueryBoxViewModel
         LoadSaved();
         return true;
     }
+
+    /// <summary>The name whose replacing has been asked about: the next Save with it replaces.</summary>
+    private string? _replaceConfirmed;
 
     partial void OnSaveNameChanged(string value) => SaveProblem = null;
 
