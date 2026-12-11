@@ -187,7 +187,16 @@ public static class RawColumns
     {
         RawColumn.Time, RawColumn.Ip, RawColumn.Method, RawColumn.Page, RawColumn.Query, RawColumn.Status,
         RawColumn.TimeTaken, RawColumn.Referrer, RawColumn.Agent, RawColumn.Label,
+        // On by default (David, 2026-12-11), at the right-hand end.
+        RawColumn.Type,
     };
+
+    /// <summary>
+    /// Default columns that came after layouts could be saved: a saved
+    /// layout gets each one on its right-hand end once, the first time it
+    /// is opened by a version that has it.
+    /// </summary>
+    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type };
 
     public static string Header(RawColumn c) => c switch
     {
@@ -385,6 +394,22 @@ public sealed partial class RawLogViewModel : ObservableObject
             if (col is null) continue;
             col.LoadWidth(width);
             saved.Add(col);
+        }
+        // A layout saved before a default column existed gets it on the end,
+        // once; one the user hid afterwards stays hidden.
+        var offered = _settings.RawColumnsOffered ?? new List<string>();
+        var late = RawColumns.AddedLater.Where(c => !offered.Contains(c.ToString())).ToList();
+        if (saved.Count > 0)
+            foreach (var c in late.Where(c => !saved.Any(s => !s.IsExtra && s.Column == c)))
+                saved.Add(new RawColumnVM(this, c) { IsVisible = true });
+        if (late.Count > 0)
+        {
+            _settings.RawColumnsOffered = offered.Concat(late.Select(c => c.ToString())).ToList();
+            // Added to the saved list as it is: extra-field columns in it may
+            // not be loaded yet (the site's fields come later).
+            if (_settings.RawColumns is { Count: > 0 } list)
+                _settings.RawColumns = list.Concat(late.Select(c => c.ToString())
+                    .Where(k => !list.Any(x => RawColumnVM.ParseSaved(x).Key == k))).ToList();
         }
         if (saved.Count == 0) saved = RawColumns.Defaults.Select(c => new RawColumnVM(this, c) { IsVisible = true }).ToList();
         AllColumns.Clear();

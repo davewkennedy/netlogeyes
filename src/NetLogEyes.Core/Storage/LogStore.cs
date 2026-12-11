@@ -80,7 +80,7 @@ public sealed partial class LogStore : IDisposable
         bool hasType = Columns("uris").Contains("type");
         if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit && hasType)
         {
-            FillUriTypes();
+            EnsureUriTypes();
             return;
         }
         using var tx = _db.BeginTransaction();
@@ -101,7 +101,7 @@ public sealed partial class LogStore : IDisposable
             Exec($"INSERT OR REPLACE INTO meta(key, value) VALUES ('{RebuildKey}', '1')", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
         tx.Commit();
-        FillUriTypes();
+        EnsureUriTypes();
     }
 
     // The Type column (UriTypes) is worked out per distinct path, not per
@@ -109,6 +109,22 @@ public sealed partial class LogStore : IDisposable
     // Paths added by an import get theirs as they are added (Dictionaries).
     // This fills the ones an older version added, and every one again when
     // the rules change (meta "uri_types" is behind UriTypes.Version).
+    // Also called before a Type filter, sort or value list is built: an
+    // older build importing into the same database while this one is open
+    // adds paths with no type (Peggy, type-column review MED 2). A partial
+    // index on the untyped paths makes that check instant.
+    internal void EnsureUriTypes()
+    {
+        FillUriTypes();
+        // Made after the fill, so an upgrade doesn't index every path only
+        // to take each one out again.
+        if (_untypedIndex) return;
+        Exec("CREATE INDEX IF NOT EXISTS ix_uris_untyped ON uris(id) WHERE type IS NULL");
+        _untypedIndex = true;
+    }
+
+    private bool _untypedIndex;
+
     private void FillUriTypes()
     {
         using var check = Cmd("SELECT value FROM meta WHERE key = 'uri_types'");

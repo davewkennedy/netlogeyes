@@ -140,6 +140,7 @@ public sealed class RawLog
     public IReadOnlyList<RawRow> Rows(RawLogQuery q)
     {
         var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
+        if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
         var (sortExpr, sortJoin) = SortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         var dir = q.Descending ? "DESC" : "ASC";
@@ -285,6 +286,7 @@ public sealed class RawLog
         }
 
         var ids = new List<long>();
+        if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
         var (sortExpr, sortJoin) = ExportSortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         using (var cmd = _store.Cmd($"SELECT r.id {where} ORDER BY {sortExpr} {dir}, r.id {dir}"))
@@ -497,6 +499,7 @@ public sealed class RawLog
         var field = FilterFieldFor(column);
         var filters = field is null ? scope.Filters : scope.Filters.Where(f => f.Field != field).ToList();
         var (where, args) = new FilterSql(_store).Where(scope.With(forRawLog: true, filters: filters));
+        if (column == RawColumn.Type) _store.EnsureUriTypes();
         var (key, value, join) = ValueKey(column);
         using var cmd = _store.Cmd($"""
             SELECT {value} AS val, SUM(g.n) AS n FROM (

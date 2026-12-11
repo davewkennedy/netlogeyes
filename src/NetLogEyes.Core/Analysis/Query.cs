@@ -130,6 +130,7 @@ internal sealed partial class FilterSql
                 return $"r.uri_id IN (SELECT id FROM {IdTable("uris", match)})";
             // Worked out per distinct path (uris.type), like Page.
             case FilterField.Type:
+                _store.EnsureUriTypes();
                 return $"r.uri_id IN (SELECT id FROM {IdTable("uris", match, "type")})";
             case FilterField.Query:
                 return Nullable("r.query_id", "queries", match);

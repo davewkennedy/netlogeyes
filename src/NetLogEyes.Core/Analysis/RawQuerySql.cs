@@ -189,6 +189,7 @@ internal sealed partial class FilterSql
         var column = c.Column;
         if (Lookup(column.Column) is { } lookup)
         {
+            if (column.Column == RawColumn.Type) _store.EnsureUriTypes();
             var match = TextTest(c);
             var ids = IdTable(lookup.Table, match, lookup.Column);
             return lookup.Nullable

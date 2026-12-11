@@ -31,7 +31,9 @@ public static class UriTypes
     /// Bump when the rules below change: LogStore then works the type out
     /// again for every stored path (one pass over the distinct paths).
     /// </summary>
-    public const int Version = 1;
+    // 2: "/x.png." is an Image; .axd/.ashx/.asmx/.svc are Page; .ts and
+    //    .m4s (stream segments) are Media (Peggy's review).
+    public const int Version = 2;
 
     /// <summary>What the column's heading and the query help say about it.</summary>
     public const string Explanation =
@@ -47,6 +49,10 @@ public static class UriTypes
             foreach (var e in extensions) d.Add(e, type);
         }
         Add(Page, "html", "htm", "xhtml", "shtml", "aspx", "asp", "php", "jsp", "cfm", "cshtml", "vbhtml");
+        // IIS's dynamic handlers: what they return depends on the request
+        // (WebResource.axd can be a script or an image), so like other
+        // server-side pages they are Page.
+        Add(Page, "axd", "ashx", "asmx", "svc");
         Add(Image, "png", "jpg", "jpeg", "jfif", "gif", "svg", "webp", "avif", "ico", "bmp", "tif", "tiff",
             "heic", "heif", "jxl", "apng", "cur");
         // WebAssembly is code the page runs, like a script.
@@ -54,7 +60,10 @@ public static class UriTypes
         Add(Style, "css");
         Add(Font, "woff", "woff2", "ttf", "otf", "eot");
         Add(Media, "mp4", "m4v", "webm", "mov", "avi", "mkv", "ogv", "mpg", "mpeg", "wmv",
-            "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "weba", "mid", "midi", "m3u8", "vtt");
+            "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "weba", "mid", "midi", "m3u8", "vtt",
+            // Segments of a stream (HLS, DASH). On a web server .ts is far
+            // more often a video segment than TypeScript source.
+            "ts", "m4s");
         Add(Document, "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "epub");
         // Source maps are JSON for the browser's developer tools.
         Add(Data, "json", "xml", "txt", "csv", "tsv", "yaml", "yml", "webmanifest", "ics", "map", "geojson", "md");
@@ -78,7 +87,8 @@ public static class UriTypes
     /// extension (or a trailing slash) is a Page; an extension not listed
     /// is Other. An "extension" that is only digits or holds characters a
     /// file extension never has (/release-1.5, /v2.0-notes) is part of a
-    /// page's name, so a Page too.
+    /// page's name, so a Page too. Percent-encoded dots (/a%2Ejs) are not
+    /// decoded: such a path is a Page, as written.
     /// </summary>
     public static string Of(string? uriStem)
     {
@@ -91,14 +101,15 @@ public static class UriTypes
         // Path parameters: /page.jsp;jsessionid=...
         int semi = name.IndexOf(';');
         if (semi >= 0) name = name[..semi];
+        // "page." and "x.png.": IIS (Windows) drops trailing dots, so it
+        // serves "page" and "x.png".
+        name = name.TrimEnd('.');
         if (name.IsEmpty) return Page;
 
         if (ByName.TryGetValue(name.ToString(), out var named)) return named;
         int dot = name.LastIndexOf('.');
         if (dot < 0) return Page;
         var ext = name[(dot + 1)..];
-        // "page." : IIS (Windows) drops a trailing dot, so it serves "page".
-        if (ext.IsEmpty) return Page;
         if (!LooksLikeExtension(ext)) return Page;
         return ByExtension.TryGetValue(ext.ToString(), out var type) ? type : Other;
     }

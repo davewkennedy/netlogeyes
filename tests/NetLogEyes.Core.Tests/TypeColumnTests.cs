@@ -58,6 +58,17 @@ public class UriTypeClassifierTests
     [InlineData("/search?q=a.pdf", "Page")]           // ...even one that looks like a file
     [InlineData("/page.jsp;jsessionid=AB12", "Page")] // path parameters are ignored
     [InlineData("/x.averyveryverylongext", "Page")]   // too long to be an extension
+    [InlineData("/x.png.", "Image")]                  // IIS drops trailing dots: x.png
+    [InlineData("/x.png..", "Image")]
+    [InlineData("/WebResource.axd", "Page")]          // IIS dynamic handlers
+    [InlineData("/ScriptResource.AXD", "Page")]
+    [InlineData("/upload.ashx", "Page")]
+    [InlineData("/service.asmx", "Page")]
+    [InlineData("/api/Data.svc", "Page")]
+    [InlineData("/video/seg12.ts", "Media")]          // stream segments
+    [InlineData("/video/seg12.m4s", "Media")]
+    [InlineData("/a%2Ejs", "Page")]                   // encoded dots are not decoded
+    [InlineData("/logo%2epng", "Page")]
     public void Classifies_by_the_last_segments_extension(string? path, string type) =>
         Assert.Equal(type, UriTypes.Of(path));
 
@@ -78,8 +89,17 @@ public class UriTypeClassifierTests
         var col = RawQuery.FindColumn("type")!;
         Assert.Contains("by extension", col.Note, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Content-Type", col.Note, StringComparison.Ordinal);
-        // "content type" would promise the header: it isn't an alias.
+        // "content type" would promise the header: it isn't an alias, but
+        // typing it points at type and says what type is.
         Assert.Null(RawQuery.FindColumn("content type"));
+        foreach (var text in new[] { "content type = Image", "content-type = Image", "ContentType = Image", "mime = Image" })
+        {
+            var e = RawQuery.Parse(text).Error!;
+            Assert.Equal("type", e.Suggestion);
+            Assert.Contains("guess by extension", e.Message);
+            Assert.Equal(0, e.Position);
+        }
+        Assert.Equal("content type".Length, RawQuery.Parse("content type = Image").Error!.Length);
         Assert.True(RawQuery.Parse("file type = Image and status = 200").Ok);
         Assert.Equal(FilterField.Type, RawLog.FilterFieldFor(RawColumn.Type));
     }
@@ -208,6 +228,29 @@ public class TypeColumnTests : IClassFixture<ImportedFixture>
 
 public sealed class TypeFilterFileTests : IDisposable
 {
+    [Fact]
+    public void An_unknown_field_skips_that_filter_only()
+    {
+        // A file written by a newer version (Peggy's review, MED 1): the
+        // filter this version can't read is skipped, the rest still load.
+        var load = FilterFile.Parse("""
+            { "netlogeyesFilters": 1, "filters": [
+              { "field": "Ip", "value": "203.0.113.5", "action": "Hide", "lifetime": "AlwaysOn" },
+              { "field": "Bogus", "value": "Image", "action": "Hide", "lifetime": "AlwaysOn" },
+              { "field": "Page", "value": "/x", "action": "Sideways", "lifetime": "AlwaysOn" },
+              { "field": "Type", "value": "Image", "action": "Hide", "lifetime": "OnDemand" } ] }
+            """, skipBadItems: true);
+        Assert.Null(load.Error);
+        Assert.Equal(new[] { FilterField.Ip, FilterField.Type }, load.Filters.Select(f => f.Field));
+        Assert.Equal(new[] { 2, 3 }, load.Skipped.Select(s => s.Index));
+        Assert.Contains("Bogus", load.Skipped[0].Reason);
+        Assert.Contains("Sideways", load.Skipped[1].Reason);
+        // An import (no skipping) still refuses the file, naming the item.
+        var strict = FilterFile.Parse("""{ "filters": [ { "field": "Bogus", "value": "x", "action": "Hide", "lifetime": "AlwaysOn" } ] }""");
+        Assert.Empty(strict.Filters);
+        Assert.Contains("filter 1", strict.Error);
+    }
+
     private readonly string _config = Path.Combine(Path.GetTempPath(), "nle-test-" + Guid.NewGuid().ToString("N")[..8]);
 
     public void Dispose()
@@ -239,6 +282,38 @@ public sealed class TypeFilterFileTests : IDisposable
 public class TypeColumnMigrationTests
 {
     [Fact]
+    public void Paths_another_build_added_while_open_are_typed_before_use()
+    {
+        // An older build importing into the same database adds paths with
+        // no type (Peggy's review, MED 2): filters, queries, sorts and the
+        // value list must still agree with the cells.
+        using var fx = new Fixture(days: 1, seed: 6).Then(f => f.Store.Import(f.Source.Id));
+        var raw = new RawLog(fx.Store);
+        var all = raw.Rows(new RawLogQuery { Scope = fx.Scope(), Limit = 1_000_000 });
+        var styles = all.Where(r => r.Type == "Style").Select(r => r.Id).OrderBy(x => x).ToList();
+        Assert.NotEmpty(styles);
+        FilterDefinition F(string v, FilterAction a = FilterAction.ShowOnly) => new() { Field = FilterField.Type, Value = v, Action = a };
+        List<long> Ids(params FilterDefinition[] f) =>
+            raw.Rows(new RawLogQuery { Scope = fx.Scope(false, f), Limit = 1_000_000 }).Select(r => r.Id).OrderBy(x => x).ToList();
+        void Untype() => fx.Store.Exec("UPDATE uris SET type = NULL WHERE text LIKE '%.css'");
+
+        Untype();
+        Assert.Equal(styles, Ids(F("Style")));
+        Untype();
+        Assert.Equal(styles, Ids(new FilterDefinition { Field = FilterField.RawQuery, Value = "type = Style" }));
+        Untype();
+        Assert.Equal(all.Count - styles.Count, Ids(F("Style", FilterAction.Hide)).Count);
+        Untype();
+        Assert.DoesNotContain(raw.DistinctValues(fx.Scope(), RawColumn.Type), v => v.Value == "");
+        Untype();
+        var sorted = raw.Rows(new RawLogQuery { Scope = fx.Scope(), SortBy = RawColumn.Type, Descending = true, Limit = 1_000_000 });
+        Assert.Equal("Style", sorted[0].Type);
+        Untype();
+        var exported = raw.AllRows(new RawLogQuery { Scope = fx.Scope(), SortBy = RawColumn.Type, Descending = true }).ToList();
+        Assert.Equal("Style", exported[0].Type);
+    }
+
+    [Fact]
     public void A_schema_3_database_gets_types_when_opened()
     {
         using var fx = new Fixture(days: 2, seed: 3).Then(f => f.Store.Import(f.Source.Id));
@@ -251,7 +326,7 @@ public class TypeColumnMigrationTests
             using var cmd = db.CreateCommand();
             // What a version 3 database looks like.
             cmd.CommandText = """
-                ALTER TABLE uris DROP COLUMN type; DELETE FROM meta WHERE key = 'uri_types';
+                DROP INDEX IF EXISTS ix_uris_untyped; ALTER TABLE uris DROP COLUMN type; DELETE FROM meta WHERE key = 'uri_types';
                 UPDATE meta SET value = '3' WHERE key = 'schema';
                 """;
             cmd.ExecuteNonQuery();

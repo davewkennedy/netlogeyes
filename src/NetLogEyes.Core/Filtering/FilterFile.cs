@@ -44,6 +44,15 @@ public static class FilterFile
         [JsonPropertyName("filters")] public List<FilterDefinition> Filters { get; set; } = new();
     }
 
+    // For reading: the items as they are, so each is read on its own and
+    // one that can't be (a field a newer version added, "field": "Type" in
+    // an older build) is skipped alone instead of failing the whole file.
+    private sealed class RawShape
+    {
+        [JsonPropertyName("netlogeyesFilters")] public int Version { get; set; } = FormatVersion;
+        [JsonPropertyName("filters")] public List<JsonElement>? Filters { get; set; } = new();
+    }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
@@ -84,7 +93,7 @@ public static class FilterFile
     {
         try
         {
-            var shape = JsonSerializer.Deserialize<FileShape>(json, Options) ?? new FileShape();
+            var shape = JsonSerializer.Deserialize<RawShape>(json, Options) ?? new RawShape();
             // Valid JSON can still describe filters that would break every
             // query later ("filters": null, a null item, "value": null, an
             // action of 7), so each one is checked here, where the problem
@@ -94,11 +103,22 @@ public static class FilterFile
             var skipped = new List<FilterFileSkip>();
             for (int i = 0; i < shape.Filters.Count; i++)
             {
-                var f = shape.Filters[i];
-                if (Problem(f) is { } problem)
+                FilterDefinition? f;
+                string? problem;
+                try
                 {
-                    if (!skipBadItems) return Broken($"filter {i + 1} {problem}");
-                    skipped.Add(new FilterFileSkip(i + 1, problem));
+                    f = shape.Filters[i].Deserialize<FilterDefinition>(Options);
+                    problem = Problem(f);
+                }
+                catch (JsonException e)
+                {
+                    f = null;
+                    problem = "can't be read: " + ItemProblem(e, shape.Filters[i]);
+                }
+                if (problem is not null || f is null)
+                {
+                    if (!skipBadItems) return Broken($"filter {i + 1} {problem ?? "is null"}");
+                    skipped.Add(new FilterFileSkip(i + 1, problem ?? "is null"));
                     continue;
                 }
                 if (string.IsNullOrWhiteSpace(f.Id)) f.Id = new FilterDefinition().Id;
@@ -116,6 +136,18 @@ public static class FilterFile
         {
             return Broken(e.Message);
         }
+    }
+
+    // Which property of an item was wrong, said plainly: "its field
+    // "Bogus" is unknown to this version".
+    private static string ItemProblem(JsonException e, JsonElement item)
+    {
+        var name = e.Path is { Length: > 2 } p && p.StartsWith("$.", StringComparison.Ordinal) ? p[2..] : null;
+        if (name is not null && item.ValueKind == JsonValueKind.Object)
+            foreach (var prop in item.EnumerateObject())
+                if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return $"its {prop.Name} {prop.Value.GetRawText()} is unknown to this version or of the wrong kind";
+        return JsonProblem.Describe(e);
     }
 
     private static FilterFileLoad Broken(string what) => new(Array.Empty<FilterDefinition>(),

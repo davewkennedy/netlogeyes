@@ -19,7 +19,7 @@ public class FilterFileValidationTests
     [InlineData("""{ "filters": [ { "field": "Ip", "value": "x", "action": 7, "lifetime": "AlwaysOn" } ] }""", "unknown action")]
     [InlineData("""{ "filters": [ { "field": "Ip", "value": "x", "lifetime": 5 } ] }""", "unknown lifetime")]
     [InlineData("""{ "filters": [ { "field": "Ip", "value": "x", "lifetime": "AlwaysOn", "scope": 4 } ] }""", "unknown scope")]
-    [InlineData("""{ "filters": [ { "field": "Nope", "value": "x" } ] }""", "line 1")]
+    [InlineData("""{ "filters": [ { "field": "Nope", "value": "x" } ] }""", "field \"Nope\" is unknown")]
     [InlineData("""[ 1, 2 ]""", "line 1")]
     public void Bad_files_report_an_error_and_never_throw(string json, string expected)
     {

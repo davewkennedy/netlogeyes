@@ -230,7 +230,7 @@ public sealed class ImportMessageTests : IDisposable
 
         File.WriteAllText(bad, "{ \"filters\": [ { \"field\": \"Nope\", \"value\": \"x\" } ] }");
         var e2 = Assert.Throws<InvalidDataException>(() => new FilterProfiles(Path.Combine(_dir, "config")).Import(bad));
-        Assert.Contains("a value is not of the right kind", e2.Message);
+        Assert.Contains("field \"Nope\" is unknown", e2.Message);   // the item, named (one bad item no longer fails a profile's own file)
         Plain(e2.Message);
     }
 

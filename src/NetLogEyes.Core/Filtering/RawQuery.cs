@@ -192,6 +192,8 @@ public static class RawQuery
         }
     }
 
+    private static bool IsContentType(string name) => Key(name) is "contenttype" or "mime" or "mimetype";
+
     /// <summary>The nearest column name to a mistyped one, or null if none is close.</summary>
     internal static string? Suggest(string name)
     {
@@ -419,6 +421,13 @@ public static class RawQuery
                 return (two, t.Position);
             }
             if (FindColumn(t.Text) is { } one) return (one, t.Position);
+            // "content type" isn't an alias (IIS doesn't log one by default),
+            // but it is what people ask for: point at type, saying what it is.
+            bool twoWords = second.Kind == T.Word && IsContentType(t.Text + second.Text);
+            if (twoWords || IsContentType(t.Text))
+                throw Fail(t.Position, twoWords ? second.Position + second.Length - t.Position : t.Length,
+                    "IIS doesn't log a content type by default, so there is no such column. " +
+                    "Did you mean type? It is a guess by extension, not the server's Content-Type.", "type");
             var suggestion = Suggest(t.Text);
             throw Fail(t.Position, t.Length,
                 $"There is no column \"{t.Text}\"." + (suggestion is null ? "" : $" Did you mean {suggestion}?"),

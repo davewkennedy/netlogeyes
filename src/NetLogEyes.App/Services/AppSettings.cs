@@ -23,6 +23,13 @@ public sealed class AppSettings
     /// <summary>Raw log columns in display order (RawColumn names); null = the defaults (REQUIREMENTS 10.4).</summary>
     public List<string>? RawColumns { get; set; }
 
+    /// <summary>
+    /// Columns added to the defaults after a layout was saved, already put
+    /// on the end of it once (RawColumns.AddedLater); hidden after that,
+    /// they stay hidden.
+    /// </summary>
+    public List<string>? RawColumnsOffered { get; set; }
+
     /// <summary>Raw log agent column shows the agent text as written instead of "Browser · OS" (10.6).</summary>
     public bool RawAgentText { get; set; }
 

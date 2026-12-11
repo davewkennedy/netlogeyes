@@ -930,7 +930,8 @@ Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FA
 
 // ------------------------------------------------------- type column
 // The raw log's Type column (David, 2026-12-11): a guess from the path's
-// extension, off by default, then a column like the others: its heading
+// extension, on by default at the right-hand end (David's call, the same
+// day), added once to a layout saved before it; a column like the others: its heading
 // says what it is, it sorts, lists its values with counts, filters from a
 // cell, takes a query and shows in the expanded line.
 void TypeColumnChecks()
@@ -942,11 +943,29 @@ void TypeColumnChecks()
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 300);
     var typeCol = vm.RawLog.AllColumns.FirstOrDefault(c => c.Column == RawColumn.Type);
-    Check(typeCol is { IsVisible: false } && typeCol.Name == "Type (by extension)"
+    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^1] == typeCol && typeCol.Name == "Type (by extension)"
           && typeCol.HeaderTip.Contains("not the Content-Type"),
-        $"the Type column is in the chooser, off by default, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
+        $"the Type column is on by default, at the right-hand end, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
     if (typeCol is null) return;
-    typeCol.IsVisible = true;
+
+    // A layout saved by an older version gets it on the end once; hidden
+    // after that, it stays hidden.
+    var layoutWas = settings.RawColumns;
+    var offeredWas = settings.RawColumnsOffered;
+    settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
+    settings.RawColumnsOffered = null;
+    var upgraded = new RawLogViewModel(vm, data, settings);
+    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type" })
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type" })
+          && settings.RawColumnsOffered?.Contains("Type") == true,
+        $"an older saved layout gets Type on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+    settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
+    var later = new RawLogViewModel(vm, data, settings);
+    Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
+        "hidden after that, it stays hidden (still in the chooser): " + string.Join(",", later.Columns.Select(c => c.Key)));
+    settings.RawColumns = layoutWas;
+    settings.RawColumnsOffered = offeredWas;
+
     // Shown, it joins the end of the row: moved next to Page, as a user would with the arrows.
     int typeMoves = 0;
     while (vm.RawLog.AllColumns.IndexOf(typeCol) > vm.RawLog.AllColumns.IndexOf(vm.RawLog.AllColumns.First(c => c.Column == RawColumn.Page)) + 1
@@ -994,12 +1013,20 @@ void TypeColumnChecks()
         "right-click a type, Show only: only those lines: " + Chips());
     vm.ClearAllFilters();
 
-    // Sorted by type.
+    // Sorted by type: the first line going up is the first type by name,
+    // going down the last, and they differ (a page of one type alone
+    // would prove nothing: Peggy's review).
+    var typesShown = values.Select(v => v.Value).OrderBy(t => t, StringComparer.Ordinal).ToList();
     vm.RawLog.Sort(RawColumn.Type, descending: false);
     Pump(vm.RefreshNowAsync(), 300);
-    var sorted = vm.RawLog.Rows.Select(r => r.Row.Type).ToList();
-    Check(sorted.Count > 0 && sorted.SequenceEqual(sorted.OrderBy(t => t, StringComparer.Ordinal)),
-        "sorting by type orders the lines: " + string.Join(",", sorted.Distinct()));
+    var up = vm.RawLog.Rows.Select(r => r.Row.Type).ToList();
+    vm.RawLog.Sort(RawColumn.Type, descending: true);
+    Pump(vm.RefreshNowAsync(), 300);
+    var down = vm.RawLog.Rows.Select(r => r.Row.Type).ToList();
+    Check(typesShown.Count > 1 && up.Count > 0 && down.Count > 0 && up[0] == typesShown[0] && down[0] == typesShown[^1]
+          && up.SequenceEqual(up.OrderBy(t => t, StringComparer.Ordinal))
+          && down.SequenceEqual(down.OrderByDescending(t => t, StringComparer.Ordinal)),
+        $"sorting by type: ascending starts with {up.FirstOrDefault()}, descending with {down.FirstOrDefault()} (types {string.Join(",", typesShown)})");
     vm.RawLog.Sort(RawColumn.Time, true);
 
     // A query: type in (Script, Style).
@@ -1012,6 +1039,10 @@ void TypeColumnChecks()
         "the query type in (Script, Style) shows only scripts and styles: " + Chips());
     Check(q.HelpColumns.Any(c => c.Name == "type" && c.Examples.Contains("not the server's Content-Type")),
         "the query help lists type and says it is by extension");
+    q.Text = "content type = Image";
+    q.Check();
+    Check(q.HasError && q.Error!.Contains("Did you mean type?") && q.Error.Contains("guess by extension"),
+        "content type points at type and says it is a guess: " + q.Error);
     q.Text = "type = ";
     q.CaretMoved(q.Text.Length);
     q.Suggest();
@@ -1026,7 +1057,7 @@ void TypeColumnChecks()
     if (row is not null) Pump(vm.RawLog.ToggleAsync(row), 300);
     Check(row?.Detail?.TypeText == row?.Row.Type + " (by extension)", "the expanded line shows the type: " + row?.Detail?.TypeText);
     if (row is { IsExpanded: true }) Pump(vm.RawLog.ToggleAsync(row), 100);
-    typeCol.IsVisible = false;
+    vm.RawLog.ResetColumnsCommand.Execute(null);   // back to the defaults: Type on the end
     vm.MaskIps = maskWas;
     vm.PeopleOnly = peopleWas;
     Pump(ms: 200);
