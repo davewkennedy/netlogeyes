@@ -47,7 +47,34 @@ public sealed partial class RawColumnVM : ObservableObject
     public FilterField? Field { get; }
     public string Header => Extra ?? RawColumns.Header(Column);
     public string Name => Extra is { } x ? x + " (extra field)" : RawColumns.Name(Column);
-    public double Width => IsExtra ? 150 : RawColumns.Width(Column, _owner.AgentText);
+    public double Width => _customWidth ?? (IsExtra ? 150 : RawColumns.Width(Column, _owner.AgentText));
+
+    // A width the user dragged (or auto-fitted); null = the column's default.
+    private double? _customWidth;
+    public const double MinWidth = 40, MaxWidth = 1600;
+    public bool HasCustomWidth => _customWidth is not null;
+
+    /// <summary>Dragged or auto-fitted: kept in settings with the column ("Agent@260").</summary>
+    public void SetWidth(double width)
+    {
+        _customWidth = Math.Round(Math.Clamp(width, MinWidth, MaxWidth));
+        OnPropertyChanged(nameof(Width));
+        _owner.WidthsChanged();
+    }
+
+    internal void LoadWidth(double? width) => _customWidth = width is { } w ? Math.Round(Math.Clamp(w, MinWidth, MaxWidth)) : null;
+
+    /// <summary>How the column is saved: its key, and "@width" when the user set one.</summary>
+    public string SavedKey => _customWidth is { } w ? $"{Key}@{w.ToString("0", CultureInfo.InvariantCulture)}" : Key;
+
+    /// <summary>A saved entry split into its key and width ("Agent@260" = Agent, 260).</summary>
+    public static (string Key, double? Width) ParseSaved(string saved)
+    {
+        int at = saved.LastIndexOf('@');
+        if (at > 0 && double.TryParse(saved[(at + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var w))
+            return (saved[..at], w);
+        return (saved, null);
+    }
     public bool RightAlign => !IsExtra && RawColumns.RightAlign(Column);
 
     [ObservableProperty] private bool _isVisible;
@@ -317,16 +344,21 @@ public sealed partial class RawLogViewModel : ObservableObject
         _loadingColumns = true;
         var keys = (_settings.RawColumns ?? new List<string>()).Distinct().ToList();
         var saved = new List<RawColumnVM>();
-        foreach (var k in keys)
+        foreach (var entry in keys)
         {
+            var (k, width) = RawColumnVM.ParseSaved(entry);
+            RawColumnVM? col = null;
             if (k.StartsWith("extra:", StringComparison.Ordinal))
             {
                 // Kept only while this site's logs have the field.
                 var name = k["extra:".Length..];
-                if (_extraFields.Contains(name)) saved.Add(new RawColumnVM(this, name) { IsVisible = true });
+                if (_extraFields.Contains(name) && !saved.Any(s => s.Extra == name)) col = new RawColumnVM(this, name) { IsVisible = true };
             }
-            else if (Enum.TryParse<RawColumn>(k, out var c) && Enum.IsDefined(c))
-                saved.Add(new RawColumnVM(this, c) { IsVisible = true });
+            else if (Enum.TryParse<RawColumn>(k, out var c) && Enum.IsDefined(c) && !saved.Any(s => !s.IsExtra && s.Column == c))
+                col = new RawColumnVM(this, c) { IsVisible = true };
+            if (col is null) continue;
+            col.LoadWidth(width);
+            saved.Add(col);
         }
         if (saved.Count == 0) saved = RawColumns.Defaults.Select(c => new RawColumnVM(this, c) { IsVisible = true }).ToList();
         AllColumns.Clear();
@@ -345,9 +377,9 @@ public sealed partial class RawLogViewModel : ObservableObject
     {
         if (names.SequenceEqual(_extraFields)) return;
         // Keep what's on screen now (the saved list may not have been written yet).
-        _settings.RawColumns = Columns.Select(c => c.Key).Concat(
+        _settings.RawColumns = Columns.Select(c => c.SavedKey).Concat(
             (_settings.RawColumns ?? new List<string>()).Where(k => k.StartsWith("extra:", StringComparison.Ordinal)
-                && !Columns.Any(c => c.Key == k))).ToList();
+                && !Columns.Any(c => c.Key == RawColumnVM.ParseSaved(k).Key))).ToList();
         _extraFields = names;
         LoadColumns();
         FiltersChanged();
@@ -366,8 +398,15 @@ public sealed partial class RawLogViewModel : ObservableObject
         }
         Columns = AllColumns.Where(c => c.IsVisible).ToList();
         TableWidth = Columns.Sum(c => c.Width) + 8;
-        if (save) _settings.RawColumns = Columns.Select(c => c.Key).ToList();
+        if (save) _settings.RawColumns = Columns.Select(c => c.SavedKey).ToList();
         RebuildCells();
+    }
+
+    /// <summary>A column was resized: the table and the saved setting follow (the cells bind to the column's width).</summary>
+    public void WidthsChanged()
+    {
+        TableWidth = Columns.Sum(c => c.Width) + 8;
+        _settings.RawColumns = Columns.Select(c => c.SavedKey).ToList();
     }
 
     public void Move(RawColumnVM column, int by)

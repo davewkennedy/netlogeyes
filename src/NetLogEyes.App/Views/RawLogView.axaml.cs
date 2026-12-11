@@ -74,6 +74,47 @@ public partial class RawLogView : UserControl
     }
 
 
+    // ------------------------------------------------ column resizing
+
+    /// <summary>Dragging a heading's right edge resizes the column (cells follow; saved with the column).</summary>
+    private void Grip_DragDelta(object? sender, VectorEventArgs e)
+    {
+        // The grip moves with the edge, so each delta is from where it is now.
+        if (sender is Control { DataContext: RawColumnVM col }) col.SetWidth(col.Width + e.Vector.X);
+    }
+
+    /// <summary>Double-click the edge: the column fits its heading and the widest text on screen.</summary>
+    private void Grip_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not Control { DataContext: RawColumnVM col }) return;
+        e.Handled = true;
+        AutoFit(col);
+    }
+
+    /// <summary>Fits a column to its heading and the lines loaded now (at most 200, so it's quick).</summary>
+    public void AutoFit(RawColumnVM col)
+    {
+        double Measure(string text, TextBlock like)
+        {
+            var probe = new TextBlock
+            {
+                Text = text, FontFamily = like.FontFamily, FontSize = like.FontSize,
+                FontWeight = like.FontWeight, Padding = like.Padding,
+            };
+            probe.Measure(Size.Infinity);
+            return probe.DesiredSize.Width + like.Margin.Left + like.Margin.Right;
+        }
+        double widest = 0;
+        foreach (var tb in this.GetVisualDescendants().OfType<TextBlock>())
+        {
+            if (tb.DataContext is RawCellVM cell && cell.Column == col && !string.IsNullOrEmpty(cell.Text))
+                widest = Math.Max(widest, Measure(cell.Text, tb));
+            else if (tb.DataContext == col && tb.Classes.Contains("th") && !string.IsNullOrEmpty(tb.Text))
+                widest = Math.Max(widest, Measure(tb.Text, tb) + 40);   // room for the sort mark and funnel
+        }
+        if (widest > 0) col.SetWidth(widest + 16);
+    }
+
     // The time column's range (10.9.6): applied, the menu closes.
     private void Quick_Click(object? sender, RoutedEventArgs e)
     {

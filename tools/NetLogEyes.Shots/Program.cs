@@ -1035,6 +1035,49 @@ void RealInputChecks()
     vm.PeopleOnly = true;
     Pump(vm.RefreshNowAsync(), 300);
     CloseMenus();
+
+    // Resizing a raw log column: drag the heading's right edge; the cells
+    // follow and the width is saved. A double-click on the edge fits the
+    // text; Back to the default columns resets it.
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Pump(ms: 400);
+    var pageCol = vm.RawLog.Columns.First(c => c.Column == RawColumn.Page);
+    var grip = win.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.Thumb>().FirstOrDefault(t => t.DataContext == pageCol);
+    double w0 = pageCol.Width;
+    if (grip is not null)
+    {
+        var p = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), win)!.Value;
+        win.MouseMove(p);
+        win.MouseDown(p, MouseButton.Left);
+        for (int dx = 10; dx <= 80; dx += 10) { win.MouseMove(p + new Vector(dx, 0)); Pump(ms: 30); }
+        win.MouseUp(p + new Vector(80, 0), MouseButton.Left);
+        Pump(ms: 300);
+    }
+    var pageCell = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.DataContext is RawCellVM c && c.Column == pageCol);
+    Check(grip is not null && Math.Abs(pageCol.Width - (w0 + 80)) < 2 && pageCell is not null && Math.Abs(pageCell.Bounds.Width - pageCol.Width) < 1
+          && settings.RawColumns?.Contains($"Page@{pageCol.Width:0}") == true && grip.Cursor is not null,
+        $"dragging the Page heading's edge 80 px widens the column and its cells ({w0} -> {pageCol.Width}), saved: {string.Join(",", settings.RawColumns ?? new())}");
+    Shot("41-raw-log-resized-column");
+    if (grip is not null)
+    {
+        var p = grip.TranslatePoint(new Point(grip.Bounds.Width / 2, grip.Bounds.Height / 2), win)!.Value;
+        win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
+        win.MouseDown(p, MouseButton.Left); win.MouseUp(p, MouseButton.Left);
+        Pump(ms: 300);
+    }
+    double fitted = pageCol.Width;
+    Check(fitted != w0 + 80 && fitted >= RawColumnVM.MinWidth && fitted < w0 + 80,
+        $"a double-click on the edge fits the column to its text ({w0 + 80} -> {fitted})");
+    var columnsButton = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Columns...");
+    if (columnsButton is not null) ClickOn(columnsButton);
+    var reset = InPopup<Button>(b => b.Content as string == "Back to the default columns");
+    if (reset is not null) ClickOn(reset);
+    Pump(ms: 300);
+    var pageAgain = vm.RawLog.Columns.First(c => c.Column == RawColumn.Page);
+    Check(reset is not null && !pageAgain.HasCustomWidth && Math.Abs(pageAgain.Width - w0) < 1
+          && settings.RawColumns?.Any(k => k.Contains('@')) != true,
+        "Back to the default columns resets the widths too");
+    CloseMenus();
 }
 
 // Milestone 2 screens, dark then light.
