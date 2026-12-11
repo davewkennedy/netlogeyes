@@ -75,6 +75,13 @@ Session       One run of the application, from start to close.
 7.5  The application shall let the user hide bots on every screen with
      one control.
 7.6  The application shall count Unsure visitors as people by default.
+7.7  Trap paths (David, 2026-12-10)
+7.7.1  The user shall be able to list trap paths for each site: paths
+       that exist nowhere and are linked nowhere, typically listed as
+       Disallow in the site's robots.txt.
+7.7.2  A visitor that requests a trap path, or anything below one, shall
+       be labelled Likely bot, with the trap path named in the reason.
+7.7.3  Changing a site's trap paths shall relabel its past visitors.
 
 8. Filters
 ----------
