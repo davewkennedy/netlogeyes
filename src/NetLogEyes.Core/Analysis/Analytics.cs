@@ -49,6 +49,7 @@ public sealed partial class Analytics
             var all = Totals(new QueryScope
             {
                 SiteId = q.SiteId, FromUtc = q.FromUtc, ToUtc = q.ToUtc, Filters = q.Filters, ForRawLog = q.ForRawLog,
+                TimeZone = q.TimeZone,
             });
             t = t with { BotRequests = all.BotRequests, BotsHidden = true };
         }

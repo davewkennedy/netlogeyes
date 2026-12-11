@@ -19,6 +19,12 @@ public enum FilterField
     Os,
     Device,
     Label,
+    /// <summary>
+    /// A raw-log query (REQUIREMENTS 10.10); the value is the query text,
+    /// see <see cref="RawQuery"/>. Unlike other fields, two Show-only
+    /// queries narrow each other (AND): each is a whole condition already.
+    /// </summary>
+    RawQuery,
 }
 
 /// <summary>Show only matching requests, or hide them.</summary>
@@ -72,7 +78,7 @@ public sealed class FilterDefinition
     [JsonIgnore]
     public bool Enabled { get; set; } = true;
 
-    /// <summary>Same field and value: the identity used to spot conflicts on import.</summary>
+    /// <summary>Same field and value (any case): the same filter, whatever its action or lifetime.</summary>
     public bool SameTarget(FilterDefinition other) =>
         Field == other.Field && string.Equals(Value, other.Value, StringComparison.OrdinalIgnoreCase);
 
@@ -84,9 +90,11 @@ public sealed class FilterDefinition
         FilterField.ReferrerHost => "Referrer site",
         FilterField.ReferrerGroup => "Source",
         FilterField.Os => "OS",
+        FilterField.RawQuery => "Where",
         _ => f.ToString(),
     };
 
-    public override string ToString() =>
-        $"{FieldName(Field)} {(Action == FilterAction.ShowOnly ? "=" : "≠")} {Value}";
+    public override string ToString() => Field == FilterField.RawQuery
+        ? (Action == FilterAction.ShowOnly ? $"Where {Value}" : $"Not ({Value})")
+        : $"{FieldName(Field)} {(Action == FilterAction.ShowOnly ? "=" : "≠")} {Value}";
 }

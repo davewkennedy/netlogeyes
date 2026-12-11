@@ -118,7 +118,7 @@ public static class FilterFile
     private static FilterFileLoad Broken(string what) => new(Array.Empty<FilterDefinition>(),
         $"The filter file can't be used: {what}. Starting with no saved filters; the file was not changed.");
 
-    /// <summary>Why a filter can't be used as written, or null. Also checks imports (FilterImport.Plan).</summary>
+    /// <summary>Why a filter can't be used as written, or null.</summary>
     internal static string? Problem(FilterDefinition? f)
     {
         if (f is null) return "is null; it should be an object like { \"field\": \"Ip\", \"value\": \"192.0.2.1\", ... }";
@@ -138,6 +138,8 @@ public static class FilterFile
         // matches" box, "*113*") is text matching on purpose and is fine.
         if (f.Field == FilterField.Ip && !f.Value.Contains('*') && Analysis.IpRange.Problem(f.Value) is { } ip)
             return "has an IP value that can't be used: " + ip.TrimEnd('.');
+        if (f.Field == FilterField.RawQuery && RawQuery.Parse(f.Value).Error is { } bad)
+            return $"has a query that can't be used: {bad.Message.TrimEnd('.')} (at character {bad.Position + 1})";
         return null;
     }
 

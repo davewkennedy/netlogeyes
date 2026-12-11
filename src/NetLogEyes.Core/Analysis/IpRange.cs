@@ -101,6 +101,30 @@ public sealed class IpRange
 
     private static bool IsV6Prefix(string p) => p.All(c => char.IsAsciiHexDigit(c) || c == ':');
 
+    /// <summary>A single address: its text (as IPAddress writes it).</summary>
+    internal string? Exact => _exact;
+
+    /// <summary>A prefix: its text, without the '*'.</summary>
+    internal string? Prefix => _prefix;
+
+    /// <summary>A CIDR range: the first and last SortKey in it.</summary>
+    internal (byte[] Lo, byte[] Hi)? KeyRange
+    {
+        get
+        {
+            if (_network is null) return null;
+            var lo = (byte[])_network.Clone();
+            var hi = (byte[])_network.Clone();
+            for (int bit = _bits; bit < lo.Length * 8; bit++)
+            {
+                lo[bit / 8] &= (byte)~(0x80 >> (bit % 8));
+                hi[bit / 8] |= (byte)(0x80 >> (bit % 8));
+            }
+            byte family = (byte)(lo.Length == 4 ? 4 : 6);
+            return ([family, .. lo], [family, .. hi]);
+        }
+    }
+
     public bool Contains(string ip)
     {
         if (_exact is not null) return string.Equals(_exact, ip, StringComparison.OrdinalIgnoreCase);

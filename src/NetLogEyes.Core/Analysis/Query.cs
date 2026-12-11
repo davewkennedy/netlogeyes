@@ -22,6 +22,12 @@ public sealed class QueryScope
     /// <summary>True when the raw log is asking, so Raw-log-only filters apply.</summary>
     public bool ForRawLog { get; init; }
 
+    /// <summary>
+    /// The display time zone (REQUIREMENTS 11.4). Dates and times typed in
+    /// a query filter (time >= '2026-11-01') are read in it.
+    /// </summary>
+    public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
+
     /// <summary>The same scope with some settings changed.</summary>
     internal QueryScope With(bool? peopleOnly = null, bool? forRawLog = null,
         IReadOnlyList<FilterDefinition>? filters = null, DateTime? fromUtc = null, DateTime? toUtc = null) => new()
@@ -30,6 +36,7 @@ public sealed class QueryScope
         PeopleOnly = peopleOnly ?? PeopleOnly,
         ForRawLog = forRawLog ?? ForRawLog,
         Filters = filters ?? Filters,
+        TimeZone = TimeZone,
     };
 }
 
@@ -39,10 +46,11 @@ public sealed class QueryScope
 /// loaded into temporary id tables, so any matching rule (CIDR, wildcards)
 /// works without SQL tricks.
 /// </summary>
-internal sealed class FilterSql
+internal sealed partial class FilterSql
 {
     private readonly LogStore _store;
     private int _tmp;
+    private QueryScope _scope = new();
 
     public FilterSql(LogStore store) => _store = store;
 
@@ -67,7 +75,9 @@ internal sealed class FilterSql
         var active = q.Filters.Where(f => f.Enabled && (q.ForRawLog || f.Scope == FilterScope.Everywhere)).ToList();
         // Show-only filters on the same field widen each other (OR); different
         // fields narrow (AND). Hide filters always narrow.
-        foreach (var group in active.Where(f => f.Action == FilterAction.ShowOnly).GroupBy(f => f.Field))
+        _scope = q;
+        foreach (var group in active.Where(f => f.Action == FilterAction.ShowOnly)
+                     .GroupBy(f => f.Field == FilterField.RawQuery ? (object)f : f.Field)) // queries each narrow
             sb.Append(" AND (").Append(string.Join(" OR ", group.Select(f => Condition(f, args)))).Append(')');
         foreach (var f in active.Where(f => f.Action == FilterAction.Hide))
             sb.Append(" AND NOT (").Append(Condition(f, args)).Append(')');
@@ -151,6 +161,13 @@ internal sealed class FilterSql
                 return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match, "os")})";
             case FilterField.Device:
                 return $"r.agent_id IN (SELECT id FROM {IdTable("agents", match, "device")})";
+            case FilterField.RawQuery:
+            {
+                // A query that doesn't parse matches nothing (FilterFile and
+                // the query box keep such queries out; this is the backstop).
+                var parse = RawQuery.Parse(f.Value);
+                return parse.Query is null ? "0" : QuerySql(parse.Query, args);
+            }
             default:
                 return "1";
         }
