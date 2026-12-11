@@ -6,10 +6,30 @@ using NetLogEyes.Core.Parsing;
 namespace NetLogEyes.Core.Storage;
 
 public sealed record SiteInfo(long Id, string Name, IReadOnlyList<string> OwnHosts);
-public sealed record SourceInfo(long Id, long SiteId, string Path, string Format, int Files, long Lines);
+public sealed record SourceInfo(long Id, long SiteId, string Path, string Format, int Files, long Lines)
+{
+    /// <summary>Import new lines automatically while the app is open (5.8.1).</summary>
+    public bool AutoImport { get; init; }
+
+    /// <summary>How the last import of this source went; null = never imported (5.8.6).</summary>
+    public ImportStatus? LastImport { get; init; }
+}
+
+/// <summary>The outcome of a source's last import (REQUIREMENTS 5.8.6).</summary>
+/// <param name="Utc">When it started.</param>
+/// <param name="NewLines">Lines it stored (0 if it failed).</param>
+/// <param name="Error">Why it failed or was incomplete (folder missing, a
+/// file locked, an exception), or null if all went well.</param>
+public sealed record ImportStatus(DateTime Utc, long NewLines, string? Error);
+
 public sealed record ImportProgress(string File, int FileIndex, int FileCount, long NewLines);
 public sealed record ImportResult(int FilesRead, int FilesSkipped, long NewLines, long SkippedLines,
-    int VisitorsUpdated, IReadOnlyList<string> Warnings, TimeSpan Elapsed);
+    int VisitorsUpdated, IReadOnlyList<string> Warnings, TimeSpan Elapsed)
+{
+    /// <summary>What kept the import from being complete (folder missing,
+    /// files locked), or null; the same text goes in ImportStatus.Error.</summary>
+    public string? Problem { get; init; }
+}
 
 /// <summary>
 /// The local database of imported requests. One file, SQLite.
@@ -142,10 +162,10 @@ public sealed partial class LogStore : IDisposable
                 (SELECT COUNT(*) FROM requests r WHERE r.file_id IN (SELECT id FROM files f WHERE f.source_id = s.id))
             FROM sources s WHERE s.site_id = @s ORDER BY s.path
             """, ("@s", siteId));
-        using var r = cmd.ExecuteReader();
-        while (r.Read())
-            list.Add(new SourceInfo(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt64(5)));
-        return list;
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+                list.Add(new SourceInfo(r.GetInt64(0), r.GetInt64(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetInt64(5)));
+        return list.Select(s => s with { AutoImport = GetAutoImport(s.Id), LastImport = GetImportStatus(s.Id) }).ToList();
     }
 
     public void RemoveSource(long sourceId)
@@ -158,6 +178,7 @@ public sealed partial class LogStore : IDisposable
             Exec($"DELETE FROM requests WHERE {lines}", tx, ("@s", sourceId));
             Exec("DELETE FROM files WHERE source_id = @s", tx, ("@s", sourceId));
             Exec("DELETE FROM sources WHERE id = @s", tx, ("@s", sourceId));
+            Exec("DELETE FROM meta WHERE key IN (@a, @b)", tx, ("@a", AutoImportKey(sourceId)), ("@b", ImportStatusKey(sourceId)));
             tx.Commit();
         }
         AfterRemoval(siteId, affected);
@@ -210,7 +231,34 @@ public sealed partial class LogStore : IDisposable
     /// Reads new lines from every log file in the source folder. Lines
     /// already imported are skipped by byte offset, so re-importing is fast.
     /// </summary>
+    /// <remarks>
+    /// Only complete lines are stored: a file the web server is still
+    /// writing may end part-way through a line, and that part is left for
+    /// the next import, which starts at the byte after the last newline
+    /// (REQUIREMENTS 5.8.3). Files are opened sharing read, write and
+    /// delete, so the web server is never blocked; a file another program
+    /// holds locked is skipped with a warning and read next time. Each
+    /// import, manual or automatic, records its outcome for the source
+    /// (<see cref="SourceInfo.LastImport"/>, 5.8.6).
+    /// </remarks>
     public ImportResult Import(long sourceId, IProgress<ImportProgress>? progress = null, CancellationToken ct = default)
+    {
+        var started = DateTime.UtcNow;
+        try
+        {
+            var result = ImportFiles(sourceId, progress, ct);
+            SetImportStatus(sourceId, new ImportStatus(started, result.NewLines, result.Problem));
+            return result;
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            try { SetImportStatus(sourceId, new ImportStatus(started, 0, e.Message)); }
+            catch (Exception) { /* the database itself failed: the first error is the one to see */ }
+            throw;
+        }
+    }
+
+    private ImportResult ImportFiles(long sourceId, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
         var started = DateTime.UtcNow;
         var (siteId, folder, format) = SourceRow(sourceId);
@@ -232,6 +280,7 @@ public sealed partial class LogStore : IDisposable
         var visitors = LoadVisitors(siteId);
         var touched = new HashSet<long>();
         var emptied = new List<long>();
+        var locked = new List<string>();
         long newLines = 0, skippedLines = 0;
         int read = 0, skipped = 0;
 
@@ -254,8 +303,26 @@ public sealed partial class LogStore : IDisposable
             ct.ThrowIfCancellationRequested();
             var path = files[i];
             var name = System.IO.Path.GetFileName(path);
+            FileStream stream;
+            try
+            {
+                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            }
+            catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+            {
+                continue; // gone since the folder was listed (rotated or tidied away)
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                locked.Add(name);
+                warnings.Add($"{name} is locked by another program; it will be read next time ({e.Message})");
+                continue;
+            }
+            using var open = stream;
             var (fileId, position) = FileRow(sourceId, name);
-            long length = new FileInfo(path).Length;
+            // The open file's own length: a folder listing (and FileInfo)
+            // can lag behind a file another program is still writing.
+            long length = stream.Length;
             if (length < position.Offset)
             {
                 warnings.Add($"{name} got shorter since the last import; reading it again from the start");
@@ -276,7 +343,6 @@ public sealed partial class LogStore : IDisposable
             using var tx = _db.BeginTransaction();
             insert.Transaction = tx;
             long fileLines = 0;
-            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             {
                 foreach (var rec in reader.Read(stream, position, w => { skippedLines++; if (warnings.Count < 200) warnings.Add($"{name} {w}"); }))
                 {
@@ -342,7 +408,14 @@ public sealed partial class LogStore : IDisposable
             DetectOwnHosts(siteId);
         }
         if (current) SetRulesVersion(siteId, RulesVersion);
-        return new ImportResult(read, skipped, newLines, skippedLines, updated, warnings, DateTime.UtcNow - started);
+        string? problem = !Directory.Exists(folder) ? $"Folder not found: {folder}"
+            : locked.Count == 1 ? $"{locked[0]} was locked by another program; it will be read next time"
+            : locked.Count > 1 ? $"{locked.Count} files were locked by another program; they will be read next time"
+            : null;
+        return new ImportResult(read, skipped, newLines, skippedLines, updated, warnings, DateTime.UtcNow - started)
+        {
+            Problem = problem,
+        };
     }
 
     private (long SiteId, string Path, string Format) SourceRow(long sourceId)
