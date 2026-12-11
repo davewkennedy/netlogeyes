@@ -117,6 +117,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the q
     Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_SAVED") is not null)   // the saved query checks alone
+{
+    SavedQueryChecks();
+    Console.WriteLine(failures == 0 ? "SAVED QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_NARROW") is not null)   // an IP entry's narrowing checks alone
 {
     NarrowChecks();
@@ -1689,7 +1695,14 @@ void IpChecks()
     WaitFor(() => ips.Detail is { IsRange: true } d2 && d2.MembersText.Contains("addresses seen"));
     Check(ips.Detail?.MembersText.Contains("addresses seen") == true && ips.Detail.Members.Count == 0,
         "a range says how many addresses it saw, and lists them only on request: " + ips.Detail?.MembersText);
-    if (Named("ListMembersButton") is Button listThem) { listThem.BringIntoView(); Pump(ms: 150); ClickOn(listThem); }
+    if (Named("ListMembersButton") is Button listThem)
+    {
+        // Well into view and clear of the job toast: at the window's bottom edge a click can miss.
+        vm.DismissJobCommand.Execute(null);
+        listThem.BringIntoView(new Rect(0, -60, listThem.Bounds.Width, listThem.Bounds.Height + 180));
+        Pump(ms: 300);
+        ClickOn(listThem);
+    }
     WaitFor(() => ips.Detail is { IsRange: true, Members.Count: > 0 });
     var members = ips.Detail?.Members ?? Array.Empty<IpMemberItem>();
     Check(members.Count > 0 && members.All(m => m.Member.Ip.StartsWith("203.0.113.")),
@@ -2230,6 +2243,7 @@ void AlertChecks()
     Pump(vm.RefreshNowAsync(), 300);
     AutoImportChecks();
     NarrowChecks();
+    SavedQueryChecks();
 }
 
 // New log lines for the given addresses, in a new log file in the site's
@@ -2256,6 +2270,113 @@ string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines, string? appendTo = 
     var path = appendTo ?? Path.Combine(folder, $"u_ex{DateTime.UtcNow:yyMMdd}_shots{Guid.NewGuid():N}.log");
     if (appendTo is null) File.WriteAllText(path, text.ToString()); else File.AppendAllText(path, text.ToString());
     return path;
+}
+
+// Saved queries (10.10), by real clicks: Save... keeps the box's query under
+// a name (Enter saves; a bad query says why and saves nothing), Saved lists
+// them, a pick fills the box, Rename and Delete work from the same list.
+void SavedQueryChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Button? RowButton(string name, string query) => InPopup<Button>(b => b.Name == name && b.DataContext is SavedQueryItem s && s.Name == query);
+    var store = vm.SavedQueryStore;
+    if (File.Exists(store.Path)) File.Delete(store.Path);
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Pump(ms: 300);
+    var q = vm.RawLog.QueryBox!;
+    var box = Shown("QueryText") as TextBox;
+    if (box is null) { Check(false, "saved queries: the query box is on screen"); return; }
+
+    void TypeInBox(string text)
+    {
+        ClickOn(box);
+        Press(Key.A, RawInputModifiers.Control);
+        Press(Key.Back);
+        if (text.Length > 0) win.KeyTextInput(text);
+        Pump(ms: 400);
+        q.CloseSuggestions();
+        Pump(ms: 100);
+    }
+    bool SaveAs(string name)
+    {
+        if (Shown("QuerySave") is not Button save) return false;
+        ClickOn(save);
+        var nameBox = InPopup<TextBox>(t => t.Name == "QuerySaveName");
+        if (nameBox is null) return false;
+        ClickOn(nameBox);
+        win.KeyTextInput(name);
+        Pump(ms: 100);
+        Press(Key.Enter);
+        Pump(ms: 300);
+        return true;
+    }
+    IReadOnlyList<SavedQuery> Kept() => store.Load().Queries;
+    string KeptText() => string.Join(" | ", Kept().Select(k => k.Name + " = " + k.Query));
+
+    TypeInBox("status >= 400");
+    bool opened = SaveAs("Errors");
+    Check(opened && Kept().Any(k => k.Name == "Errors" && k.Query == "status >= 400") && InPopup<TextBox>(t => t.Name == "QuerySaveName") is null,
+        "saved queries: Save... and a name keep the box's query (Enter saves and closes): " + KeptText());
+    TypeInBox("page like '/blog/%'");
+    SaveAs("Blog");
+    Check(Kept().Count == 2, "saved queries: a second one: " + KeptText());
+
+    // A broken query is not saved, and the pop-up says why.
+    TypeInBox("status >>");
+    SaveAs("Broken");
+    var hint = InPopup<TextBlock>(t => t.Name == "QuerySaveHint");
+    Check(hint?.Text?.Contains("can't be saved") == true && Kept().Count == 2,
+        "saved queries: a broken query is refused, saying why: " + hint?.Text);
+    CloseMenus();
+
+    // The list: a pick fills the box.
+    TypeInBox("");
+    if (Shown("QuerySaved") is Button saved) ClickOn(saved);
+    var picks = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<Button>()
+        .Where(b => b.Name == "SavedPick" && b.IsEffectivelyVisible).ToList() ?? new();
+    Check(picks.Count == 2, $"saved queries: Saved lists them ({picks.Count})");
+    Shot("65-saved-queries");
+    string chipsBefore = Chips();
+    if (RowButton("SavedPick", "Errors") is { } pick) ClickOn(pick);
+    Check(q.Text == "status >= 400" && InPopup<Button>(b => b.Name == "SavedPick") is null && Chips() == chipsBefore,
+        $"saved queries: a pick fills the box (not applied yet) and the list closes: \"{q.Text}\" [{chipsBefore}] -> [{Chips()}]");
+
+    // Rename, from the same list; a taken name is refused.
+    void RenameTo(string name)
+    {
+        if (InPopup<TextBox>(t => t.Name == "SavedRenameBox") is not { } renameBox) return;
+        ClickOn(renameBox);
+        Press(Key.A, RawInputModifiers.Control);
+        win.KeyTextInput(name);
+        Pump(ms: 100);
+        if (InPopup<Button>(b => b.Name == "SavedRenameOk") is { } ok) ClickOn(ok);
+    }
+    if (Shown("QuerySaved") is Button saved2) ClickOn(saved2);
+    if (RowButton("SavedRename", "Errors") is { } rename) ClickOn(rename);
+    RenameTo("Blog");
+    var problem = InPopup<TextBlock>(t => t.DataContext is SavedQueryItem { HasProblem: true } && t.Text?.Contains("already") == true);
+    Check(problem is not null && Kept().Any(k => k.Name == "Errors"), "saved queries: renaming to a taken name is refused: " + problem?.Text);
+    RenameTo("Errors, all of them");
+    Check(Kept().Any(k => k.Name == "Errors, all of them" && k.Query == "status >= 400") && !Kept().Any(k => k.Name == "Errors")
+          && RowButton("SavedPick", "Errors, all of them") is not null,
+        "saved queries: Rename renames it, in the list too: " + KeptText());
+
+    // Delete.
+    // (A press used to scroll the list sideways under the pointer, losing the click: the list was wider than the flyout allows.)
+    var listScroll = InPopup<ScrollViewer>(s => s.Content is Control c && c.GetVisualDescendants().Any(d => d.Name == "SavedList"));
+    if (RowButton("SavedDelete", "Blog") is { } delete) ClickOn(delete);
+    Check(Kept().Count == 1 && RowButton("SavedPick", "Blog") is null && listScroll?.Offset.X == 0,
+        $"saved queries: Delete forgets it, the list never scrolling sideways: {KeptText()} ({vm.JobStatus}, {listScroll?.Offset})");
+    CloseMenus();
+
+    // Back as it was.
+    if (File.Exists(store.Path)) File.Delete(store.Path);
+    q.Text = "";
+    vm.DismissJobCommand.Execute(null);
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 300);
 }
 
 // An IP entry's overview narrows its own Raw lines, by real clicks: a page,

@@ -23,6 +23,10 @@ public sealed partial class MainViewModel
     /// <summary>The profile files (Core), under the config folder.</summary>
     public FilterProfiles ProfileStore => _profiles ??= new FilterProfiles(AppPaths.ConfigFolder);
 
+    private SavedQueries? _savedQueries;
+    /// <summary>The saved raw-log queries (Core), beside the profiles; shared by every query box.</summary>
+    public SavedQueries SavedQueryStore => _savedQueries ??= new SavedQueries(AppPaths.ConfigFolder);
+
     /// <summary>The active profile (9.3).</summary>
     [ObservableProperty] private string _activeProfile = FilterProfiles.DefaultName;
     partial void OnActiveProfileChanged(string value)

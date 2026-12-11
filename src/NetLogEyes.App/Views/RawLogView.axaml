@@ -240,6 +240,76 @@
               </Flyout>
             </Button.Flyout>
           </Button>
+          <!-- Saved queries: pick one to fill the box; rename or delete them here too. -->
+          <Button x:Name="QuerySaved" DockPanel.Dock="Right" Content="Saved ▾" Margin="6,0,0,0"
+                  ToolTip.Tip="Your saved queries: pick one to put it in the box">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight" Opening="SavedOpening">
+                <!-- Narrower than the flyout's own limit, or it scrolls sideways when a button takes focus. -->
+                <StackPanel Width="420" Spacing="6">
+                  <TextBlock Classes="h" Margin="0" Text="Saved queries"/>
+                  <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding NoSaved}"
+                             Text="None yet. Type a query, then Save... to keep it under a name."/>
+                  <TextBlock x:Name="SavedMessageText" Text="{Binding SavedMessage}" IsVisible="{Binding HasSavedMessage}"
+                             TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource WarnFgBrush}"/>
+                  <ScrollViewer MaxHeight="360">
+                    <ItemsControl x:Name="SavedList" ItemsSource="{Binding Saved}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:SavedQueryItem">
+                          <StackPanel Margin="0,2">
+                            <Grid ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding NotRenaming}">
+                              <Button x:Name="SavedPick" Classes="savedpick" Command="{Binding PickCommand}" Background="Transparent"
+                                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="6,3"
+                                      ToolTip.Tip="{Binding Text}">
+                                <StackPanel>
+                                  <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                                  <TextBlock Classes="mono" Text="{Binding Text}" FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                                             TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
+                              </Button>
+                              <Button x:Name="SavedRename" Grid.Column="1" Content="Rename" Padding="8,1" Margin="6,0,0,0" VerticalAlignment="Center"
+                                      Command="{Binding StartRenameCommand}"/>
+                              <Button x:Name="SavedDelete" Grid.Column="2" Content="Delete" Padding="8,1" Margin="6,0,0,0" VerticalAlignment="Center"
+                                      Command="{Binding DeleteCommand}" ToolTip.Tip="Forget this saved query (filters already applied stay)"/>
+                            </Grid>
+                            <StackPanel IsVisible="{Binding Renaming}" Spacing="4">
+                              <DockPanel>
+                                <Button x:Name="SavedRenameCancel" DockPanel.Dock="Right" Content="Cancel" Padding="8,1" Margin="6,0,0,0"
+                                        Command="{Binding CancelRenameCommand}"/>
+                                <Button x:Name="SavedRenameOk" DockPanel.Dock="Right" Content="Rename" Padding="8,1" Margin="6,0,0,0"
+                                        Command="{Binding RenameCommand}"/>
+                                <TextBox x:Name="SavedRenameBox" Text="{Binding NewName}" MaxLength="100"/>
+                              </DockPanel>
+                              <TextBlock Text="{Binding Problem}" IsVisible="{Binding HasProblem}" FontSize="11" TextWrapping="Wrap"
+                                         Foreground="{DynamicResource WarnFgBrush}"/>
+                            </StackPanel>
+                          </StackPanel>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
+          <Button x:Name="QuerySave" DockPanel.Dock="Right" Content="Save..." Margin="6,0,0,0"
+                  ToolTip.Tip="Keep the query in the box under a name">
+            <Button.Flyout>
+              <Flyout Placement="BottomEdgeAlignedRight" Opening="SaveOpening">
+                <StackPanel Width="340" Spacing="6">
+                  <TextBlock Classes="h" Margin="0" Text="Save this query as"/>
+                  <TextBlock Classes="mono" Text="{Binding Text}" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"/>
+                  <DockPanel>
+                    <Button x:Name="QuerySaveOk" DockPanel.Dock="Right" Content="Save" Margin="6,0,0,0" Click="SaveClick"/>
+                    <TextBox x:Name="QuerySaveName" Text="{Binding SaveName}" Watermark="A name, e.g. Errors from people" MaxLength="100"
+                             KeyDown="SaveNameKey"/>
+                  </DockPanel>
+                  <TextBlock x:Name="QuerySaveHint" Text="{Binding SaveHint}" IsVisible="{Binding HasSaveHint}" FontSize="11" TextWrapping="Wrap"
+                             Foreground="{DynamicResource WarnFgBrush}"/>
+                </StackPanel>
+              </Flyout>
+            </Button.Flyout>
+          </Button>
           <Button x:Name="QueryApply" DockPanel.Dock="Right" Content="Apply" Command="{Binding ApplyCommand}" Margin="6,0,0,0"
                   ToolTip.Tip="Show only the lines that match (Enter)"/>
           <Panel>
