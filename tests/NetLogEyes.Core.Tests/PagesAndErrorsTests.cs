@@ -91,6 +91,38 @@ public class PagesAndErrorsTests : IClassFixture<ImportedFixture>
     }
 
     [Fact]
+    public void A_page_that_also_worked_is_a_one_off_not_a_broken_link()
+    {
+        var worked = _rows.Where(r => r.Status is >= 200 and < 400).Select(r => r.Page).ToHashSet();
+        var expected = _rows
+            .Where(r => r.Status == 404 && (r.Referrer ?? "").StartsWith("https://example.com/", StringComparison.Ordinal))
+            .GroupBy(r => (r.Page, Referrer: r.Referrer!))
+            .Select(g => (g.Key.Page, g.Key.Referrer, Count: (long)g.Count(), Flaky: worked.Contains(g.Key.Page)))
+            .OrderBy(x => x.Page, StringComparer.Ordinal).ThenBy(x => x.Referrer, StringComparer.Ordinal)
+            .ToList();
+        Assert.Contains(expected, x => x.Flaky);   // the fixture has both kinds
+        Assert.Contains(expected, x => !x.Flaky);
+
+        static List<(string, string, long, bool)> Sorted(IEnumerable<BrokenLink> links) => links
+            .Select(l => (l.Page, l.FromPage, l.Count, l.Flaky))
+            .OrderBy(x => x.Page, StringComparer.Ordinal).ThenBy(x => x.FromPage, StringComparer.Ordinal).ToList();
+
+        Assert.Equal(expected.Where(x => !x.Flaky).ToList(), Sorted(_a.BrokenLinks(_fx.Scope(), 1000)));
+        Assert.Equal(expected, Sorted(_a.BrokenLinks(_fx.Scope(), 1000, includeFlaky: true)));
+        // Filters don't decide whether a page worked: hiding the 200s
+        // doesn't turn a one-off into a broken link.
+        var oneOff = expected.First(x => x.Flaky);
+        var no200 = new FilterDefinition { Field = FilterField.Status, Value = "200", Action = FilterAction.Hide };
+        Assert.DoesNotContain(_a.BrokenLinks(_fx.Scope(false, no200), 1000), l => l.Page == oneOff.Page);
+
+        // The scope's dates do: in a second where it only failed, it's broken.
+        var when = _rows.First(r => r.Status == 404 && r.Page == oneOff.Page && r.Referrer == oneOff.Referrer).TimestampUtc;
+        Assert.DoesNotContain(_rows, r => r.Page == oneOff.Page && r.TimestampUtc == when && r.Status is >= 200 and < 400);
+        var second = new QueryScope { SiteId = _fx.Site.Id, FromUtc = when, ToUtc = when.AddSeconds(1) };
+        Assert.Contains(_a.BrokenLinks(second, 1000), l => l.Page == oneOff.Page && !l.Flaky);
+    }
+
+    [Fact]
     public void Server_errors_by_page()
     {
         var rows = _a.ServerErrors(_fx.Scope(), 100);
