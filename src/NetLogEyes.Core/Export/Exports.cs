@@ -5,7 +5,9 @@ using MigraDoc.DocumentObjectModel.Tables;
 using MigraDoc.Rendering;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Storage;
+using PdfSharp.Drawing;
 using PdfSharp.Fonts;
+using PdfSharp.Pdf;
 
 namespace NetLogEyes.Core.Export;
 
@@ -245,21 +247,54 @@ public static class PdfExport
     /// <remarks>
     /// Built with MigraDoc (PDFsharp 6.2, MIT) in the Inter font, which is
     /// embedded in this library and in each PDF, so no system font is
-    /// needed. Table headings repeat on every page a table spans; each page
-    /// has the site and page numbers at the foot. Very long cell text (a
+    /// needed. A panel that fits on a page is never split: it starts a new
+    /// page when the space left is too short (12.7.1, see Layout). Table
+    /// headings repeat on every page a table spans, and such a page says
+    /// "Title (continued)" at its top; each page has the site and page
+    /// numbers at the foot. Very long cell text (a
     /// user agent, say) is shortened with "…" to fit its column: the PDF is
     /// a report, and the CSV export has every character.
     /// </remarks>
     public static void Write(PdfReport report, Stream output)
     {
+        var pdf = Render(report, out _);
+        pdf.Info.Title = report.Title;
+        pdf.Info.Creator = "NetLogEyes";
+        pdf.Save(output, false);
+    }
+
+    /// <summary>Builds, lays out (12.7.1) and renders; <paramref name="pdf"/>
+    /// may be supplied so a test can listen to its render events.</summary>
+    internal static PdfDocument Render(PdfReport report, out IReadOnlyList<PanelSpan> spans, PdfDocument? pdf = null)
+    {
         InterFontResolver.Install();
         var doc = Build(report);
-        var renderer = new PdfDocumentRenderer { Document = doc };
+        var layout = Layout(doc, out spans, out _);
+        var renderer = new PdfDocumentRenderer { Document = doc, DocumentRenderer = layout };
+        if (pdf is not null) renderer.PdfDocument = pdf;
         renderer.RenderDocument();
-        renderer.PdfDocument.Info.Title = report.Title;
-        renderer.PdfDocument.Info.Creator = "NetLogEyes";
-        renderer.PdfDocument.Save(output, false);
+        Continued(renderer.PdfDocument, doc.LastSection!.PageSetup, spans);
+        return renderer.PdfDocument;
     }
+
+    // A panel that runs onto later pages says so in the top margin of each:
+    // "Top pages (continued)". It is drawn after layout, so it moves nothing.
+    private static void Continued(PdfDocument pdf, PageSetup setup, IReadOnlyList<PanelSpan> spans)
+    {
+        var font = new XFont(InterFontResolver.Family, 7.5);
+        var brush = new XSolidBrush(XColor.FromArgb((int)Muted.R, (int)Muted.G, (int)Muted.B));
+        foreach (var (page, text) in ContinuedLabels(spans))
+        {
+            if (page > pdf.PageCount) continue;
+            using var g = XGraphics.FromPdfPage(pdf.Pages[page - 1], XGraphicsPdfPageOptions.Append);
+            g.DrawString(text, font, brush, setup.LeftMargin.Point, setup.TopMargin.Point - Unit.FromCentimeter(0.6).Point);
+        }
+    }
+
+    /// <summary>(page, "Title (continued)") for each page a panel runs onto.</summary>
+    internal static IEnumerable<(int Page, string Text)> ContinuedLabels(IReadOnlyList<PanelSpan> spans) =>
+        spans.SelectMany(s => Enumerable.Range(s.FirstPage + 1, s.LastPage - s.FirstPage)
+            .Select(p => (p, s.Tag.Title + " (continued)")));
 
     // Light, quiet colours: dark grey text, one blue accent, pale rules.
     private static readonly Color Ink = new(0x22, 0x26, 0x2E);
@@ -316,9 +351,111 @@ public static class PdfExport
         // The cover is a page of its own; the panels then flow on from
         // page 2, each heading kept with what follows it.
         if (report.Panels.Count > 0) section.AddPageBreak();
-        foreach (var panel in report.Panels)
-            Panel(section, panel, contentWidth);
+        for (int i = 0; i < report.Panels.Count; i++)
+        {
+            // Every element of a panel carries the same tag, so Layout can
+            // find where each panel landed (12.7.1).
+            int first = section.Elements.Count;
+            Panel(section, report.Panels[i], contentWidth);
+            var tag = new PanelTag(i, report.Panels[i].Title, (Paragraph)section.Elements[first]!);
+            for (int k = first; k < section.Elements.Count; k++) section.Elements[k]!.Tag = tag;
+        }
         return doc;
+    }
+
+    /// <summary>Marks the elements of one panel; Heading is its title paragraph.</summary>
+    internal sealed record PanelTag(int Index, string Title, Paragraph Heading);
+
+    /// <summary>Where a panel landed: its first and last page, the height it
+    /// took (summed over its pages), and whether it starts a page.</summary>
+    internal sealed record PanelSpan(PanelTag Tag, int FirstPage, int LastPage, double Height, bool StartsPage)
+    {
+        public bool Split => LastPage > FirstPage;
+    }
+
+    // Room the height estimate may run over and still be tried: it counts
+    // the repeated table heading row on each later page and the heading's
+    // space above, which a fresh page may not need. A wrong guess costs
+    // one extra pass, never a wrong page (the move is checked).
+    private const double Slack = 36;
+
+    /// <summary>
+    /// Lays the document out so that a panel that fits on one page is not
+    /// split (12.7.1): any panel that spans pages, but would fit on one, gets
+    /// a page break before its heading. One panel is moved per pass, in
+    /// order, since a move shifts everything after it; the move is then
+    /// checked, and taken back if the panel still splits (it was taller
+    /// than a page after all, so it starts where it falls). Each panel is
+    /// moved at most once, so the passes are bounded by the panels.
+    /// </summary>
+    internal static DocumentRenderer Layout(Document doc, out IReadOnlyList<PanelSpan> spans, out int passes)
+    {
+        var setup = doc.LastSection!.PageSetup;
+        double room = setup.PageHeight.Point - setup.TopMargin.Point - setup.BottomMargin.Point;
+        int from = 0;
+        passes = 0;
+        while (true)
+        {
+            var dr = new DocumentRenderer(doc);
+            dr.PrepareDocument();
+            passes++;
+            spans = Spans(dr);
+            bool changed = false;
+            foreach (var s in spans)
+            {
+                if (s.Tag.Index < from) continue;
+                var format = s.Tag.Heading.Format;
+                if (format.PageBreakBefore)
+                {
+                    // Moved last pass: keep the move only if it worked.
+                    if (!s.Split) continue;
+                    format.PageBreakBefore = false;
+                    from = s.Tag.Index + 1;
+                    changed = true;
+                    break;
+                }
+                if (!s.Split || s.StartsPage || s.Height > room + Slack) continue;
+                format.PageBreakBefore = true;
+                from = s.Tag.Index;
+                changed = true;
+                break;
+            }
+            if (!changed) return dr;
+        }
+    }
+
+    internal static IReadOnlyList<PanelSpan> Spans(DocumentRenderer dr)
+    {
+        var first = new Dictionary<PanelTag, int>();
+        var last = new Dictionary<PanelTag, int>();
+        var height = new Dictionary<PanelTag, double>();
+        var startsPage = new HashSet<PanelTag>();
+        int pages = dr.FormattedDocument!.PageCount;
+        for (int p = 1; p <= pages; p++)
+        {
+            bool any = false;
+            var top = new Dictionary<PanelTag, double>();
+            var bottom = new Dictionary<PanelTag, double>();
+            foreach (var info in dr.GetRenderInfoFromPage(p) ?? [])
+            {
+                if (info.DocumentObject is PageBreak) continue;
+                var tag = info.DocumentObject?.Tag as PanelTag;
+                if (tag is not null && !any && ReferenceEquals(info.DocumentObject, tag.Heading)) startsPage.Add(tag);
+                any = true;
+                if (tag is null) continue;
+                var li = info.LayoutInfo;
+                double y0 = li.ContentArea.Y.Point;
+                double y1 = li.ContentArea.Y.Point + li.ContentArea.Height.Point;
+                top[tag] = top.TryGetValue(tag, out var t) ? Math.Min(t, y0) : y0;
+                bottom[tag] = bottom.TryGetValue(tag, out var b) ? Math.Max(b, y1) : y1;
+                first.TryAdd(tag, p);
+                last[tag] = p;
+            }
+            foreach (var (tag, y0) in top)
+                height[tag] = height.GetValueOrDefault(tag) + bottom[tag] - y0;
+        }
+        return first.Keys.OrderBy(t => t.Index)
+            .Select(t => new PanelSpan(t, first[t], last[t], height[t], startsPage.Contains(t))).ToList();
     }
 
     private static void Cover(Section section, PdfReport report, double width)
