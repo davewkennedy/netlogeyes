@@ -1,4 +1,3 @@
-#pragma warning disable CS0618 // FilterImport is obsolete but still tested until it is removed.
 using System.Text;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
@@ -107,28 +106,6 @@ public class IpFilterValueTests
     [InlineData("*113*")] // the raw log's text match
     public void Usable_addresses_still_load(string value) =>
         Assert.Null(FilterFile.Parse(Json(value)).Error);
-
-    [Fact]
-    public void Import_leaves_out_unusable_items_and_counts_the_rest()
-    {
-        FilterDefinition F(FilterField field, string value, FilterLifetime life = FilterLifetime.AlwaysOn) =>
-            new() { Field = field, Value = value, Lifetime = life };
-        var imported = new[]
-        {
-            F(FilterField.Ip, "198.51.100"),                         // unusable
-            F(FilterField.Ip, "198.51.100."),                        // new
-            F(FilterField.Ip, " 198.51.100. "),                      // repeat: ignored
-            F(FilterField.Page, "/x/", FilterLifetime.Session),      // session: ignored
-            F(FilterField.Page, " "),                                // unusable
-        };
-        var plan = FilterImport.Plan(Array.Empty<FilterDefinition>(), imported);
-        Assert.Equal(new[] { "198.51.100." }, plan.New.Select(f => f.Value));
-        Assert.Equal(2, plan.Ignored);
-        Assert.Equal(2, plan.Invalid.Count);
-        Assert.StartsWith("Filter 1 has an IP value", plan.Invalid[0]);
-        Assert.Contains("\"198.51.100.\"", plan.Invalid[0]);
-        Assert.StartsWith("Filter 5 has an empty value", plan.Invalid[1]);
-    }
 
     [Fact]
     public void Hint_text_matches_the_exclude_box()

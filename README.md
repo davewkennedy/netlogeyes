@@ -24,14 +24,22 @@ never leave your computer.
   empty space to clear the filters; **Undo** (or Ctrl+Z) brings them
   back.
 - Filters can last for this session, be **Always On**, or be saved
-  **On Demand**, and apply everywhere or to the raw log only. Saved
-  filters live in one plain JSON file. If an entry in it can't be read,
-  the rest still load, the app says which entry and why, and it leaves
-  the file alone until you fix it.
+  **On Demand**, and apply everywhere or to the raw log only.
+- **Filter profiles**: named sets of saved filters (one plain JSON file
+  each), switched in one step from the filter bar, plus an **All
+  profiles** set that always applies. Each site remembers its profile.
+  Import a filter file as a new profile, export one, rename, duplicate
+  or delete them on the Filters screen. If an entry in a file can't be
+  read, the rest still load, the app says which entry and why, and it
+  leaves that file alone until you fix it.
 - Exclude your own addresses so your visits never count; pick yours from
   the most recent visitors, with no network lookup.
 - **Audience**: visits by hour and weekday, new against returning
   visitors, landing pages, browser versions, errors.
+- **Pages & referrers**: top, landing and exit pages, referring sites
+  and pages, search terms, and one page close up.
+- **Errors**: errors per day, status codes, broken links on your own
+  pages, server errors, and missing pages people asked for.
 - **Bots**: who is crawling, why each visitor got its label, and a list
   of every visitor you can override.
 - **Raw log**: every line, Excel-style column filters, a from/to time
@@ -45,8 +53,6 @@ never leave your computer.
   PDF and CSV exports have their own Mask box. Masking changes only what
   is shown or exported: filters, the database and your log files keep
   the full address, and text you type yourself is not masked.
-- Export saved filters to a file and import them on another computer;
-  you see every difference before anything changes.
 - Settings: dark, light or match the system theme; local time, UTC or
   any time zone; where new filters apply; the scope each run starts
   with. Settings are saved as you change them.

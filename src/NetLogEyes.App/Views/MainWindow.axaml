@@ -33,11 +33,13 @@
                   Command="{Binding ShowBotsCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsRawLog}" Content="Raw log"
                   Command="{Binding ShowRawLogCommand}"/>
-          <Button Classes="nav" Classes.on="{Binding IsSources}" Content="Log sources"
-                  Command="{Binding ShowSourcesCommand}"/>
         </StackPanel>
         <!-- Theme and time zone moved to Settings (REQUIREMENTS 11). -->
         <StackPanel DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Spacing="4">
+          <Button Classes="nav" Classes.on="{Binding IsFilters}" Content="Filters"
+                  Command="{Binding ShowFiltersCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsSources}" Content="Log sources"
+                  Command="{Binding ShowSourcesCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsSettings}" Content="Settings"
                   Command="{Binding ShowSettingsCommand}"/>
         </StackPanel>
@@ -96,11 +98,23 @@
       <!-- Recheck after a rules change (Core LogStore.Recheck): the numbers below may still be the old ones. -->
       <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
               Margin="0,0,0,8" IsVisible="{Binding RecheckText, Converter={x:Static ObjectConverters.IsNotNull}}">
-        <StackPanel Orientation="Horizontal" Spacing="10">
-          <ProgressBar IsIndeterminate="True" Width="80" VerticalAlignment="Center"/>
-          <TextBlock Text="{Binding RecheckText}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+        <DockPanel>
+          <ProgressBar DockPanel.Dock="Left" IsIndeterminate="True" Width="80" MinWidth="80" Margin="0,0,10,0" VerticalAlignment="Center"/>
+          <TextBlock x:Name="RecheckBannerText" Text="{Binding RecheckText}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
                      VerticalAlignment="Center"/>
-        </StackPanel>
+        </DockPanel>
+      </Border>
+      <!-- What the last recheck warns about (short disk space, say): Recheck now runs it again. -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
+              Margin="0,0,0,8" IsVisible="{Binding RecheckWarning, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="✕" Padding="6,2" Margin="6,0,0,0" Background="Transparent"
+                  Command="{Binding DismissRecheckWarningCommand}" ToolTip.Tip="Hide this message" VerticalAlignment="Center"/>
+          <Button DockPanel.Dock="Right" Content="Recheck now" Command="{Binding RecheckNowCommand}" IsEnabled="{Binding !Busy}"
+                  Margin="10,0,0,0" VerticalAlignment="Center"/>
+          <TextBlock Text="{Binding RecheckWarning}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+                     VerticalAlignment="Center"/>
+        </DockPanel>
       </Border>
 
       <!-- Filter bar -->
@@ -116,6 +130,16 @@
             <Button Content="Undo" Padding="8,2" Command="{Binding UndoClearCommand}" ToolTip.Tip="Ctrl+Z"/>
           </StackPanel>
         </Border>
+        <!-- The active filter profile: switch in one step (REQUIREMENTS 9.4) -->
+        <ComboBox x:Name="ProfilePicker" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,10,0" MinWidth="130"
+                  ItemsSource="{Binding ProfileChoices}" SelectedItem="{Binding SelectedProfileChoice}"
+                  ToolTip.Tip="The active filter profile: its saved filters apply, with All profiles' and this session's">
+          <ComboBox.ItemTemplate>
+            <DataTemplate DataType="vm:ProfileChoice">
+              <TextBlock Text="{Binding Text}" Classes.muted="{Binding IsManage}"/>
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
         <TextBlock DockPanel.Dock="Left" Classes="muted" Text="Filters" Margin="0,4,10,0" VerticalAlignment="Top"/>
         <!-- The raw log's own time range (10.9.6): a session filter on this screen only. -->
         <Border DockPanel.Dock="Left" Classes="chip show" VerticalAlignment="Top" IsVisible="{Binding ShowTimeChip}" PointerPressed="TimeChip_Pressed"
@@ -144,8 +168,11 @@
                     <ContextMenu>
                       <MenuItem Header="Turn on / off" Command="{Binding ToggleCommand}"/>
                       <Separator/>
-                      <MenuItem Header="Save as Always On" Command="{Binding MakeAlwaysOnCommand}" IsVisible="{Binding CanMakeAlwaysOn}"/>
-                      <MenuItem Header="Save as On Demand" Command="{Binding MakeOnDemandCommand}" IsVisible="{Binding CanMakeOnDemand}"/>
+                      <MenuItem Header="{Binding SaveAlwaysOnText}" Command="{Binding MakeAlwaysOnCommand}" IsVisible="{Binding CanMakeAlwaysOn}"/>
+                      <MenuItem Header="{Binding SaveOnDemandText}" Command="{Binding MakeOnDemandCommand}" IsVisible="{Binding CanMakeOnDemand}"/>
+                      <MenuItem Header="Save as Always On in All profiles" Command="{Binding MakeAlwaysOnAllCommand}" IsVisible="{Binding IsSession}"/>
+                      <MenuItem Header="Move to All profiles" Command="{Binding MoveToAllProfilesCommand}" IsVisible="{Binding InProfile}"/>
+                      <MenuItem Header="{Binding MoveToProfileText}" Command="{Binding MoveToProfileCommand}" IsVisible="{Binding InAllProfiles}"/>
                       <MenuItem Header="Keep for this session only (remove from saved)" Command="{Binding MakeSessionCommand}" IsVisible="{Binding IsSaved}"/>
                       <Separator/>
                       <MenuItem Header="Apply in the raw log only" Command="{Binding ScopeRawLogOnlyCommand}" IsVisible="{Binding !IsRawLogOnly}"/>
@@ -298,6 +325,8 @@
                        ToolTip.Tip="Leave empty to add to the current site. Type a name to add to another site, or start a new one."/>
               <Button Content="Add folder..." Click="AddFolder_Click" IsEnabled="{Binding !Busy}"/>
               <Button Content="Import new lines" Command="{Binding ImportAllCommand}" IsEnabled="{Binding !Busy}"/>
+              <Button Content="Recheck now" Command="{Binding RecheckNowCommand}" IsEnabled="{Binding !Busy}"
+                      ToolTip.Tip="Run this site's data through bot detection again"/>
               <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding Busy}" VerticalAlignment="Center"/>
             </StackPanel>
             <TextBlock Classes="muted" Text="{Binding ImportText}" TextWrapping="Wrap"/>
@@ -308,7 +337,7 @@
           <StackPanel Spacing="10">
             <TextBlock Classes="h" Text="Excluded addresses"/>
             <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Your own computers and anything else you never want counted. Saved as Always On filters; untick one in the filter bar to include it for this session."/>
+                       Text="Your own computers and anything else you never want counted. Saved as Always On filters in All profiles, so they apply whichever profile is active; untick one in the filter bar to include it for this session. Other saved filters are on the Filters screen."/>
             <ItemsControl ItemsSource="{Binding ExcludedAddresses}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:FilterChip">
@@ -366,42 +395,13 @@
           </StackPanel>
         </Border>
 
-        <!-- Saved filters: list, delete, export and import (REQUIREMENTS 9.5-9.14) -->
-        <Border Classes="panel">
-          <StackPanel Spacing="10">
-            <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
-                <Button Content="Import..." Command="{Binding Import.ImportCommand}"
-                        ToolTip.Tip="Bring in filters from another computer; you see what would change first"/>
-                <Button Content="Export..." Command="{Binding Import.ExportCommand}"
-                        ToolTip.Tip="Copy your saved filters to a file"/>
-              </StackPanel>
-              <TextBlock Classes="h" Text="Saved filters" VerticalAlignment="Center"/>
-            </DockPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Always On filters apply every time the app starts; On Demand ones are kept but start off. Session filters aren't saved."/>
-            <TextBlock Classes="muted" Text="None yet. Right-click a chip in the filter bar to save it."
-                       IsVisible="{Binding !HasSavedFilters}"/>
-            <ItemsControl ItemsSource="{Binding SavedFilters}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:FilterChip">
-                  <Border Classes="row" Padding="6,3" CornerRadius="4">
-                    <Grid ColumnDefinitions="*,Auto,Auto">
-                      <TextBlock Text="{Binding Text}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
-                                 TextTrimming="CharacterEllipsis"/>
-                      <TextBlock Grid.Column="1" Classes="muted" Text="{Binding LifetimeText}" VerticalAlignment="Center" Margin="12,0"/>
-                      <Button Grid.Column="2" Content="Delete" Command="{Binding RemoveCommand}"/>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Text="{Binding Import.Message}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
-                       IsVisible="{Binding Import.Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-          </StackPanel>
-        </Border>
       </StackPanel>
     </ScrollViewer>
+
+    <!-- Filters: profiles and saved filters (REQUIREMENTS 9) -->
+    <Panel Grid.Column="1" IsVisible="{Binding IsFilters}" Margin="24,18">
+      <v:FiltersView x:Name="FiltersPage" DataContext="{Binding FiltersScreen}"/>
+    </Panel>
 
     <!-- Settings -->
     <Panel Grid.Column="1" IsVisible="{Binding IsSettings}">
@@ -428,9 +428,6 @@
     <!-- Dialogs -->
     <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding Pdf.IsOpen}">
       <v:PdfExportView DataContext="{Binding Pdf}"/>
-    </Border>
-    <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding Import.IsOpen}">
-      <v:FilterImportView DataContext="{Binding Import}"/>
     </Border>
     <!-- Raw log CSV export (REQUIREMENTS 12.8-12.10) -->
     <Border Grid.ColumnSpan="2" Classes="overlay" Background="#99000000" KeyboardNavigation.TabNavigation="Cycle" IsVisible="{Binding RawLog.CsvOpen}">

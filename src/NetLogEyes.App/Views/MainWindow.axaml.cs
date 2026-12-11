@@ -68,7 +68,6 @@ public partial class MainWindow : Window
         {
             if (vm.Confirm is not null) vm.ConfirmNoCommand.Execute(null);
             else if (vm.RawLog.CsvOpen) vm.RawLog.CloseCsvCommand.Execute(null);
-            else if (vm.Import.IsOpen) vm.Import.CancelCommand.Execute(null);
             else if (vm.Pdf.IsOpen) vm.Pdf.CancelCommand.Execute(null);
             else return;   // flyouts and menus close themselves
             e.Handled = true;

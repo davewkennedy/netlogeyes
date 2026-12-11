@@ -49,7 +49,8 @@ public sealed record StatusItem(string Status, string Class, long Requests, long
 }
 
 /// <summary>A link on the site to a missing page. Page and FromPage are as shown (masked when Mask IP addresses is on).</summary>
-public sealed record BrokenLinkItem(string Page, string FromPage, long Count, string LastSeen, RowFilter Filter) : IFilterableRow
+public sealed record BrokenLinkItem(string Page, string FromPage, long Count, string LastSeen, RowFilter Filter,
+    bool Flaky = false) : IFilterableRow
 {
     public string CountText => Count.ToString("N0");
 }
@@ -89,6 +90,13 @@ public sealed partial class ErrorsViewModel : ObservableObject
 
     public TableState Statuses { get; } = new("Nothing in this range.");
     public TableState BrokenLinks { get; } = new("No broken links on the site in this range.");
+
+    /// <summary>
+    /// Also list one-off 404s: pages that answered 404 from an own page but
+    /// worked other times (Core's Flaky). Off by default: they aren't broken links.
+    /// </summary>
+    [ObservableProperty] private bool _showOneOff;
+    partial void OnShowOneOffChanged(bool value) => _main.Refresh();
     public TableState ServerErrors { get; } = new("No server errors (5xx) in this range.");
     public TableState NotFound { get; } = new("No one asked for a missing page in this range.");
 
@@ -100,14 +108,15 @@ public sealed partial class ErrorsViewModel : ObservableObject
     public async Task RefreshAsync(ScopeInfo info)
     {
         int version = ++_version;
+        bool flaky = ShowOneOff;
         var q = info.Scope;
         var qPage = info.Facet(FilterField.Page);
         await Task.WhenAll(
             LoadAsync(version, d => Panel.Try(() => d.Analytics.StatusBreakdown(info.Facet(FilterField.Status))), ShowStatuses),
             LoadAsync(version, d => Panel.Try(() => d.Analytics.ErrorsPerDay(q, info.Zone, info.FirstDay, info.LastDay)), ShowDays),
-            LoadAsync(version, d => Panel.Try(() => d.Analytics.BrokenLinks(qPage, 25)), r => BrokenLinks.Set(r, b =>
+            LoadAsync(version, d => Panel.Try(() => d.Analytics.BrokenLinks(qPage, 25, flaky)), r => BrokenLinks.Set(r, b =>
                 new BrokenLinkItem(_main.Display(FilterField.Page, b.Page), _main.Display(FilterField.Page, b.FromPage), b.Count,
-                    When(b.LastSeenUtc, info.Zone), _main.Row((FilterField.Page, b.Page)).WithSeeLines(_main)))),
+                    When(b.LastSeenUtc, info.Zone), _main.Row((FilterField.Page, b.Page)).WithSeeLines(_main), b.Flaky))),
             LoadAsync(version, d => Panel.Try(() => d.Analytics.ServerErrors(qPage, 25)), r => ServerErrors.Set(r, s =>
                 new ServerErrorItem(_main.Display(FilterField.Page, s.Page), s.Count, When(s.LastSeenUtc, info.Zone),
                     s.CommonStatus, s.TopAgent, VisitorLabels.Display(s.TopLabel),

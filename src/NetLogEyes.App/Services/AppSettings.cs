@@ -32,6 +32,9 @@ public sealed class AppSettings
     /// <summary>New filters apply to the raw log only (else everywhere, the default; 8.7.2, 8.7.3).</summary>
     public bool NewFiltersRawLogOnly { get; set; }
 
+    /// <summary>The active filter profile of each site, by site name (REQUIREMENTS 9.7).</summary>
+    public Dictionary<string, string>? Profiles { get; set; }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static AppSettings Load(string path)

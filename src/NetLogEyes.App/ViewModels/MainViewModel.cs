@@ -40,7 +40,7 @@ public sealed partial class MainViewModel : ObservableObject
         Bots = new BotsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         Pdf = new PdfExportViewModel(this, data);
-        Import = new FilterImportViewModel(this);
+        FiltersScreen = new FiltersViewModel(this);
         Settings = new SettingsViewModel(this);
         ApplyTheme();
     }
@@ -51,7 +51,8 @@ public sealed partial class MainViewModel : ObservableObject
     public BotsViewModel Bots { get; }
     public RawLogViewModel RawLog { get; }
     public PdfExportViewModel Pdf { get; }
-    public FilterImportViewModel Import { get; }
+    /// <summary>The Filters screen: profiles and saved filters (REQUIREMENTS 9).</summary>
+    public FiltersViewModel FiltersScreen { get; }
     public SettingsViewModel Settings { get; }
 
     /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
@@ -63,13 +64,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", ErrorsPage = "Errors",
         BotsPage = "Bots",
-        RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings";
+        RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters";
     private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsRawLog),
-        nameof(IsSources), nameof(IsSettings), nameof(IsDataPage), nameof(CanExportPdf),
+        nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
 
@@ -81,8 +82,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
     public bool IsSettings => Page == SettingsPage;
+    public bool IsFilters => Page == FiltersPage;
     /// <summary>Pages that share the top bar and filter chips.</summary>
-    public bool IsDataPage => !IsSources && !IsSettings;
+    public bool IsDataPage => !IsSources && !IsSettings && !IsFilters;
 
     [RelayCommand] private void ShowOverview() => Page = OverviewPage;
     [RelayCommand] private void ShowAudience() => Page = AudiencePage;
@@ -92,11 +94,13 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
     [RelayCommand] private void ShowSettings() => Page = SettingsPage;
+    [RelayCommand] private void ShowFilters() => Page = FiltersPage;
 
     partial void OnPageChanged(string value)
     {
         // Screens refresh when shown; ones changed while hidden catch up now.
         if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion);
+        if (value == FiltersPage) FiltersScreen?.Shown();
     }
 
     // -------------------------------------------------------------- display
@@ -173,6 +177,7 @@ public sealed partial class MainViewModel : ObservableObject
         RawLog?.MaskChanged();
         Bots?.MaskChanged();
         foreach (var c in Filters) c.MaskChanged();
+        FiltersScreen?.FiltersChanged();   // another profile's rows are made again, masked
         OnPropertyChanged(nameof(FilterFileErrorShown));
         if (RecentAddresses.Count > 0) _ = LoadRecentAsync();
         Refresh();   // ranked lists show addresses in their names masked too
@@ -223,6 +228,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(SiteWatermark));
         OnPropertyChanged(nameof(SiteHint));
         _settings.Site = value?.Name;
+        if (!_starting) SiteProfile(value?.Name);
         _ = LoadSourcesAsync();
         Refresh();
     }
@@ -269,7 +275,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
     [ObservableProperty] private bool _busy;
     [ObservableProperty] private bool _hasData;
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(FilterFileErrorShown))] private string? _filterFileError;
+    /// <summary>Why the active profile's file can't be saved (it couldn't be read, or items were skipped); null = fine.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FilterFileError), nameof(FilterFileErrorShown))] private string? _profileError;
+    /// <summary>The same for the All profiles file.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(FilterFileError), nameof(FilterFileErrorShown))] private string? _allProfilesError;
+
+    /// <summary>The banner: each file's problem, one after the other (null = none).</summary>
+    public string? FilterFileError => ProfileError is null && AllProfilesError is null
+        ? null : string.Join(" ", new[] { ProfileError, AllProfilesError }.Where(e => e is not null));
 
     /// <summary>The banner text: a skipped filter's reason can quote an address.</summary>
     public string? FilterFileErrorShown => FilterFileError is null ? null : Display(FilterFileError);
@@ -299,93 +312,6 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HasClearable));
     }
 
-    /// <summary>
-    /// The app's own filter file: a bad item is left out (and listed) so one
-    /// broken entry can't switch off every exclusion. While anything was
-    /// left out or the file is broken, FilterFileError is set, and that
-    /// pauses saving and importing until the user fixes the file (9.4).
-    /// </summary>
-    private FilterFileLoad LoadOwnFilterFile()
-    {
-        var load = FilterFile.Load(AppPaths.FilterFile, skipBadItems: true);
-        FilterFileError = load.Error is not null
-            ? load.Error + " Fix filters.json, then restart. Saving filters is paused until then."
-            : load.Skipped.Count > 0
-                ? (load.Skipped.Count == 1 ? "1 saved filter was skipped: " : $"{load.Skipped.Count} saved filters were skipped: ")
-                  + string.Join("; ", load.Skipped.Select(s => s.ToString().TrimEnd('.'))) + ". "
-                  + "Fix filters.json, then restart. Saving filters is paused until then."
-                : null;
-        return load;
-    }
-
-    [RelayCommand]
-    private async Task OpenFilterFolder()
-    {
-        if (OpenFolder is { } open && Path.GetDirectoryName(AppPaths.FilterFile) is { } dir) await open(dir);
-    }
-
-    private void LoadFilterFile()
-    {
-        var load = LoadOwnFilterFile();
-        foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
-        OnPropertyChanged(nameof(HasFilters));
-        OnPropertyChanged(nameof(HasClearable));
-        OnPropertyChanged(nameof(ExcludedAddresses));
-        OnPropertyChanged(nameof(SavedFilters));
-        OnPropertyChanged(nameof(HasSavedFilters));
-    }
-
-    /// <summary>
-    /// After an import wrote the filter file: the saved chips are replaced by
-    /// the file's (each on or off as its lifetime says); session ones stay.
-    /// </summary>
-    public void ReloadSavedFilters()
-    {
-        var load = LoadOwnFilterFile();
-        if (load.Error is not null) return;
-        BeginBatch();
-        try
-        {
-            // Saved filters that didn't change keep this session's on/off
-            // (an Always On turned off stays off, an On Demand turned on
-            // stays on); new or changed ones start as their lifetime says.
-            var before = Filters.Where(c => c.IsSaved).ToList();
-            foreach (var f in load.Filters)
-                if (before.FirstOrDefault(c => c.Filter.Id == f.Id) is { } old && Unchanged(old.Filter, f))
-                    f.Enabled = old.Enabled;
-            foreach (var c in before) Filters.Remove(c);
-            foreach (var f in load.Filters)
-            {
-                // Like AddFilter: an active saved filter doesn't sit next to
-                // a session filter on the same value (an opposite pair, say
-                // "Show only /x/" and "Hide /x/", would hide everything).
-                if (f.Enabled)
-                    foreach (var s in Filters.Where(c => c.IsSession && c.Filter.SameTarget(f)).ToList())
-                        Filters.Remove(s);
-                Filters.Add(new FilterChip(f, this));
-            }
-            FiltersChanged(saveFile: false);
-        }
-        finally
-        {
-            EndBatch();
-        }
-    }
-
-    private static bool Unchanged(FilterDefinition a, FilterDefinition b) =>
-        a.SameTarget(b) && a.Value == b.Value && a.Action == b.Action && a.Scope == b.Scope
-        && a.Lifetime == b.Lifetime && a.Label == b.Label;
-
-    /// <summary>Saved filters (Always On and On Demand) for the Log sources page.</summary>
-    public IReadOnlyList<FilterChip> SavedFilters => Filters.Where(c => c.IsSaved).ToList();
-    public bool HasSavedFilters => Filters.Any(c => c.IsSaved);
-
-    private void SaveFilterFile()
-    {
-        // Never overwrite a file we couldn't read (REQUIREMENTS 9.4).
-        if (FilterFileError is not null) return;
-        FilterFile.Save(AppPaths.FilterFile, Filters.Select(c => c.Filter));
-    }
 
     /// <summary>Right-click "Show only this" / "Hide this" from any panel.</summary>
     public void AddFilter(FilterField field, string value, FilterAction action) =>
@@ -465,8 +391,8 @@ public sealed partial class MainViewModel : ObservableObject
     public void RemoveFilter(FilterChip chip)
     {
         if (chip.IsSaved)
-            Ask($"Delete the saved filter \"{chip.Text}\"? It is removed from your filter file "
-                + "and won't come back next time.", "Delete", () => DeleteFilter(chip));
+            Ask($"Delete the saved filter \"{chip.Text}\"? It is removed from "
+                + (chip.AllProfiles ? "All profiles" : $"the profile \"{ActiveProfile}\"") + " and won't come back next time.", "Delete", () => DeleteFilter(chip));
         else DeleteFilter(chip);
     }
 
@@ -496,13 +422,19 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void ConfirmNo() => Confirm = null;
 
-    public void SetLifetime(FilterChip chip, FilterLifetime lifetime)
+    /// <summary>
+    /// Saves, re-saves or un-saves a filter. Saved filters go to the active
+    /// profile, or to All profiles when <paramref name="allProfiles"/> is
+    /// true (9.12); left out, a saved filter stays where it is.
+    /// </summary>
+    public void SetLifetime(FilterChip chip, FilterLifetime lifetime, bool? allProfiles = null)
     {
         var f = chip.Filter.Clone();
         f.Lifetime = lifetime;
         f.Enabled = chip.Enabled;
         int i = Filters.IndexOf(chip);
-        Filters[i] = new FilterChip(f, this);
+        if (i < 0) return;
+        Filters[i] = new FilterChip(f, this, allProfiles ?? (chip.IsSaved && chip.AllProfiles));
         FiltersChanged(saveFile: true);
     }
 
@@ -514,7 +446,7 @@ public sealed partial class MainViewModel : ObservableObject
         f.Scope = scope;
         f.Enabled = chip.Enabled;
         int i = Filters.IndexOf(chip);
-        Filters[i] = new FilterChip(f, this);
+        Filters[i] = new FilterChip(f, this, chip.AllProfiles);
         FiltersChanged(saveFile: chip.IsSaved);
     }
 
@@ -746,6 +678,7 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ExcludedAddresses));
         OnPropertyChanged(nameof(SavedFilters));
         OnPropertyChanged(nameof(HasSavedFilters));
+        FiltersScreen?.FiltersChanged();
         RawLog.FiltersChanged();
         Refresh();
     }
@@ -854,11 +787,11 @@ public sealed partial class MainViewModel : ObservableObject
                 else if (chip.IsSession) Filters.Remove(chip);
                 else chip.Enabled = false;
             }
-            if (keep is null) Filters.Add(new FilterChip(f, this));
+            if (keep is null) Filters.Add(new FilterChip(f, this, allProfiles: true));   // 9.13
             else
             {
                 keep.Enabled = true;
-                if (keep.Filter.Lifetime != FilterLifetime.AlwaysOn) SetLifetime(keep, FilterLifetime.AlwaysOn);
+                if (keep.Filter.Lifetime != FilterLifetime.AlwaysOn || !keep.AllProfiles) SetLifetime(keep, FilterLifetime.AlwaysOn, allProfiles: true);
             }
             NewExcludedAddress = "";
             FiltersChanged(saveFile: true);
@@ -1054,42 +987,70 @@ public sealed partial class MainViewModel : ObservableObject
         bool any = false;
         foreach (var site in Sites.ToList())
         {
-            var ct = _shutdown.Token;
-            if (ct.IsCancellationRequested) break;
-            try
-            {
-                if (!await _data.RunAsync(d => d.Store.NeedsRecheck(site.Id))) continue;
-                any = true;
-                Busy = true;
-                string head = "Updating bot detection for existing data" + (Sites.Count > 1 ? $" ({site.Name})" : "");
-                RecheckText = head + "...";
-                var progress = new Progress<RecheckProgress>(p =>
-                {
-                    var step = p.Total > 1 ? $"{p.Step}: {p.Done:N0} of {p.Total:N0}" : p.Step;
-                    RecheckText = $"{head}... {step}";
-                    ImportText = step;
-                });
-                var r = await _data.RunAsync(d => d.Store.Recheck(site.Id, progress, ct));
-                ImportText = $"Bot detection updated for {site.Name}: {r.VisitorsRechecked:N0} visitors rechecked "
-                             + $"in {r.Elapsed.TotalSeconds:N1} s.";
-            }
-            catch (OperationCanceledException)
-            {
-                break;   // closing; Core leaves the site marked, so it runs again next start
-            }
-            catch (Exception e) when (e is IOException or InvalidOperationException
-                                           or Microsoft.Data.Sqlite.SqliteException)
-            {
-                ImportText = "Updating bot detection stopped: " + e.Message;
-                JobDone("Updating bot detection stopped (see Log sources)");
-            }
-            finally
-            {
-                Busy = false;
-                RecheckText = null;
-            }
+            if (_shutdown.IsCancellationRequested) break;
+            if (!await _data.RunAsync(d => d.Store.NeedsRecheck(site.Id))) continue;
+            any = true;
+            if (!await RecheckSiteAsync(site)) break;
         }
         return any;
+    }
+
+    /// <summary>
+    /// Recheck now (Log sources): the selected site's data goes through bot
+    /// detection again, with the same banner. Also how the user answers a
+    /// recheck warning that asks to run it again.
+    /// </summary>
+    [RelayCommand]
+    private async Task RecheckNow()
+    {
+        if (SelectedSite is not { } site || Busy) return;
+        if (await RecheckSiteAsync(site)) Refresh();
+    }
+
+    /// <summary>A warning from the last recheck (short disk space, say), until dismissed or rechecked again.</summary>
+    [ObservableProperty] private string? _recheckWarning;
+
+    [RelayCommand] private void DismissRecheckWarning() => RecheckWarning = null;
+
+    /// <summary>Rechecks one site. False when closing stopped it.</summary>
+    private async Task<bool> RecheckSiteAsync(SiteInfo site)
+    {
+        var ct = _shutdown.Token;
+        if (ct.IsCancellationRequested) return false;
+        RecheckWarning = null;
+        try
+        {
+            Busy = true;
+            string head = "Updating bot detection for existing data" + (Sites.Count > 1 ? $" ({site.Name})" : "");
+            RecheckText = head + "...";
+            var progress = new Progress<RecheckProgress>(p =>
+            {
+                var step = p.Total > 1 ? $"{p.Step}: {p.Done:N0} of {p.Total:N0}" : p.Step;
+                RecheckText = $"{head}... {step}";
+                ImportText = step;
+            });
+            var r = await _data.RunAsync(d => d.Store.Recheck(site.Id, progress, ct));
+            ImportText = $"Bot detection updated for {site.Name}: {r.VisitorsRechecked:N0} visitors rechecked "
+                         + $"in {r.Elapsed.TotalSeconds:N1} s.";
+            RecheckWarning = r.Warning;
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;   // closing; Core leaves the site marked, so it runs again next start
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException
+                                       or Microsoft.Data.Sqlite.SqliteException)
+        {
+            ImportText = "Updating bot detection stopped: " + e.Message;
+            JobDone("Updating bot detection stopped (see Log sources)");
+            return true;
+        }
+        finally
+        {
+            Busy = false;
+            RecheckText = null;
+        }
     }
 
     // ------------------------------------------------------------ refresh
@@ -1120,7 +1081,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RefreshPageAsync(string page, int version)
     {
-        if (page is SourcesPage or SettingsPage) return;
+        if (page is SourcesPage or SettingsPage or FiltersPage) return;
         var inputs = CaptureScope();
         if (inputs is null) { HasData = false; return; }
         Status = "Working...";

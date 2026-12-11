@@ -195,12 +195,50 @@ public sealed partial class FilterChip : ObservableObject
 {
     private readonly MainViewModel _owner;
 
-    public FilterChip(FilterDefinition filter, MainViewModel owner)
+    public FilterChip(FilterDefinition filter, MainViewModel owner, bool allProfiles = false)
     {
         Filter = filter;
         _owner = owner;
         _enabled = filter.Enabled;
+        AllProfiles = allProfiles;
     }
+
+    /// <summary>
+    /// A saved filter kept in the shared All profiles set (REQUIREMENTS 9.2)
+    /// rather than the active profile. Means nothing for session filters.
+    /// </summary>
+    public bool AllProfiles { get; }
+    public bool InProfile => IsSaved && !AllProfiles;
+    public bool InAllProfiles => IsSaved && AllProfiles;
+    /// <summary>"Move to profile "Work"" on an All profiles filter's menu.</summary>
+    public string MoveToProfileText => $"Move to profile \"{_owner.ActiveProfile}\"";
+    public string SaveAlwaysOnText => $"Save as Always On in \"{_owner.ActiveProfile}\"";
+    public string SaveOnDemandText => $"Save as On Demand in \"{_owner.ActiveProfile}\"";
+
+    // The label, edited in place on the Filters screen.
+    [ObservableProperty] private bool _editingLabel;
+    [ObservableProperty] private string _labelDraft = "";
+    [RelayCommand]
+    private void EditLabel()
+    {
+        LabelDraft = Filter.Label ?? "";
+        EditingLabel = true;
+    }
+    [RelayCommand] private void SaveLabel() { EditingLabel = false; _owner.SetLabel(this, LabelDraft); }
+    [RelayCommand] private void CancelLabel() => EditingLabel = false;
+    // The Filters screen's row: "Hide" IP 198.51.100.10 · Me (home).
+    public string ActionText => IsHide ? "Hide" : "Show only";
+    public string FieldText => FilterDefinition.FieldName(Filter.Field);
+    public string? LabelShown => Filter.Label is { Length: > 0 } l && l != Filter.Value ? "· " + _owner.Display(l) : null;
+
+    /// <summary>The active profile changed name or was switched: menu texts follow.</summary>
+    public void ProfileRenamed()
+    {
+        OnPropertyChanged(nameof(MoveToProfileText));
+        OnPropertyChanged(nameof(SaveAlwaysOnText));
+        OnPropertyChanged(nameof(SaveOnDemandText));
+    }
+    public string LabelText => Filter.Label is { Length: > 0 } l ? _owner.Display(l) : "no label";
 
     public FilterDefinition Filter { get; }
 
@@ -226,6 +264,8 @@ public sealed partial class FilterChip : ObservableObject
     {
         OnPropertyChanged(nameof(Text));
         OnPropertyChanged(nameof(DisplayValue));
+        OnPropertyChanged(nameof(LabelShown));
+        OnPropertyChanged(nameof(LabelText));
         OnPropertyChanged(nameof(ToolTip));
     }
 
@@ -239,7 +279,15 @@ public sealed partial class FilterChip : ObservableObject
         FilterLifetime.AlwaysOn => Enabled ? "Always on" : "Always on · off for this session",
         FilterLifetime.OnDemand => "On demand",
         _ => "This session",
-    } + (Filter.Scope == FilterScope.RawLogOnly ? " · raw log only" : "");
+    } + (Filter.Scope == FilterScope.RawLogOnly ? " · raw log only" : "")
+      + (InAllProfiles ? " · all profiles" : "");
+    public string ScopeText => Filter.Scope == FilterScope.RawLogOnly ? "Raw log only" : "Everywhere";
+    public string LifetimeOnlyText => Filter.Lifetime switch
+    {
+        FilterLifetime.AlwaysOn => "Always on",
+        FilterLifetime.OnDemand => "On demand",
+        _ => "This session",
+    };
 
     public string ToolTip => $"{Text}\n{LifetimeText}\nClick to turn on or off; right-click for more.";
     public bool IsHide => Filter.Action == FilterAction.Hide;
@@ -255,6 +303,11 @@ public sealed partial class FilterChip : ObservableObject
     [RelayCommand] private void MakeAlwaysOn() => _owner.SetLifetime(this, FilterLifetime.AlwaysOn);
     [RelayCommand] private void MakeOnDemand() => _owner.SetLifetime(this, FilterLifetime.OnDemand);
     [RelayCommand] private void MakeSession() => _owner.SetLifetime(this, FilterLifetime.Session);
+    /// <summary>Saved to All profiles instead of the active profile (9.12).</summary>
+    [RelayCommand] private void MakeAlwaysOnAll() => _owner.SetLifetime(this, FilterLifetime.AlwaysOn, allProfiles: true);
+    [RelayCommand] private void MakeOnDemandAll() => _owner.SetLifetime(this, FilterLifetime.OnDemand, allProfiles: true);
+    [RelayCommand] private void MoveToAllProfiles() => _owner.SetLifetime(this, Filter.Lifetime, allProfiles: true);
+    [RelayCommand] private void MoveToProfile() => _owner.SetLifetime(this, Filter.Lifetime, allProfiles: false);
     [RelayCommand] private void ScopeEverywhere() => _owner.SetScope(this, FilterScope.Everywhere);
     [RelayCommand] private void ScopeRawLogOnly() => _owner.SetScope(this, FilterScope.RawLogOnly);
 }

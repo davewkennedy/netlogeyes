@@ -368,64 +368,85 @@ Check(Wait(vm.RawLog.ExportCsvAsync(badCsv)) is null && vm.RawLog.CsvText?.Start
     "an unwritable CSV path: " + vm.RawLog.CsvText);
 vm.RawLog.CloseCsvCommand.Execute(null);
 
-// Saved filters: export, a broken import, then a real one.
-vm.ShowSourcesCommand.Execute(null);
-var exported = Path.Combine(m3, "export.json");
-Check(vm.Import.Export(exported) && File.Exists(exported) && !File.ReadAllText(exported).Contains("This session"),
-    "export copies the saved filters: " + vm.Import.Message);
+// Filter profiles (REQUIREMENTS 9): a saved filter in the active profile,
+// a broken import refused, a real one made a new profile, switching (a
+// session filter wins over the profile's opposite one), export, delete.
+vm.ShowRawLogCommand.Execute(null);
+vm.AddFilter(FilterField.Agent, "*python-requests*", FilterAction.Hide);
+var scriptsChip = vm.Filters.First(c => c.Filter.Value == "*python-requests*");
+vm.SetLifetime(scriptsChip, FilterLifetime.AlwaysOn);
+vm.SetLabel(vm.Filters.First(c => c.Filter.Value == "*python-requests*"), "Scripts");
+var activeFile = vm.ProfileStore.List().First(p => p.Name == vm.ActiveProfile).Path;
+Check(vm.ActiveProfile == "Default" && File.ReadAllText(activeFile).Contains("python-requests") && File.ReadAllText(activeFile).Contains("Scripts")
+      && vm.Filters.First(c => c.Filter.Value == "*python-requests*").InProfile,
+    $"Save as Always On goes to the active profile \"{vm.ActiveProfile}\" with its label");
+vm.ShowFiltersCommand.Execute(null);
+Pump(ms: 300);
+var fs = vm.FiltersScreen;
 var broken = Path.Combine(m3, "broken.json");
 File.WriteAllText(broken, "{ this is not a filter file");
-var chipsBefore = string.Join(",", vm.Filters.Select(c => c.Filter.Value));
-var fileBefore = File.ReadAllText(NetLogEyes.Core.AppPaths.FilterFile);
-vm.Import.Start(broken);
-Check(!vm.Import.IsOpen && vm.Import.Message?.Contains("Couldn't import") == true
-      && chipsBefore == string.Join(",", vm.Filters.Select(c => c.Filter.Value)) && fileBefore == File.ReadAllText(NetLogEyes.Core.AppPaths.FilterFile),
-    "a broken file shows its error and changes nothing: " + vm.Import.Message);
+var profilesBefore = string.Join(",", vm.ProfileNames);
+nextOpen = broken;
+Pump(fs.ImportCommand.ExecuteAsync(null), 200);
+Check(fs.Message?.StartsWith("Couldn't import it") == true && profilesBefore == string.Join(",", vm.ProfileNames),
+    "a broken file is refused and makes no profile: " + fs.Message);
 var incoming = Path.Combine(m3, "laptop.json");
 FilterFile.Save(incoming, new[]
 {
     new FilterDefinition { Field = FilterField.Ip, Value = "203.0.113.250", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn, Label = "Office" },
     new FilterDefinition { Field = FilterField.Page, Value = "/wp-login.php", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand, Label = "WordPress probes" },
-    new FilterDefinition { Field = FilterField.Agent, Value = "*python-requests*", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn, Label = "Scripts" },
-    new FilterDefinition { Field = FilterField.Agent, Value = "*python-requests*", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand },
+    new FilterDefinition { Field = FilterField.Page, Value = "/about/", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
 });
-vm.Import.Start(incoming);
-if (vm.Import.IsOpen)
-{
-    Check(vm.Import.Summary?.Contains("1 left out") == true, "the summary counts the repeat it leaves out: " + vm.Import.Summary);
-    Shot("28-import-summary");
-    vm.Import.DecideCommand.Execute(null);
-    vm.Import.NewItems.First(n => n.Filter.Value == "/wp-login.php").Add = false;
-    Shot("29-import-decide");
-    vm.Import.SaveChoicesCommand.Execute(null);
-    Pump(ms: 500);
-    Check(vm.Filters.Any(c => c.Filter.Value == "*python-requests*") && !vm.Filters.Any(c => c.Filter.Value == "/wp-login.php")
-          && File.Exists(NetLogEyes.Core.AppPaths.FilterFile + ".bak"), "import applied my choices, with a backup: " + vm.Import.Message);
+nextOpen = incoming;
+Pump(fs.ImportCommand.ExecuteAsync(null), 300);
+Check(vm.ProfileNames.Contains("laptop") && fs.SelectedProfile == "laptop" && fs.SelectedIsOther && fs.OtherFilters.Count == 3
+      && vm.ActiveProfile == "Default",
+    $"import makes the new profile \"laptop\", shown but not active: {fs.Message}");
+Check(!vm.Filters.Any(c => c.Filter.Value == "/wp-login.php"), "an imported profile changes no filters until it is made active");
+Shot("28-filters-other-profile");
 
-    // A second import keeps this session's on/off for filters it didn't
-    // change, and an imported filter never sits next to an opposite session
-    // filter on the same value.
-    var scripts = vm.Filters.First(c => c.Filter.Value == "*python-requests*");
-    scripts.Enabled = false;
-    vm.AddFilter(FilterField.Page, "/about/", FilterAction.Hide);
-    var second = Path.Combine(m3, "second.json");
-    FilterFile.Save(second, new[]
-    {
-        new FilterDefinition { Field = FilterField.Page, Value = "/about/", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.AlwaysOn },
-    });
-    vm.Import.Start(second);
-    if (vm.Import.IsOpen) vm.Import.AcceptAllCommand.Execute(null);
-    Pump(ms: 300);
-    var about = vm.Filters.Where(c => c.Filter.Value == "/about/").ToList();
-    Check(about.Count == 1 && about[0].IsSaved && about[0].Filter.Action == FilterAction.ShowOnly,
-        "an imported Show only drops the session Hide on the same page: " + Chips());
-    Check(vm.Filters.First(c => c.Filter.Value == "*python-requests*").Enabled == false,
-        "an Always On filter turned off for this session stays off after an import");
-    foreach (var c in about) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
-    vm.Filters.First(c => c.Filter.Value == "*python-requests*").Enabled = true;
+// Switching keeps session filters; the session's Show only /about/ beats laptop's Hide /about/ (9.6).
+vm.AddFilter(FilterField.Page, "/about/", FilterAction.ShowOnly);
+fs.MakeActiveCommand.Execute(null);
+Pump(vm.RefreshNowAsync(), 300);
+var aboutChips = vm.Filters.Where(c => c.Filter.Value == "/about/").ToList();
+Check(vm.ActiveProfile == "laptop" && aboutChips.Count == 2 && aboutChips.Single(c => c.IsSession).Enabled
+      && !aboutChips.Single(c => c.IsSaved).Enabled && !vm.Filters.Any(c => c.Filter.Value == "*python-requests*")
+      && vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.InProfile && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault("demo") == "laptop",
+    $"Make active switches: Default's filters go, laptop's come, the session filter stays and wins over the opposite saved one; remembered for the site: {Chips()}");
+Shot("29-filters-profiles");
+var exported = Path.Combine(m3, "export.json");
+nextSave = exported;
+Pump(fs.ExportCommand.ExecuteAsync(null), 200);
+Check(File.Exists(exported) && File.ReadAllText(exported).Contains("wp-login") && !File.ReadAllText(exported).Contains("This session"),
+    "export copies the profile's file: " + fs.Message);
+// Back to Default from the picker.
+vm.SelectedProfileChoice = vm.ProfileChoices.First(c => c.Name == "Default");
+Pump(vm.RefreshNowAsync(), 300);
+Check(vm.ActiveProfile == "Default" && vm.Filters.Any(c => c.Filter.Value == "*python-requests*" && c.Enabled)
+      && !vm.Filters.Any(c => c.Filter.Value == "203.0.113.250" && c.IsShowOnly) && settings.Profiles?.GetValueOrDefault("demo") == "Default",
+    "the picker switches back in one step: " + Chips());
+// Rename, duplicate, delete.
+fs.SelectedProfile = "laptop";
+fs.RenameCommand.Execute(null);
+fs.NameDraft = "Default";
+Check(fs.NameError is not null, "a taken name is refused as you type: " + fs.NameError);
+fs.NameDraft = "Laptop at home";
+fs.NameOkCommand.Execute(null);
+Check(vm.ProfileNames.Contains("Laptop at home") && !vm.ProfileNames.Contains("laptop") && fs.SelectedProfile == "Laptop at home",
+    "rename: " + fs.Message);
+fs.DuplicateCommand.Execute(null);
+fs.NameOkCommand.Execute(null);
+Check(vm.ProfileNames.Count == 3, "duplicate: " + fs.Message);
+foreach (var extra in vm.ProfileNames.Where(n => n != "Default").ToList())
+{
+    fs.SelectedProfile = extra;
+    fs.DeleteCommand.Execute(null);
+    vm.ConfirmYesCommand.Execute(null);
 }
-else Check(Stub(vm.Import.Message) && chipsBefore == string.Join(",", vm.Filters.Select(c => c.Filter.Value)),
-    "import says not available yet and changes nothing: " + vm.Import.Message);
+Check(vm.ProfileNames.SequenceEqual(new[] { "Default" }) && !fs.CanDelete, "delete asks first; the last profile can't be deleted");
+foreach (var c in vm.Filters.Where(c => c.IsSession && c.Filter.Value == "/about/").ToList()) vm.RemoveFilter(c);
+vm.ShowSourcesCommand.Execute(null);
 Shot("30-sources-saved-filters");
 
 // Recent visitors picker (8.8.2).
@@ -658,19 +679,18 @@ void MaskWalk(string tag)
         new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.77", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn, Label = "lab 203.0.113.9" },
         new FilterDefinition { Field = FilterField.Referrer, Value = "*203.0.113.5*", Action = FilterAction.Hide, Lifetime = FilterLifetime.OnDemand },
     });
-    vm.Import.Start(withIps);
-    if (vm.Import.IsOpen)
-    {
-        Pump(ms: 300);
-        Scan($"{tag} import dialog", OnScreen(win));
-        Scan($"{tag} import items", vm.Import.Conflicts.SelectMany(c => c.Yours.Concat(c.Imported).Select(p => p.Text).Append(c.Name))
-            .Concat(vm.Import.NewItems.SelectMany(n => new[] { n.Name, n.Text })).Append(vm.Import.Summary));
-        vm.Import.DecideCommand.Execute(null);
-        Pump(ms: 300);
-        Scan($"{tag} import, deciding", OnScreen(win));
-        vm.Import.CancelCommand.Execute(null);
-    }
-    else leaks.Add($"{tag}: the import dialog didn't open: {vm.Import.Message}");
+    // Imported as a profile: the Filters screen lists it (not active), and
+    // the active profile's and All profiles' rows are on screen too.
+    var maskProfile = vm.ImportProfile(withIps);
+    vm.ShowFiltersCommand.Execute(null);
+    vm.FiltersScreen.SelectedProfile = maskProfile;
+    Pump(ms: 300);
+    Scan($"{tag} Filters screen, another profile", OnScreen(win));
+    Scan($"{tag} another profile's rows", vm.FiltersScreen.OtherFilters.SelectMany(c => new[] { c.DisplayValue, c.LabelShown ?? "", c.Text }));
+    vm.FiltersScreen.SelectedProfile = vm.ActiveProfile;
+    Pump(ms: 300);
+    Scan($"{tag} Filters screen, the active profile", OnScreen(win));
+    vm.DeleteProfile(maskProfile);
     File.Delete(withIps);
     vm.MaskIps = false;
     vm.PeopleOnly = people;
@@ -786,8 +806,8 @@ Pump(vm.RefreshNowAsync(), 300);
 
 // One bad item in the app's own filter file: the rest load, the banner
 // says what was skipped, and saving is paused so the file isn't lost.
-var ownFile = NetLogEyes.Core.AppPaths.FilterFile;
-var ownBefore = File.Exists(ownFile) ? File.ReadAllText(ownFile) : null;
+var bentName = vm.CreateProfile("Hand edited");
+var ownFile = vm.ProfileStore.List().First(p => p.Name == bentName).Path;
 FilterFile.Save(ownFile, new[]
 {
     new FilterDefinition { Field = FilterField.Ip, Value = "198.51.100.200", Action = FilterAction.Hide, Lifetime = FilterLifetime.AlwaysOn },
@@ -795,18 +815,27 @@ FilterFile.Save(ownFile, new[]
 });
 File.WriteAllText(ownFile, File.ReadAllText(ownFile).Replace("198.51.100.201", "198.51.100"));
 var badText = File.ReadAllText(ownFile);
-vm.ReloadSavedFilters();
+var allFile = vm.ProfileStore.AllProfilesPath;
+var allBefore = File.Exists(allFile) ? File.ReadAllText(allFile) : "";
+vm.SwitchProfile(bentName);
 var kept = vm.Filters.FirstOrDefault(c => c.Filter.Value == "198.51.100.200");
 if (kept is not null) vm.SetLifetime(kept, FilterLifetime.OnDemand);   // would save the file
 Pump(ms: 300);
-Check(kept is not null && vm.FilterFileError?.StartsWith("1 saved filter was skipped: Filter 2") == true
-      && vm.FilterFileError.Contains("Saving filters is paused") && File.ReadAllText(ownFile) == badText,
-    "a bad item in filters.json is skipped and named, the rest load, and the file isn't saved over: " + vm.FilterFileError);
+Check(kept is not null && vm.ProfileError?.StartsWith("Profile \"Hand edited\": 1 saved filter was skipped: Filter 2") == true
+      && vm.ProfileError.Contains("is paused") && File.ReadAllText(ownFile) == badText && vm.AllProfilesError is null,
+    "a bad item in a profile is skipped and named, the rest load, and that file isn't saved over: " + vm.FilterFileError);
+// The banner is per file: All profiles still saves.
+vm.NewExcludedAddress = "198.51.100.250";
+vm.AddExcludedAddressCommand.Execute(null);
+Check(File.Exists(allFile) && File.ReadAllText(allFile).Contains("198.51.100.250") && File.ReadAllText(ownFile) == badText,
+    "All profiles still saves while the profile's file is paused");
 Page(() => vm.ShowOverviewCommand.Execute(null));
 Shot("39-filter-file-skipped");
-if (ownBefore is null) File.Delete(ownFile); else File.WriteAllText(ownFile, ownBefore);
-vm.ReloadSavedFilters();
-Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.51.100.200"), "fixed: the banner goes and the filters are the file's again");
+foreach (var c in vm.Filters.Where(c => c.Filter.Value == "198.51.100.250").ToList()) { vm.RemoveFilter(c); vm.ConfirmYesCommand.Execute(null); }
+vm.SwitchProfile("Default");
+vm.DeleteProfile(bentName);
+Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.51.100.200") && vm.ActiveProfile == "Default",
+    "back on Default: the banner goes and the filters are Default's again");
 
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
@@ -1172,6 +1201,39 @@ void ErrorsChecks()
     vm.ClearAllFilters();
     Pump(vm.RefreshNowAsync(), 300);
 
+    // Broken links leave out one-off 404s; the toggle brings them back, marked.
+    int plainLinks = er.BrokenLinks.Items.Count;
+    bool noneFlaky = er.BrokenLinks.Items.OfType<BrokenLinkItem>().All(b => !b.Flaky);
+    var oneOff = win.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => c.Content as string == "Show one-off 404s");
+    if (oneOff is not null) ClickOn(oneOff);
+    Pump(vm.RefreshNowAsync(), 400);
+    var flakyRows = er.BrokenLinks.Items.OfType<BrokenLinkItem>().Count(b => b.Flaky);
+    Check(noneFlaky && oneOff is not null && er.ShowOneOff && flakyRows > 0 && er.BrokenLinks.Items.Count > plainLinks,
+        $"broken links: {plainLinks} that never worked; Show one-off 404s adds {flakyRows} marked one-off");
+    Shot("46-errors-one-off");
+    if (oneOff is not null) ClickOn(oneOff);
+    Pump(vm.RefreshNowAsync(), 300);
+
+    // The recheck banner's longest step fits (wraps, nothing cut off).
+    vm.RecheckText = "Updating bot detection for existing data (a-rather-long-site-name.example.org)... Rebuilding the request indexes: 2 of 3";
+    Pump(ms: 300);
+    var bannerText = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Name == "RecheckBannerText");
+    var bannerRight = bannerText?.TranslatePoint(new Point(bannerText.Bounds.Width, 0), win)?.X ?? 9999;
+    Check(bannerText is not null && bannerRight <= win.Bounds.Width && bannerText.Bounds.Height > 0,
+        $"the recheck banner fits its longest step (right edge {bannerRight:0} of {win.Bounds.Width:0})");
+    Shot("47-recheck-banner");
+    vm.RecheckText = null;
+    // A recheck warning: the banner offers Recheck now, which runs it again.
+    vm.RecheckWarning = "Not enough free disk space to rebuild the request table; run Recheck again when there is.";
+    Pump(ms: 300);
+    var recheckNow = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Recheck now");
+    if (recheckNow is not null) ClickOn(recheckNow);
+    WaitFor(() => !vm.Busy, 60000);
+    Pump(ms: 300);
+    Check(recheckNow is not null && vm.RecheckWarning is null && vm.ImportText.StartsWith("Bot detection updated"),
+        "the warning's Recheck now runs the recheck again: " + vm.ImportText);
+    Pump(vm.RefreshNowAsync(), 300);
+
     // Right-click a broken link, See its lines.
     var link = er.BrokenLinks.Items.OfType<BrokenLinkItem>().FirstOrDefault();
     var linkBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == (object?)link && b.Classes.Contains("row"));
@@ -1202,6 +1264,87 @@ void ErrorsChecks()
     try { Directory.Delete(pdfDir, true); } catch (IOException) { }
     vm.Pdf.IsOpen = false;
     vm.DismissJobCommand.Execute(null);   // the "Saved ..." note, out of the next screenshot
+    ProfilesChecks();
+}
+
+// Filter profiles with real clicks: the picker in the filter bar, Manage
+// profiles..., and the Filters screen's buttons and menus.
+void ProfilesChecks()
+{
+    vm.ClearAllFilters();
+    var work = vm.ProfileNames.Contains("Work") ? "Work" : vm.CreateProfile("Work");
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    Pump(ms: 300);
+    var picker = win.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "ProfilePicker");
+    if (picker is not null) ClickOn(picker);
+    WaitFor(() => InPopup<ComboBoxItem>(i => i.DataContext is ProfileChoice { Name: "Work" }) is not null);
+    var workItem = InPopup<ComboBoxItem>(i => i.DataContext is ProfileChoice { Name: "Work" });
+    if (workItem is not null) ClickOn(workItem);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(picker is not null && workItem is not null && vm.ActiveProfile == "Work" && (picker.SelectedItem as ProfileChoice)?.Name == "Work",
+        $"the profile picker switches with two clicks: active {vm.ActiveProfile}");
+    CloseMenus();
+
+    if (picker is not null) ClickOn(picker);
+    WaitFor(() => InPopup<ComboBoxItem>(i => i.DataContext is ProfileChoice { IsManage: true }) is not null);
+    var manage = InPopup<ComboBoxItem>(i => i.DataContext is ProfileChoice { IsManage: true });
+    if (manage is not null) ClickOn(manage);
+    Pump(ms: 400);
+    Check(manage is not null && vm.IsFilters && vm.ActiveProfile == "Work" && (picker?.SelectedItem as ProfileChoice)?.Name == "Work"
+          && vm.FiltersScreen.SelectedProfile == "Work",
+        $"Manage profiles... opens the Filters screen; the picker still shows the active profile: manage {manage is not null}, page {vm.Page}, active {vm.ActiveProfile}, picker {(picker?.SelectedItem as ProfileChoice)?.Text}, selected {vm.FiltersScreen.SelectedProfile}");
+    CloseMenus();
+
+    // A session filter, saved to All profiles with its button.
+    vm.AddFilter(FilterField.Page, "/contact/", FilterAction.Hide);
+    Pump(ms: 300);
+    var contact = vm.Filters.First(c => c.Filter.Value == "/contact/");
+    var saveAll = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == contact && b.Content as string == "Save to All profiles");
+    if (saveAll is not null) ClickOn(saveAll);
+    Pump(ms: 300);
+    var contactSaved = vm.Filters.FirstOrDefault(c => c.Filter.Value == "/contact/");
+    Check(saveAll is not null && contactSaved?.InAllProfiles == true && contactSaved.Filter.Lifetime == FilterLifetime.AlwaysOn
+          && File.ReadAllText(vm.ProfileStore.AllProfilesPath).Contains("/contact/") && vm.FiltersScreen.AllFilters.Contains(contactSaved),
+        "Save to All profiles on a session row saves it there as Always On");
+    Shot("45-filters-screen");
+
+    // Its ... menu: Move to profile "Work".
+    var more = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == contactSaved && b.Content as string == "···");
+    if (more is not null) ClickOn(more);
+    WaitFor(() => InPopup<MenuItem>(m => m.Header as string == "Move to profile \"Work\"") is not null);
+    var move = InPopup<MenuItem>(m => m.Header as string == "Move to profile \"Work\"");
+    if (move is not null) ClickOn(move);
+    Pump(ms: 300);
+    var moved = vm.Filters.FirstOrDefault(c => c.Filter.Value == "/contact/");
+    Check(move is not null && moved?.InProfile == true && !File.ReadAllText(vm.ProfileStore.AllProfilesPath).Contains("/contact/")
+          && File.ReadAllText(vm.ProfileStore.List().First(p => p.Name == "Work").Path).Contains("/contact/"),
+        "the ... menu moves a filter from All profiles to the active profile");
+    CloseMenus();
+
+    // Delete it from its menu, confirmed with the dialog's button.
+    var more2 = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.DataContext == moved && b.Content as string == "···");
+    if (more2 is not null) ClickOn(more2);
+    WaitFor(() => InPopup<MenuItem>(m => m.Header as string == "Delete...") is not null);
+    var del = InPopup<MenuItem>(m => m.Header as string == "Delete...");
+    if (del is not null) ClickOn(del);
+    Pump(ms: 300);
+    var yes = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Delete");
+    if (yes is not null) ClickOn(yes);
+    Pump(ms: 300);
+    Check(del is not null && yes is not null && !vm.Filters.Any(c => c.Filter.Value == "/contact/"),
+        "Delete... asks, and the dialog's Delete removes the saved filter");
+    CloseMenus();
+
+    // Pick Default in the list, then Make active.
+    var defaultItem = win.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.DataContext as string == "Default");
+    if (defaultItem is not null) ClickOn(defaultItem);
+    var makeActive = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == "Make active");
+    if (makeActive is not null) ClickOn(makeActive);
+    Pump(ms: 300);
+    Check(defaultItem is not null && makeActive is not null && vm.ActiveProfile == "Default",
+        "click a profile in the list, then Make active");
+    vm.DeleteProfile(work);
+    CloseMenus();
 }
 
 // Milestone 2 screens, dark then light.

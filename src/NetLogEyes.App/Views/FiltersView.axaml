@@ -1,0 +1,238 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.FiltersView"
+             x:DataType="vm:FiltersViewModel">
+  <!-- Filters (REQUIREMENTS 9): concept mockup 05-filters.png, with profiles -->
+  <UserControl.Styles>
+    <Style Selector="Border.badge">
+      <Setter Property="CornerRadius" Value="4"/>
+      <Setter Property="Padding" Value="6,1"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
+    </Style>
+    <Style Selector="Border.badge.show">
+      <Setter Property="Background" Value="{DynamicResource PersonBgBrush}"/>
+    </Style>
+    <Style Selector="Border.badge TextBlock">
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+    </Style>
+    <Style Selector="Border.badge.show TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="Border.frow">
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="0,1,0,0"/>
+      <Setter Property="Padding" Value="0,8"/>
+    </Style>
+    <Style Selector="ListBox.profiles ListBoxItem">
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.Resources>
+    <!-- The filter itself: Hide  IP 198.51.100.10 · Me (home) -->
+    <DataTemplate x:Key="FilterText" x:DataType="vm:FilterChip">
+      <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+        <Border Classes="badge" Classes.show="{Binding IsShowOnly}">
+          <TextBlock Text="{Binding ActionText}"/>
+        </Border>
+        <TextBlock Classes="muted" Text="{Binding FieldText}" VerticalAlignment="Center"/>
+        <TextBlock Classes="mono" Text="{Binding DisplayValue}" VerticalAlignment="Center" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextBrush}" MaxWidth="420" TextTrimming="CharacterEllipsis"
+                   ToolTip.Tip="{Binding DisplayValue}"/>
+        <TextBlock Classes="muted" Text="{Binding LabelShown}" VerticalAlignment="Center"
+                   IsVisible="{Binding LabelShown, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- A saved filter: on/off, what it is, how long and where, and the ... menu -->
+    <DataTemplate x:Key="SavedRow" x:DataType="vm:FilterChip">
+      <Border Classes="frow">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <CheckBox IsChecked="{Binding Enabled}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center"
+                      ToolTip.Tip="On or off for this session; the file isn't changed"/>
+            <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource FilterText}"/>
+            <TextBlock Grid.Column="2" Classes="muted" VerticalAlignment="Center" Margin="12,0">
+              <Run Text="{Binding LifetimeOnlyText}"/><Run Text=" · "/><Run Text="{Binding ScopeText}"/>
+            </TextBlock>
+            <Button Grid.Column="3" Content="···" Padding="10,2" ToolTip.Tip="Change or delete this filter">
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="Always on" Command="{Binding MakeAlwaysOnCommand}" IsVisible="{Binding CanMakeAlwaysOn}"/>
+                  <MenuItem Header="On demand" Command="{Binding MakeOnDemandCommand}" IsVisible="{Binding CanMakeOnDemand}"/>
+                  <MenuItem Header="Keep for this session only (remove from saved)" Command="{Binding MakeSessionCommand}"/>
+                  <Separator/>
+                  <MenuItem Header="Apply in the raw log only" Command="{Binding ScopeRawLogOnlyCommand}" IsVisible="{Binding !IsRawLogOnly}"/>
+                  <MenuItem Header="Apply everywhere" Command="{Binding ScopeEverywhereCommand}" IsVisible="{Binding IsRawLogOnly}"/>
+                  <Separator/>
+                  <MenuItem Header="Move to All profiles" Command="{Binding MoveToAllProfilesCommand}" IsVisible="{Binding InProfile}"/>
+                  <MenuItem Header="{Binding MoveToProfileText}" Command="{Binding MoveToProfileCommand}" IsVisible="{Binding InAllProfiles}"/>
+                  <MenuItem Header="Edit label..." Command="{Binding EditLabelCommand}"/>
+                  <Separator/>
+                  <MenuItem Header="Delete..." Command="{Binding RemoveCommand}"/>
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </Grid>
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="30,0,0,0" IsVisible="{Binding EditingLabel}">
+            <TextBox Text="{Binding LabelDraft}" Width="300" Watermark="A name for this filter, like Me (home)"/>
+            <Button Content="Save label" Command="{Binding SaveLabelCommand}" IsDefault="True"/>
+            <Button Content="Cancel" Command="{Binding CancelLabelCommand}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+
+    <!-- Another profile's filter: shown as it is in its file -->
+    <DataTemplate x:Key="OtherRow" x:DataType="vm:FilterChip">
+      <Border Classes="frow">
+        <Grid ColumnDefinitions="*,Auto">
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource FilterText}" Margin="30,0,0,0"/>
+          <TextBlock Grid.Column="1" Classes="muted" VerticalAlignment="Center" Margin="12,0">
+            <Run Text="{Binding LifetimeOnlyText}"/><Run Text=" · "/><Run Text="{Binding ScopeText}"/>
+          </TextBlock>
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <!-- A session filter: save it to the active profile or to All profiles -->
+    <DataTemplate x:Key="SessionRow" x:DataType="vm:FilterChip">
+      <Border Classes="frow">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <CheckBox IsChecked="{Binding Enabled}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center"/>
+          <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource FilterText}"/>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" Margin="12,0">
+            <Button Content="Save to active profile" Command="{Binding MakeAlwaysOnCommand}"
+                    ToolTip.Tip="{Binding SaveAlwaysOnText}"/>
+            <Button Content="Save to All profiles" Command="{Binding MakeAlwaysOnAllCommand}"
+                    ToolTip.Tip="Save as Always On in All profiles: it applies whichever profile is active"/>
+          </StackPanel>
+          <Button Grid.Column="3" Content="···" Padding="10,2" ToolTip.Tip="More">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="{Binding SaveOnDemandText}" Command="{Binding MakeOnDemandCommand}"/>
+                <MenuItem Header="Save as On Demand in All profiles" Command="{Binding MakeOnDemandAllCommand}"/>
+                <Separator/>
+                <MenuItem Header="Apply in the raw log only" Command="{Binding ScopeRawLogOnlyCommand}" IsVisible="{Binding !IsRawLogOnly}"/>
+                <MenuItem Header="Apply everywhere" Command="{Binding ScopeEverywhereCommand}" IsVisible="{Binding IsRawLogOnly}"/>
+                <Separator/>
+                <MenuItem Header="Remove" Command="{Binding RemoveCommand}"/>
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <DockPanel>
+  <TextBlock DockPanel.Dock="Top" Text="Filters" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,0,0,14"/>
+  <Grid ColumnDefinitions="270,16,*">
+    <!-- Profiles -->
+    <Border Classes="panel" VerticalAlignment="Top">
+      <StackPanel Spacing="10">
+        <StackPanel>
+          <TextBlock Classes="h" Margin="0" Text="Profiles"/>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Named sets of saved filters, shared by all sites. One is active; each site remembers its own."/>
+        </StackPanel>
+        <ListBox Classes="profiles" ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                 Background="Transparent" MaxHeight="360"/>
+        <TextBlock Classes="muted" TextWrapping="Wrap">
+          <Run Text="Active: "/><Run Text="{Binding ActiveProfile}" FontWeight="SemiBold"/>
+        </TextBlock>
+        <Button Content="Make active" Command="{Binding MakeActiveCommand}" IsVisible="{Binding SelectedIsOther}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"/>
+        <WrapPanel Orientation="Horizontal">
+          <Button Content="New" Command="{Binding NewCommand}" Margin="0,0,6,6"/>
+          <Button Content="Rename" Command="{Binding RenameCommand}" Margin="0,0,6,6"/>
+          <Button Content="Duplicate" Command="{Binding DuplicateCommand}" Margin="0,0,6,6"/>
+          <Button Content="Delete..." Command="{Binding DeleteCommand}" IsEnabled="{Binding CanDelete}" Margin="0,0,6,6"
+                  ToolTip.Tip="There is always one profile: the last can't be deleted"/>
+        </WrapPanel>
+        <WrapPanel Orientation="Horizontal">
+          <Button Content="Import..." Command="{Binding ImportCommand}" Margin="0,0,6,6"
+                  ToolTip.Tip="A filter file becomes a new profile, named after the file"/>
+          <Button Content="Export..." Command="{Binding ExportCommand}" Margin="0,0,6,6"
+                  ToolTip.Tip="Copy the selected profile to a file"/>
+        </WrapPanel>
+        <!-- The name box for New, Rename and Duplicate -->
+        <StackPanel Spacing="6" IsVisible="{Binding Naming}">
+          <TextBlock Classes="muted" Text="{Binding NamePrompt}" TextWrapping="Wrap"/>
+          <TextBox x:Name="NameBox" Text="{Binding NameDraft}"/>
+          <TextBlock Text="{Binding NameError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding NameError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="{Binding NameOkText}" Command="{Binding NameOkCommand}" IsDefault="True"/>
+            <Button Content="Cancel" Command="{Binding NameCancelCommand}"/>
+          </StackPanel>
+        </StackPanel>
+        <TextBlock Text="{Binding Message}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                   IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+      </StackPanel>
+    </Border>
+
+    <!-- The selected profile, All profiles, this session -->
+    <ScrollViewer Grid.Column="2" Padding="0,0,0,20">
+      <StackPanel Spacing="12">
+        <Border Classes="panel">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Classes="h" Margin="0" Text="{Binding SelectedTitle}"/>
+              <TextBlock Classes="muted" VerticalAlignment="Center"
+                         Text="Saved. Always On filters are on at every start; On Demand ones start off."/>
+            </StackPanel>
+            <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6" Margin="0,4"
+                    IsVisible="{Binding ProfileErrorShown, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{Binding ProfileErrorShown}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+            </Border>
+            <TextBlock Classes="muted" Margin="0,4" IsVisible="{Binding SelectedIsOther}" TextWrapping="Wrap"
+                       Text="Not the active profile: its filters are listed as saved. Make it active to use or change them."/>
+            <TextBlock Classes="muted" Margin="0,4" IsVisible="{Binding ProfileEmpty}"
+                       Text="No saved filters yet. Save a session filter below, or right-click a chip in the filter bar."/>
+            <ItemsControl ItemsSource="{Binding ProfileFilters}" IsVisible="{Binding SelectedIsActive}"
+                          ItemTemplate="{StaticResource SavedRow}"/>
+            <ItemsControl ItemsSource="{Binding OtherFilters}" IsVisible="{Binding SelectedIsOther}"
+                          ItemTemplate="{StaticResource OtherRow}"/>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="panel">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Classes="h" Margin="0" Text="All profiles"/>
+              <TextBlock Classes="muted" VerticalAlignment="Center"
+                         Text="Saved. Apply whichever profile is active: your own addresses, say."/>
+            </StackPanel>
+            <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6" Margin="0,4"
+                    IsVisible="{Binding AllErrorShown, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Text="{Binding AllErrorShown}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+            </Border>
+            <TextBlock Classes="muted" Margin="0,4" IsVisible="{Binding AllEmpty}"
+                       Text="None. Addresses you exclude on Log sources are saved here."/>
+            <ItemsControl ItemsSource="{Binding AllFilters}" ItemTemplate="{StaticResource SavedRow}"/>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="panel">
+          <StackPanel Spacing="4">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Classes="h" Margin="0" Text="This session"/>
+              <TextBlock Classes="muted" VerticalAlignment="Center"
+                         Text="Not saved. Kept when you switch profiles; gone when you close the app."/>
+            </StackPanel>
+            <TextBlock Classes="muted" Margin="0,4" IsVisible="{Binding SessionEmpty}"
+                       Text="None. Click a row on any screen to show only it; right-click to hide it."/>
+            <ItemsControl ItemsSource="{Binding SessionFilters}" ItemTemplate="{StaticResource SessionRow}"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+  </DockPanel>
+</UserControl>
