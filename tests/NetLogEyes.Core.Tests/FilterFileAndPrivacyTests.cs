@@ -92,10 +92,22 @@ public class PrivacyTests
         while (root is not null && !File.Exists(Path.Combine(root, "REQUIREMENTS.txt")))
             root = Path.GetDirectoryName(root);
         Assert.NotNull(root);
-        var logs = Directory.EnumerateFiles(root!, "*.log", SearchOption.AllDirectories)
-            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
-                     && !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
-        foreach (var f in logs)
+        foreach (var f in SourceLogs(root!))
             Assert.True(File.ReadLines(f).Take(10).Contains(FakeLogGenerator.Marker), $"{f} is not a generated sample");
+    }
+
+    // The .log files of this checkout only. Build output, git's folder and
+    // .claude (where other worktrees live, being built and tested at the
+    // same time) are not walked: a folder that vanishes mid-walk would
+    // fail this test for someone else's build.
+    private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase) { "bin", "obj", ".git", ".claude", "node_modules" };
+
+    private static IEnumerable<string> SourceLogs(string dir)
+    {
+        var options = new EnumerationOptions { IgnoreInaccessible = true };
+        foreach (var f in Directory.EnumerateFiles(dir, "*.log", options)) yield return f;
+        foreach (var d in Directory.EnumerateDirectories(dir, "*", options))
+            if (!Skip.Contains(Path.GetFileName(d)))
+                foreach (var f in SourceLogs(d)) yield return f;
     }
 }

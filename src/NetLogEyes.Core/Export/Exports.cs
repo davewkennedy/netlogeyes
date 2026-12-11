@@ -307,6 +307,10 @@ public static class PdfExport
 
     internal static Document Build(PdfReport report)
     {
+        // Any layout of the document needs the font, not only Write: a test
+        // (or caller) that lays out first must not depend on another having
+        // installed it already.
+        InterFontResolver.Install();
         var doc = new Document();
         doc.Info.Title = report.Title;
 
@@ -390,6 +394,7 @@ public static class PdfExport
     /// </summary>
     internal static DocumentRenderer Layout(Document doc, out IReadOnlyList<PanelSpan> spans, out int passes)
     {
+        InterFontResolver.Install(); // idempotent; every entry point does it
         var setup = doc.LastSection!.PageSetup;
         double room = setup.PageHeight.Point - setup.TopMargin.Point - setup.BottomMargin.Point;
         int from = 0;
