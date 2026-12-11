@@ -332,6 +332,10 @@ full picture of its activity.)
 14.15 The user shall be able to compare two entries side by side.
 14.16 Masking (11.8) shall apply to every address shown on this screen;
       the list file shall keep the full addresses.
+14.16.1 In the add and edit form, the address box shall show the masked
+        address until the user clicks into it, the full address while
+        it has the focus, and the masked address again after. Saving
+        shall store the full address. (David, 2026-12-11.)
 14.17 Watch alerts (David, 2026-12-10)
 14.17.1 After an import, the application shall tell the user which
         listed entries have activity they haven't seen, naming them.

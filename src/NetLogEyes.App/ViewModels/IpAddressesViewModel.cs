@@ -354,6 +354,8 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         foreach (var r in _rowByAddress.Values) r.MaskChanged();
         foreach (var g in GroupChoices) g.MaskChanged();
         SetEditTitle();
+        OnPropertyChanged(nameof(DraftAddressMasked));
+        OnPropertyChanged(nameof(DraftAddressText));
         OnPropertyChanged(nameof(ListErrorShown));
         OnPropertyChanged(nameof(AlertText));
         OnPropertyChanged(nameof(MessageShown));
@@ -477,7 +479,42 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     [ObservableProperty] private string _draftGroup = "";
     [ObservableProperty] private string _draftNotes = "";
     [ObservableProperty] private string? _draftError;
-    partial void OnDraftAddressChanged(string value) => DraftError = Editing ? AddressProblem(value) : null;
+    partial void OnDraftAddressChanged(string value)
+    {
+        DraftError = Editing ? AddressProblem(value) : null;
+        OnPropertyChanged(nameof(DraftAddressText));
+    }
+
+    // The address box (David, 2026-12-11): with Mask IP addresses on it
+    // shows the masked form until the user clicks into it; while it has the
+    // focus it shows, and edits, the real address. DraftAddress always holds
+    // the real address, and it is what Save stores.
+    private bool _draftAddressFocused;
+
+    /// <summary>The address box's text: masked while Mask is on and the box hasn't the focus.</summary>
+    public string DraftAddressText
+    {
+        get => DraftAddressMasked ? _main.Display(FilterField.Ip, DraftAddress) : DraftAddress;
+        set
+        {
+            // The masked text is for show: written back (as a binding may
+            // do), it must never replace the real address.
+            if (DraftAddressMasked || value == DraftAddress) return;
+            DraftAddress = value;
+        }
+    }
+
+    /// <summary>The box shows the masked form now.</summary>
+    public bool DraftAddressMasked => _main.MaskIps && !_draftAddressFocused;
+
+    /// <summary>The address box got or lost the keyboard focus (from the view).</summary>
+    public void DraftAddressFocus(bool focused)
+    {
+        if (_draftAddressFocused == focused) return;
+        _draftAddressFocused = focused;
+        OnPropertyChanged(nameof(DraftAddressMasked));
+        OnPropertyChanged(nameof(DraftAddressText));
+    }
 
     private string? AddressProblem(string address)
     {
