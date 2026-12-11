@@ -246,7 +246,44 @@ the merge-on-import review.)
 13.4  The repository shall refuse to accept real log files.
 13.5  The application shall make no network requests about visitors.
 
-14. Future
+14. IP addresses
+----------------
+(Added 2026-12-10 by David: a list of addresses of interest, each with a
+full picture of its activity.)
+
+14.1  The application shall have an "IP Addresses" screen listing the
+      addresses the user is interested in.
+14.2  An entry shall be a single address, a prefix or a CIDR range (8.8.3),
+      with an optional name, group and notes.
+14.3  The list shall be kept in one flat JSON file, readable and editable
+      by hand.
+14.4  The user shall be able to add, edit and delete entries; deleting
+      shall ask for confirmation.
+14.5  The user shall be able to add any address shown in the application
+      to the list from its right-click menu.
+14.6  The user shall be able to export the list to a file.
+14.7  Importing a file shall add its entries to the list; an entry whose
+      address is already listed shall be left as it is and counted.
+14.8  The application shall back up the list file before an import.
+14.9  The list shall show, for each entry, when it was last seen, its
+      requests in the date range and its people or bot label, and shall
+      be sortable by each.
+14.10 The list shall be filterable by group.
+14.11 An entry with activity since the user last opened it shall be
+      marked as new.
+14.12 Opening an entry shall show an overview of its activity: first and
+      last seen, requests, visits, pages, status codes, errors, labels and
+      the reasons for them, user agents, referrers, activity per day and
+      per hour, and, for a prefix or range, the addresses within it.
+14.13 Opening an entry shall also show its raw log lines, with the raw
+      log's columns, sorting, column filters and CSV export.
+14.14 An entry's overview and raw lines shall use the date range and
+      ignore all other filters, with a choice to apply them.
+14.15 The user shall be able to compare two entries side by side.
+14.16 Masking (11.8) shall apply to every address shown on this screen;
+      the list file shall keep the full addresses.
+
+15. Future
 ----------
 - Apache "combined" log support.
 - Country and city from an offline geolocation database.
