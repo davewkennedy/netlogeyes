@@ -12,6 +12,10 @@ public sealed record FilterFileLoad(IReadOnlyList<FilterDefinition> Filters, str
     /// </summary>
     public IReadOnlyList<FilterFileSkip> Skipped { get; init; } = Array.Empty<FilterFileSkip>();
 
+    /// <summary>When Error is set: just what is wrong ("line 3: unexpected
+    /// text"), for a message of the caller's own, such as an import's.</summary>
+    public string? Reason { get; init; }
+
     /// <summary>
     /// True when saving would lose something the user wrote: the file was
     /// broken, or items were skipped. Don't save over it then; let the
@@ -106,8 +110,7 @@ public static class FilterFile
         }
         catch (JsonException e)
         {
-            var line = e.LineNumber is long n ? $"line {n + 1}" : "an unknown line";
-            return Broken($"there is an error on {line}: {e.Message}");
+            return Broken(JsonProblem.Describe(e));
         }
         catch (Exception e) when (e is NotSupportedException or InvalidOperationException or ArgumentException)
         {
@@ -116,7 +119,10 @@ public static class FilterFile
     }
 
     private static FilterFileLoad Broken(string what) => new(Array.Empty<FilterDefinition>(),
-        $"The filter file can't be used: {what}. Starting with no saved filters; the file was not changed.");
+        $"The filter file can't be used: {what.TrimEnd('.')}. Starting with no saved filters; the file was not changed.")
+    {
+        Reason = what.TrimEnd('.'),
+    };
 
     /// <summary>Why a filter can't be used as written, or null.</summary>
     internal static string? Problem(FilterDefinition? f)

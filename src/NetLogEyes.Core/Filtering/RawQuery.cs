@@ -154,9 +154,27 @@ public static class RawQuery
     public static RawQueryColumn? FindColumn(string name) => ByKey.GetValueOrDefault(Key(name));
 
     /// <summary>Parses a query. Never throws.</summary>
+    /// <summary>Longest query text accepted: room for a thousand pasted addresses.</summary>
+    public const int MaxLength = 100_000;
+
+    /// <summary>Most brackets and nots inside each other.</summary>
+    public const int MaxDepth = 100;
+
+    /// <summary>Most conditions in one query.</summary>
+    public const int MaxConditions = 1_000;
+
+    /// <summary>Most values in one in (...) list.</summary>
+    public const int MaxListValues = 10_000;
+
     public static RawQueryParse Parse(string? text)
     {
         text ??= "";
+        // Limits keep a pasted or saved query from taking the app down: the
+        // parser and the SQL it becomes are recursive, and SQLite refuses
+        // expressions nested over 1,000 deep. Each says where, plainly.
+        if (text.Length > MaxLength)
+            return new RawQueryParse(text, null, new RawQueryError(MaxLength, text.Length - MaxLength,
+                $"This query is too long: the most is {MaxLength:N0} characters, and it has {text.Length:N0}."));
         try
         {
             var p = new Parser(text);
@@ -237,6 +255,15 @@ public static class RawQuery
         private int _at;
         private Token? _peeked;
         private int _lastEnd; // where the last token taken ends
+        private int _depth, _conditions;
+
+        // One level deeper (a bracket or a not), or a plain error if too deep.
+        private void Deeper(Token t)
+        {
+            if (++_depth > MaxDepth)
+                throw Fail(t.Position, t.Length,
+                    $"Too many brackets or nots inside each other here: the most is {MaxDepth}.");
+        }
 
         public Parser(string text) => _text = text;
 
@@ -286,7 +313,9 @@ public static class RawQuery
             if (t.Is("not"))
             {
                 Next();
+                Deeper(t);
                 var inner = Not();
+                _depth--;
                 return new RawQueryNot(inner, t.Position, End(inner) - t.Position);
             }
             return Primary();
@@ -301,7 +330,9 @@ public static class RawQuery
             {
                 Next();
                 if (Peek().IsSymbol(")")) throw Fail(t.Position, 2, "Empty brackets: put a condition inside.");
+                Deeper(t);
                 var inner = Or();
+                _depth--;
                 var close = Peek();
                 if (!close.IsSymbol(")"))
                     throw close.Kind == T.End
@@ -315,6 +346,10 @@ public static class RawQuery
 
         private RawQueryNode Condition()
         {
+            var first = Peek();
+            if (++_conditions > MaxConditions)
+                throw Fail(first.Position, first.Length,
+                    $"Too many conditions: the most in one query is {MaxConditions:N0}. For a long list of values, use in (...).");
             var (column, at) = ColumnName();
             var opToken = Peek();
             bool negate = false;
@@ -340,6 +375,9 @@ public static class RawQuery
                 Next();
                 while (true)
                 {
+                    if (values.Count == MaxListValues)
+                        throw Fail(Peek().Position, Peek().Length,
+                            $"This list is too long: the most is {MaxListValues:N0} values.");
                     values.Add(Value(column, RawQueryOp.Equal, "in"));
                     var sep = Next();
                     if (sep.IsSymbol(")")) break;

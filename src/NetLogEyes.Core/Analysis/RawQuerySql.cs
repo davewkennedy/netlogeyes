@@ -52,14 +52,128 @@ internal sealed partial class FilterSql
 
     private string QuerySql(RawQueryNode node, List<(string, object?)> args) => node switch
     {
-        RawQueryAnd a => $"({QuerySql(a.Left, args)} AND {QuerySql(a.Right, args)})",
-        RawQueryOr o => $"({QuerySql(o.Left, args)} OR {QuerySql(o.Right, args)})",
+        RawQueryAnd or RawQueryOr => Chain(node, args),
         RawQueryNot n => $"(NOT {QuerySql(n.Inner, args)})",
         RawQueryCondition c => c.Op == RawQueryOp.NotEqual
             ? $"(NOT {Leaf(c with { Op = RawQueryOp.Equal }, args)})"
             : Leaf(c, args),
         _ => "0",
     };
+
+    // "a or b or c ..." parses as ((a or b) or c): it is written as one
+    // balanced tree instead, so a long chain stays shallow, both for this
+    // recursion and for SQLite, which refuses expressions over 1,000 deep.
+    private string Chain(RawQueryNode node, List<(string, object?)> args)
+    {
+        bool and = node is RawQueryAnd;
+        var parts = new List<RawQueryNode>();
+        var stack = new Stack<RawQueryNode>();
+        stack.Push(node);
+        while (stack.Count > 0)
+        {
+            var n = stack.Pop();
+            if (and && n is RawQueryAnd a) { stack.Push(a.Right); stack.Push(a.Left); }
+            else if (!and && n is RawQueryOr o) { stack.Push(o.Right); stack.Push(o.Left); }
+            else parts.Add(n);
+        }
+        parts = and ? MergeNots(parts) : MergeEquals(parts);
+        return Balanced(parts.Select(p => QuerySql(p, args)).ToList(), and ? " AND " : " OR ");
+    }
+
+    // "status = 1 or status = 2 or ..." is "status in (1, 2, ...)": one
+    // list test per row instead of a thousand (a 1,000-term chain took
+    // 24 s on 1.2 M lines; as a list it takes well under one).
+    private static List<RawQueryNode> MergeEquals(List<RawQueryNode> parts)
+    {
+        var lists = parts.OfType<RawQueryCondition>().Where(c => c.Op is RawQueryOp.Equal or RawQueryOp.In)
+            .GroupBy(c => c.Column.Column).Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.ToList());
+        if (lists.Count == 0) return parts;
+        var result = new List<RawQueryNode>();
+        foreach (var p in parts)
+        {
+            if (p is RawQueryCondition c && c.Op is RawQueryOp.Equal or RawQueryOp.In && lists.TryGetValue(c.Column.Column, out var group))
+            {
+                if (!ReferenceEquals(group[0], c)) continue; // merged into the first
+                result.Add(c with { Op = RawQueryOp.In, Values = group.SelectMany(x => x.Values).ToList() });
+            }
+            else result.Add(p);
+        }
+        return result;
+    }
+
+    // The same for "status != 1 and status != 2 ...": not in (1, 2, ...).
+    private static List<RawQueryNode> MergeNots(List<RawQueryNode> parts)
+    {
+        static RawQueryCondition? Negated(RawQueryNode n) => n switch
+        {
+            RawQueryCondition { Op: RawQueryOp.NotEqual } c => c,
+            RawQueryNot { Inner: RawQueryCondition { Op: RawQueryOp.Equal or RawQueryOp.In } c } => c,
+            _ => null,
+        };
+        var lists = parts.Where(p => Negated(p) is not null).GroupBy(p => Negated(p)!.Column.Column)
+            .Where(g => g.Count() > 1).ToDictionary(g => g.Key, g => g.ToList());
+        if (lists.Count == 0) return parts;
+        var result = new List<RawQueryNode>();
+        foreach (var p in parts)
+        {
+            if (Negated(p) is { } c && lists.TryGetValue(c.Column.Column, out var group))
+            {
+                if (!ReferenceEquals(group[0], p)) continue;
+                var merged = c with { Op = RawQueryOp.In, Values = group.SelectMany(x => Negated(x)!.Values).ToList() };
+                result.Add(new RawQueryNot(merged, p.Position, p.Length));
+            }
+            else result.Add(p);
+        }
+        return result;
+    }
+
+    // Joins SQL tests with AND or OR, nested in halves: depth log2(n).
+    private static string Balanced(IReadOnlyList<string> parts, string op)
+    {
+        if (parts.Count == 0) return op == " AND " ? "1" : "0";
+        return Join(0, parts.Count);
+
+        string Join(int lo, int hi)
+        {
+            if (hi - lo == 1) return parts[lo];
+            int mid = (lo + hi) / 2;
+            return $"({Join(lo, mid)}{op}{Join(mid, hi)})";
+        }
+    }
+
+    // Past this many values, an in (...) list is matched through a temp
+    // table, not one test per value: a thousand pasted values stay fast and
+    // within SQLite's limits on parameters and expression depth.
+    private const int ShortList = 20;
+
+    // A temp table of distinct values (v), for "x IN (SELECT v FROM t)".
+    private string ValueTable(IEnumerable<object> values)
+    {
+        var name = $"temp.fvals{_tmp++}";
+        _store.Exec($"DROP TABLE IF EXISTS {name}");
+        _store.Exec($"CREATE TEMP TABLE {name[5..]}(v PRIMARY KEY)");
+        using var tx = _store.Connection.BeginTransaction();
+        using (var ins = _store.Cmd($"INSERT OR IGNORE INTO {name}(v) VALUES (@v)", tx, ("@v", null)))
+        {
+            ins.Prepare();
+            foreach (var v in values)
+            {
+                ins.Parameters["@v"].Value = v;
+                ins.ExecuteNonQuery();
+            }
+        }
+        tx.Commit();
+        return name;
+    }
+
+    // NOCASE folds A-Z only; so does SQLite's lower(). Values are folded the
+    // same way here, so "lower(x) IN (...)" means what "x = v COLLATE
+    // NOCASE" does.
+    private static string AsciiLower(string s) =>
+        string.Create(s.Length, s, (span, src) =>
+        {
+            for (int i = 0; i < src.Length; i++) span[i] = src[i] is >= 'A' and <= 'Z' ? (char)(src[i] + 32) : src[i];
+        });
 
     private string Param(List<(string, object?)> args, object? value)
     {
@@ -96,8 +210,8 @@ internal sealed partial class FilterSql
                     RawQueryOp.LessOrEqual => $"{col} < {Param(args, s0.End)}",
                     RawQueryOp.Greater => $"{col} >= {Param(args, s0.End)}",
                     RawQueryOp.GreaterOrEqual => $"{col} >= {Param(args, s0.Start)}",
-                    _ => "(" + string.Join(" OR ", spans.Select(s =>
-                        $"({col} >= {Param(args, s.Start)} AND {col} < {Param(args, s.End)})")) + ")",
+                    _ => Balanced(spans.Select(s =>
+                        $"({col} >= {Param(args, s.Start)} AND {col} < {Param(args, s.End)})").ToList(), " OR "),
                 };
             }
             case RawQueryType.Label:
@@ -109,6 +223,18 @@ internal sealed partial class FilterSql
             }
             case RawQueryType.Number:
                 return NumberSql(c, col, args);
+            case RawQueryType.Ip when c.Op is RawQueryOp.Equal or RawQueryOp.In && c.Values.Count > ShortList:
+            {
+                // A long list: the few distinct server addresses are
+                // matched in C#, and the requests by those.
+                var match = IpRange.Matcher(c.Values.Select(v => v.Ip!).ToList());
+                var hits = new List<object>();
+                using (var cmd = _store.Cmd($"SELECT DISTINCT {col[2..]} FROM requests WHERE {col[2..]} IS NOT NULL"))
+                using (var r = cmd.ExecuteReader())
+                    while (r.Read())
+                        if (match(r.GetString(0))) hits.Add(r.GetString(0));
+                return $"COALESCE({col} IN (SELECT v FROM {ValueTable(hits)}), 0)";
+            }
             case RawQueryType.Ip when c.Op is RawQueryOp.Equal or RawQueryOp.In:
                 // Server addresses are stored on each request: an address is
                 // its text, a prefix a LIKE, and a CIDR range a span of sort
@@ -174,9 +300,17 @@ internal sealed partial class FilterSql
             case RawQueryOp.Contains:
                 return $"COALESCE(instr(CAST({col} AS TEXT), {Param(args, c.Values[0].Text)}) > 0, 0)";
             case RawQueryOp.Equal or RawQueryOp.In:
-                return "(" + string.Join(" OR ", c.Values.Select(v => v.NumberRange is { } range
-                    ? $"COALESCE({col} BETWEEN {Param(args, range.Lo)} AND {Param(args, range.Hi)}, 0)"
-                    : $"COALESCE({col} = {Param(args, v.Number)}, 0)")) + ")";
+            {
+                var ranges = c.Values.Where(v => v.NumberRange is not null).Select(v => v.NumberRange!.Value).ToList();
+                var exact = c.Values.Where(v => v.NumberRange is null).Select(v => v.Number!.Value).ToList();
+                var tests = ranges.Select(range =>
+                    $"COALESCE({col} BETWEEN {Param(args, range.Lo)} AND {Param(args, range.Hi)}, 0)").ToList();
+                if (exact.Count > ShortList)
+                    tests.Add($"COALESCE({col} IN (SELECT v FROM {ValueTable(exact.Cast<object>())}), 0)");
+                else
+                    tests.AddRange(exact.Select(n => $"COALESCE({col} = {Param(args, n)}, 0)"));
+                return Balanced(tests, " OR ");
+            }
             default:
                 return $"COALESCE({col} {Compare(c.Op)} {Param(args, c.Values[0].Number)}, 0)";
         }
@@ -191,6 +325,8 @@ internal sealed partial class FilterSql
         {
             RawQueryOp.Like => $"{x} LIKE {Param(args, SqlLike(c.Values[0].Text))} ESCAPE '\\'",
             RawQueryOp.Contains => $"{x} LIKE {Param(args, "%" + Escape(c.Values[0].Text) + "%")} ESCAPE '\\'",
+            RawQueryOp.Equal or RawQueryOp.In when c.Values.Count > ShortList =>
+                $"lower({x}) IN (SELECT v FROM {ValueTable(c.Values.Select(v => (object)AsciiLower(v.Text)))})",
             RawQueryOp.Equal or RawQueryOp.In =>
                 $"{x} COLLATE NOCASE IN ({string.Join(", ", c.Values.Select(v => Param(args, v.Text)))})",
             _ => $"{x} COLLATE NOCASE {Compare(c.Op)} {Param(args, c.Values[0].Text)}",
@@ -213,7 +349,7 @@ internal sealed partial class FilterSql
             {
                 case RawQueryOp.Equal or RawQueryOp.In:
                     var ranges = c.Values.Select(x => x.Ip!).ToList();
-                    return s => ranges.Any(r => r.Contains(s));
+                    return IpRange.Matcher(ranges);
                 case RawQueryOp.Less or RawQueryOp.LessOrEqual or RawQueryOp.Greater or RawQueryOp.GreaterOrEqual:
                     var key = v.IpKey!;
                     return s => Holds(c.Op, IpRange.CompareKeys(IpRange.SortKey(s), key));

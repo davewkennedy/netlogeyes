@@ -133,6 +133,37 @@ public sealed class IpRange
         var bytes = addr.GetAddressBytes();
         if (addr.AddressFamily == AddressFamily.InterNetworkV6 && addr.IsIPv4MappedToIPv6 && _network!.Length == 4)
             bytes = addr.MapToIPv4().GetAddressBytes();
+        return InNetwork(bytes);
+    }
+
+    /// <summary>
+    /// A test for "in any of these", as fast for a long list (a thousand
+    /// pasted addresses) as for one: exact addresses are looked up, and an
+    /// address is parsed once, not once per range. Same answers as Contains.
+    /// </summary>
+    internal static Func<string, bool> Matcher(IReadOnlyList<IpRange> ranges)
+    {
+        if (ranges.Count <= 8) return s => ranges.Any(r => r.Contains(s));
+        var exact = ranges.Where(r => r._exact is not null).Select(r => r._exact!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var prefixes = ranges.Where(r => r._prefix is not null).Select(r => r._prefix!).ToList();
+        var nets = ranges.Where(r => r._network is not null).ToList();
+        return s =>
+        {
+            if (exact.Contains(s)) return true;
+            foreach (var p in prefixes)
+                if (s.StartsWith(p, StringComparison.OrdinalIgnoreCase)) return true;
+            if (nets.Count == 0 || !IPAddress.TryParse(s, out var addr)) return false;
+            var bytes = addr.GetAddressBytes();
+            var mapped = addr.AddressFamily == AddressFamily.InterNetworkV6 && addr.IsIPv4MappedToIPv6
+                ? addr.MapToIPv4().GetAddressBytes() : null;
+            foreach (var n in nets)
+                if (n.InNetwork(mapped is not null && n._network!.Length == 4 ? mapped : bytes)) return true;
+            return false;
+        };
+    }
+
+    private bool InNetwork(byte[] bytes)
+    {
         if (bytes.Length != _network!.Length) return false;
         int full = _bits / 8, rest = _bits % 8;
         for (int i = 0; i < full; i++) if (bytes[i] != _network[i]) return false;

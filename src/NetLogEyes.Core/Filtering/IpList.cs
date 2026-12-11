@@ -85,7 +85,7 @@ public static class IpList
         }
         catch (InvalidDataException e)
         {
-            return Broken($"The IP address list can't be used: {e.Message}. Starting with an empty list; the file was not changed.");
+            return Broken($"The IP address list can't be used: {e.Message.TrimEnd('.')}. Starting with an empty list; the file was not changed.");
         }
     }
 
@@ -103,8 +103,7 @@ public static class IpList
         }
         catch (JsonException e)
         {
-            var line = e.LineNumber is long n ? $"line {n + 1}" : "an unknown line";
-            throw new InvalidDataException($"there is an error on {line}: {e.Message}", e);
+            throw new InvalidDataException(JsonProblem.Describe(e), e);
         }
         if (shape is null) throw new InvalidDataException("the file is empty (null)");
         if (shape.Version > FormatVersion)
@@ -164,13 +163,43 @@ public static class IpList
     /// <exception cref="FileNotFoundException">The file to import isn't there.</exception>
     /// <exception cref="InvalidDataException">It isn't a list file, or an entry in it can't be used.</exception>
     /// <exception cref="InvalidOperationException">The current list has problems: saving would lose entries.</exception>
+    /// <summary>Backups an import keeps: the newest this many.</summary>
+    public const int BackupsKept = 10;
+
+    // Import backups are named list.json.yyyyMMddTHHmmssZ.bak, so name
+    // order is age order; all but the newest BackupsKept go. A backup that
+    // can't be deleted now is left for the next import.
+    private static void PruneBackups(string listPath)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(listPath))!;
+        var name = Path.GetFileName(listPath);
+        var old = Directory.EnumerateFiles(dir, name + ".*.bak")
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f)[name.Length..], @"^\.\d{8}T\d{6}Z\.bak$"))
+            .OrderByDescending(f => f, StringComparer.Ordinal).Skip(BackupsKept);
+        foreach (var f in old)
+        {
+            try { File.Delete(f); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
     public static IpImportResult Import(string listPath, string sourcePath)
     {
         if (!File.Exists(sourcePath)) throw new FileNotFoundException("The file to import isn't there.", sourcePath);
-        var (incoming, problems) = Read(File.ReadAllText(sourcePath));
+        List<IpEntry> incoming;
+        List<string> problems;
+        try
+        {
+            (incoming, problems) = Read(File.ReadAllText(sourcePath));
+        }
+        catch (InvalidDataException e)
+        {
+            throw new InvalidDataException(
+                $"{Path.GetFileName(sourcePath)} isn't an IP address list that can be used ({e.Message.TrimEnd('.')}).", e);
+        }
         // Repeats inside the file are counted below, not refused.
         var bad = problems.Where(p => !p.Contains(" repeats ", StringComparison.Ordinal)).ToList();
-        if (bad.Count > 0) throw new InvalidDataException($"{Path.GetFileName(sourcePath)} can't be imported: {bad[0]}.");
+        if (bad.Count > 0) throw new InvalidDataException($"{Path.GetFileName(sourcePath)} can't be imported: {bad[0].TrimEnd('.')}.");
         int repeats = problems.Count - bad.Count;
 
         var current = Load(listPath);
@@ -184,6 +213,7 @@ public static class IpList
         {
             backup = listPath + "." + DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + ".bak";
             File.Copy(listPath, backup, overwrite: true);
+            PruneBackups(listPath);
         }
 
         var list = current.Entries.ToList();
