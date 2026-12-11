@@ -1,0 +1,181 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
+             x:Class="NetLogEyes.App.Views.ErrorsView"
+             x:DataType="vm:ErrorsViewModel">
+  <!-- Errors: the sidebar screen of concept mockup 01 -->
+  <ScrollViewer Padding="0,0,0,20">
+    <StackPanel Spacing="12">
+
+      <!-- Errors per day, and every status code -->
+      <Grid ColumnDefinitions="2*,12,*">
+        <Border Classes="panel">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource WarnFgBrush}"/>
+                  <TextBlock Classes="muted" Text="4xx: not found, refused"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                  <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource ErrBrush}"/>
+                  <TextBlock Classes="muted" Text="5xx: server errors"/>
+                </StackPanel>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Classes="h" Margin="0" Text="Errors per day"/>
+                <TextBlock Classes="muted" Text="{Binding DaysNote}"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Not available yet." IsVisible="{Binding DaysUnavailable}"/>
+            <c:DayChart Height="200" Days="{Binding Days}" PeopleName="4xx" BotName="5xx" Margin="0,8,0,0"
+                        PeopleBrush="{DynamicResource WarnFgBrush}" BotBrush="{DynamicResource ErrBrush}"
+                        TextBrush="{DynamicResource MutedBrush}" LineBrush="{DynamicResource LineBrush}"/>
+          </DockPanel>
+        </Border>
+
+        <Border Grid.Column="2" Classes="panel">
+          <StackPanel Spacing="4">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" Classes="muted" Text="requests"/>
+              <TextBlock Classes="h" Text="Status codes"/>
+            </DockPanel>
+            <TextBlock Classes="muted" Text="{Binding Statuses.EmptyText}" IsVisible="{Binding Statuses.IsEmpty}"/>
+            <ItemsControl ItemsSource="{Binding Statuses.Items}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:StatusItem">
+                  <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row" Background="Transparent" CornerRadius="4" Padding="6,3">
+                    <Border.ContextMenu>
+                      <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                    </Border.ContextMenu>
+                    <Grid ColumnDefinitions="44,*,Auto">
+                      <TextBlock Classes="td mono" Text="{Binding Status}" Classes.s2="{Binding Is2xx}" Classes.s3="{Binding Is3xx}"
+                                 Classes.s4="{Binding Is4xx}" Classes.s5="{Binding Is5xx}"/>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <Border Width="{Binding BarWidth}" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                Background="{DynamicResource RowBrush}"/>
+                        <TextBlock Classes="muted" Text="{Binding BotsText}" VerticalAlignment="Center"/>
+                      </StackPanel>
+                      <TextBlock Grid.Column="2" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Broken links: the site links to a page that isn't there -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="links on your own pages that answer 404 · click: that page"/>
+            <TextBlock Classes="h" Text="Broken links"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding BrokenLinks.EmptyText}" IsVisible="{Binding BrokenLinks.IsEmpty}"/>
+          <Grid ColumnDefinitions="*,*,90,120" Margin="8,0" IsVisible="{Binding BrokenLinks.HasItems}">
+            <TextBlock Classes="th" Text="Missing page"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Linked from"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding BrokenLinks.Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:BrokenLinkItem">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,*,90,120">
+                    <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding FromPage}" ToolTip.Tip="{Binding FromPage}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="3" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Server errors (5xx) -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="pages the server failed to answer · click: that page and status"/>
+            <TextBlock Classes="h" Text="Server errors"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding ServerErrors.EmptyText}" IsVisible="{Binding ServerErrors.IsEmpty}"/>
+          <Grid ColumnDefinitions="*,60,90,*,100,120" Margin="8,0" IsVisible="{Binding ServerErrors.HasItems}">
+            <TextBlock Classes="th" Text="Page"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="Mostly from" Margin="16,0,0,0"/>
+            <TextBlock Grid.Column="4" Classes="th" Text="Label"/>
+            <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding ServerErrors.Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:ServerErrorItem">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,60,90,*,100,120">
+                    <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="td mono s5" Text="{Binding StatusText}"/>
+                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopAgent}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding TopAgent}"/>
+                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding TopLabel}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Missing pages people asked for (404s by people only) -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="404s by people, bots left out · click: that page"/>
+            <TextBlock Classes="h" Text="Missing pages people asked for"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding NotFound.EmptyText}" IsVisible="{Binding NotFound.IsEmpty}"/>
+          <Grid ColumnDefinitions="*,80,80,*,120" Margin="8,0" IsVisible="{Binding NotFound.HasItems}">
+            <TextBlock Classes="th" Text="Page"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
+            <TextBlock Grid.Column="3" Classes="th" Text="Mostly came from" Margin="16,0,0,0"/>
+            <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding NotFound.Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:NotFoundItem">
+                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                  <Border.ContextMenu>
+                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                  </Border.ContextMenu>
+                  <Grid ColumnDefinitions="*,80,80,*,120">
+                    <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Grid.Column="1" Classes="td" Text="{Binding HitsText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopReferrer}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding TopReferrer}"/>
+                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
