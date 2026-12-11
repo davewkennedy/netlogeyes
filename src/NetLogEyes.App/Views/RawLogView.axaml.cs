@@ -11,7 +11,65 @@ public partial class RawLogView : UserControl
 {
     private Button? _openHeading;
 
-    public RawLogView() => InitializeComponent();
+    public RawLogView()
+    {
+        InitializeComponent();
+        // Tunnel: the box would take Up, Down and Tab for itself first.
+        QueryText.AddHandler(KeyDownEvent, QueryKey, RoutingStrategies.Tunnel);
+        // Suggestions follow the real caret (it moves after the text has changed).
+        QueryText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.CaretIndexProperty && Vm?.QueryBox is { } q) q.CaretMoved(QueryText.CaretIndex);
+        };
+        SuggestionList.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            if ((e.Source as Visual)?.GetSelfAndVisualAncestors().OfType<ListBoxItem>().FirstOrDefault()?.DataContext
+                is QuerySuggestion s && Vm?.QueryBox is { } q)
+            {
+                q.Accept(s);
+                QueryText.Focus();
+                QueryText.CaretIndex = q.Caret;
+            }
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    /// <summary>The query box's keys: suggestions first, then Enter applies, Up and Down recall (10.10.7).</summary>
+    private void QueryKey(object? sender, KeyEventArgs e)
+    {
+        if (Vm?.QueryBox is not { } q) return;
+        bool open = q.SuggestionsOpen && q.Suggestions.Count > 0;
+        switch (e.Key)
+        {
+            case Key.Escape when open:
+                q.CloseSuggestions();
+                break;
+            case Key.Tab when open:
+            case Key.Enter when open && q.Navigated && q.SelectedSuggestion is not null:
+                q.Accept();
+                QueryText.CaretIndex = q.Caret;
+                break;
+            case Key.Enter:
+                q.Apply();
+                break;
+            case Key.Down when open:
+                q.MoveSelection(1);
+                break;
+            case Key.Up when open:
+                q.MoveSelection(-1);
+                break;
+            case Key.Up:
+                q.Recall(older: true);
+                QueryText.CaretIndex = q.Caret;
+                break;
+            case Key.Down:
+                q.Recall(older: false);
+                QueryText.CaretIndex = q.Caret;
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
 
     private RawLogViewModel? Vm => DataContext as RawLogViewModel;
 

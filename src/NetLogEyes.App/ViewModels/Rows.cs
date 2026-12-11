@@ -252,7 +252,9 @@ public sealed partial class FilterChip : ObservableObject
         _owner.FiltersChanged(saveFile: false);
     }
 
-    public string Text => (Filter.Action == FilterAction.Hide ? "Hide " : "Only ")
+    public string Text => Filter.Field == FilterField.RawQuery && Filter.Label is not { Length: > 0 }
+        ? (Filter.Action == FilterAction.Hide ? "Not (" + DisplayValue + ")" : "Where " + DisplayValue)   // a query (10.10)
+        : (Filter.Action == FilterAction.Hide ? "Hide " : "Only ")
         + FilterDefinition.FieldName(Filter.Field).ToLowerInvariant() + ": "
         + (Filter.Label is { Length: > 0 } l ? _owner.Display(l) : DisplayValue);   // a label can name an address too
 

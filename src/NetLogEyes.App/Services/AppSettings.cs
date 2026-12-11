@@ -35,6 +35,9 @@ public sealed class AppSettings
     /// <summary>The active filter profile of each site, by site name (REQUIREMENTS 9.7).</summary>
     public Dictionary<string, string>? Profiles { get; set; }
 
+    /// <summary>The raw log's recent queries, newest first (10.10.7; at most 20).</summary>
+    public List<string>? RawQueryHistory { get; set; }
+
     /// <summary>When each IP Addresses entry was last opened, by address (14.11; kept here, not in the list file).</summary>
     public Dictionary<string, DateTime>? IpLastOpened { get; set; }
 

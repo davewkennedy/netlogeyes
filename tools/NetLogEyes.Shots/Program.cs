@@ -111,6 +111,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the query box checks alone
+{
+    QueryChecks();
+    Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
 {
     IpChecks();
@@ -1755,6 +1761,132 @@ void IpChecks()
     CloseMenus();
     File.Delete(listFile);
     ips.Reload();
+    QueryChecks();
+}
+
+// The raw log's query box (REQUIREMENTS 10.10), typed and clicked like a
+// person: an error while typing, suggestions, Enter, the chip, history,
+// help; and a bad query saved in a profile is skipped.
+void QueryChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    void Type(string text) { win.KeyTextInput(text); Pump(ms: 150); }
+
+    // First: Add to IP Addresses from the recent-visitors flyout closes the flyout.
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    var recentButton = Shown("RecentButton") as Button;
+    if (recentButton is not null) ClickOn(recentButton);
+    WaitFor(() => InPopup<Button>(b => b.DataContext is RecentAddressItem) is not null);
+    var recent = InPopup<Button>(b => b.DataContext is RecentAddressItem);
+    if (recent is not null) ClickOn(recent, MouseButton.Right);
+    Pump(ms: 300);
+    var addRecent = InPopup<MenuItem>(m => m.Header as string == "Add to IP Addresses...");
+    if (addRecent is not null) ClickOn(addRecent);
+    Pump(ms: 300);
+    Check(addRecent is not null && vm.IsIpAddresses && recentButton?.Flyout?.IsOpen == false && vm.IpAddresses.Editing,
+        "recent visitors, right-click, Add to IP Addresses: the page changes and the flyout closes");
+    vm.IpAddresses.CancelEditCommand.Execute(null);
+    CloseMenus();
+
+    vm.ClearAllFilters();
+    vm.PeopleOnly = false;
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    vm.DismissJobCommand.Execute(null);
+    var q = vm.RawLog.QueryBox;
+    var box = Shown("QueryText") as TextBox;
+    Check(box is not null, "the raw log has a query box");
+    if (box is null) return;
+    ClickOn(box);
+
+    // A typo: where and why, while typing; Enter doesn't apply it.
+    Type("stats >= 400");
+    WaitFor(() => q.HasError, 2000);
+    Check(q.HasError && q.Error!.StartsWith("Column 1") && (q.Error + q.Suggestion).Contains("Did you mean status")
+          && Shown("QueryUnderline") is not null && Shown("QueryError") is not null && q.ErrorSpan.Trim() == "stats",
+        $"a typo is underlined and explained while typing: {q.Error} {q.Suggestion} [{q.ErrorSpan}]");
+    Press(Key.Escape);
+    Shot("54-query-error");
+    int chipsBefore = vm.Filters.Count;
+    Press(Key.Enter);
+    Check(vm.Filters.Count == chipsBefore && q.HasError && q.Text == "stats >= 400", "Enter on a bad query applies nothing");
+
+    // Start again with suggestions: Tab takes a column, then a value.
+    box.Text = "";
+    Pump(ms: 100);
+    box.CaretIndex = 0;
+    Type("sta");
+    WaitFor(() => q.SuggestionsOpen);
+    Check(q.SuggestionsOpen && q.Suggestions.Any(s => s.Text == "status")
+          && InPopup<ListBoxItem>(i => i.DataContext is QuerySuggestion { Text: "status" }) is not null,
+        "typing sta suggests status: " + string.Join(",", q.Suggestions.Select(s => s.Text)));
+    Press(Key.Tab);
+    Check(q.Text == "status " && q.Suggestions.Any(s => s.Text == ">="), $"Tab takes it and operators follow: [{q.Text}] {string.Join(",", q.Suggestions.Select(s => s.Text))}");
+    Type(">= 4");
+    WaitFor(() => q.Suggestions.Any(s => s.Text == "4xx"));
+    Check(q.Suggestions.Any(s => s.Text == "400") && q.Suggestions.Any(s => s.Text == "4xx"),
+        "after status >= the column's example values are offered: " + string.Join(",", q.Suggestions.Select(s => s.Text)));
+    Shot("55-query-suggestions");
+    Press(Key.Down);
+    Press(Key.Up);
+    Press(Key.Enter);   // after moving through the list, Enter takes the choice
+    Check(q.Text == "status >= 400 ", $"Up and Down move in the list and Enter takes it: [{q.Text}]");
+    Type("and method = GET");
+    Press(Key.Escape);
+    Check(!q.SuggestionsOpen, "Esc closes the suggestions");
+    Pump(ms: 400);
+    Press(Key.Enter);
+    Pump(vm.RefreshNowAsync(), 300);
+    WaitFor(() => vm.RawLog.Rows.Count > 0);
+    var query = vm.Filters.FirstOrDefault(c => c.Filter.Field == FilterField.RawQuery);
+    var chipText = win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text == "Where status >= 400 and method = GET");
+    Check(query is { IsSession: true, Filter.Action: FilterAction.ShowOnly } && query.Filter.Value == "status >= 400 and method = GET"
+          && chipText && q.Text.Length == 0 && !q.HasError,
+        $"Enter applies it: a session chip reading Where ... ({Chips()}), and the box empties");
+    Check(vm.RawLog.Rows.Count > 0 && vm.RawLog.Rows.All(r => r.Row.Status >= 400 && r.Row.Method == "GET"),
+        $"the raw log shows only matching lines: {vm.RawLog.PageText}");
+    Shot("56-query-applied");
+
+    // History: Up recalls it, Down goes back to an empty box; it is saved.
+    ClickOn(box);
+    Press(Key.Up);
+    Check(q.Text == "status >= 400 and method = GET" && settings.RawQueryHistory?.FirstOrDefault() == q.Text, "Up recalls the last query: " + q.Text);
+    Press(Key.Down);
+    Check(q.Text.Length == 0, "Down goes back to an empty box");
+
+    // A click on a suggestion takes it too.
+    Type("pag");
+    WaitFor(() => InPopup<ListBoxItem>(i => i.DataContext is QuerySuggestion { Text: "page" }) is not null);
+    if (InPopup<ListBoxItem>(i => i.DataContext is QuerySuggestion { Text: "page" }) is { } pageItem) ClickOn(pageItem);
+    Check(q.Text == "page ", $"a click on a suggestion takes it: [{q.Text}]");
+    box.Text = "";
+    Press(Key.Escape);
+
+    // Help.
+    if (Shown("QueryHelp") is Button help) ClickOn(help);
+    WaitFor(() => InPopup<TextBlock>(t => t.Text == "server ip") is not null);
+    Check(InPopup<TextBlock>(t => t.Text == "server ip") is not null && InPopup<TextBlock>(t => t.Text?.Contains("status = 4xx") == true) is not null,
+        "? shows the grammar and every column with examples");
+    Shot("57-query-help");
+    CloseMenus();
+    vm.ClearAllFilters();
+
+    // A bad query saved in a profile is skipped; a good one loads.
+    var qName = vm.CreateProfile("Queries");
+    var qFile = vm.ProfileStore.List().First(p => p.Name == qName).Path;
+    FilterFile.Save(qFile, new[]
+    {
+        new FilterDefinition { Field = FilterField.RawQuery, Value = "status = 404", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.OnDemand },
+        new FilterDefinition { Field = FilterField.RawQuery, Value = "statsu = 404", Action = FilterAction.ShowOnly, Lifetime = FilterLifetime.OnDemand },
+    });
+    vm.SwitchProfile(qName);
+    Pump(ms: 300);
+    Check(vm.Filters.Any(c => c.Filter.Value == "status = 404") && !vm.Filters.Any(c => c.Filter.Value == "statsu = 404")
+          && vm.ProfileError?.Contains("query that can't be used") == true,
+        "a bad saved query is skipped and named; the good one loads: " + vm.ProfileError);
+    vm.SwitchProfile("Default");
+    vm.DeleteProfile(qName);
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
 }
 
 // Milestone 2 screens, dark then light.

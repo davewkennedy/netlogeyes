@@ -322,6 +322,7 @@ public sealed partial class RawLogViewModel : ObservableObject
         _data = data;
         _settings = settings;
         _agentText = settings.RawAgentText;
+        QueryBox = new QueryBoxViewModel(this, settings);
         LoadColumns();
         Sort(RawColumn.Time, true);
     }
@@ -330,6 +331,9 @@ public sealed partial class RawLogViewModel : ObservableObject
 
     /// <summary>A cell menu or column filter made a session filter (an IP Addresses entry turns its filters on).</summary>
     public Action? FilterUsed { get; set; }
+
+    /// <summary>The query box on the toolbar (10.10).</summary>
+    public QueryBoxViewModel QueryBox { get; }
     public DataService Data => _data;
 
     // ------------------------------------------------------------- columns
