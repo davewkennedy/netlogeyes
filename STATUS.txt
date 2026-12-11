@@ -138,8 +138,10 @@ After the PoC (2026-12-10, David using it on real data)
   filters/deleted/ rather than erased; the last profile can't be deleted;
   Exclude saves to All profiles; old filters.json becomes "Default".
   Contract: Filtering/FilterProfiles.cs.
-- QUEUED (David): SQL-like query language for the raw log (REQUIREMENTS
-  10.10), after profiles. Queries are filters: chips, savable in profiles.
+- [done 2026-12-10] SQL-like query language for the raw log (REQUIREMENTS
+  10.10): Dale's parser 971a5d5, Bobby's query box 4521e55. Queries are
+  filters: chips, savable in profiles. Peggy round 3 found a deep-nesting
+  crash and big-IN-list errors; fixes with Dale.
 - NEW (David 2026-12-10): IP Addresses screen, REQUIREMENTS 14. David chose:
   entries = IP, prefix or range + name, group, notes; one list file with
   groups; overview + raw lines use the date range and ignore other filters
