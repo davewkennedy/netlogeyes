@@ -179,7 +179,28 @@ public sealed partial class IpAddressesViewModel : ObservableObject
                   + string.Join("; ", load.Skipped.Select(s => s.TrimEnd('.'))) + ". "
                   + (_readOnly ? $"Fix {IpList.FileName}, then restart. Saving the list is paused until then." : "")
                 : null;
+        if (!_readOnly) PruneAlertSettings();   // a list with problems may be missing entries: keep their settings
         Rebuild();
+    }
+
+    /// <summary>
+    /// Dismissal marks and Alert me opt-outs follow the list: an address no
+    /// longer in it loses them, so the settings don't grow for ever and an
+    /// address added again starts fresh (Peggy's round 4 follow-up).
+    /// </summary>
+    private void PruneAlertSettings()
+    {
+        var listed = _entries.Select(e => e.Address).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (_settings.IpAlertsDismissed is { } dismissed && dismissed.Keys.Any(a => !listed.Contains(a)))
+        {
+            var kept = dismissed.Where(kv => listed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            _settings.IpAlertsDismissed = kept.Count == 0 ? null : kept;
+        }
+        if (_settings.IpAlerts is { } alerts && alerts.Keys.Any(a => !listed.Contains(a)))
+        {
+            var kept = alerts.Where(kv => listed.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase);
+            _settings.IpAlerts = kept.Count == 0 ? null : kept;
+        }
     }
 
     /// <summary>Reads the list file again (the Shots tool, after changing it on disk).</summary>
@@ -222,6 +243,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         try
         {
             IpList.Save(ListPath, _entries);
+            PruneAlertSettings();
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -268,6 +290,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     public void MaskChanged()
     {
         foreach (var r in _rowByAddress.Values) r.MaskChanged();
+        SetEditTitle();
         OnPropertyChanged(nameof(ListErrorShown));
         OnPropertyChanged(nameof(AlertText));
         OnPropertyChanged(nameof(MessageShown));
@@ -422,12 +445,17 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         if (Selected is { } row) StartEdit(row.Entry, row.Entry.Address);
     }
 
+    // "Edit 198.51.100.x": masked or not as the setting is now (the form
+    // stays in the tree when closed, so it follows Mask too).
+    private void SetEditTitle() =>
+        EditTitle = _editingAddress is null ? "Add an address" : "Edit " + _main.Display(FilterField.Ip, _editingAddress);
+
     private void StartEdit(IpEntry? entry, string address)
     {
         EnsureLoaded();
         Message = null;
         _editingAddress = entry?.Address;
-        EditTitle = entry is null ? "Add an address" : "Edit " + _main.Display(FilterField.Ip, entry.Address);
+        SetEditTitle();
         Editing = true;
         DraftAddress = address;
         DraftName = entry?.Name ?? "";
@@ -453,6 +481,9 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             AddedUtc = i >= 0 ? _entries[i].AddedUtc : DateTime.UtcNow,
         };
         if (i >= 0) _entries[i] = entry; else _entries.Add(entry);
+        // Read before saving: the save drops settings of addresses no longer listed.
+        bool renamedQuiet = _editingAddress is { } renamed && renamed != address && !AlertsOn(renamed);
+        DateTime? renamedDismissed = _editingAddress is { } r2 && r2 != address ? DismissedUpTo(r2) : null;
         if (!Save())
         {
             _entries = before;
@@ -464,11 +495,10 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         if (i < 0) _ = WatermarkAsync(entry);   // added: what it did so far is known, so not "back" (14.17)
         if (_editingAddress is { } old && old != address && _settings.IpLastOpened is { } map && map.Remove(old, out var when))
             _settings.IpLastOpened = new Dictionary<string, DateTime>(map) { [address] = when };
-        if (_editingAddress is { } was && was != address && !AlertsOn(was))
-        {
-            SetAlertsOn(was, true);
-            SetAlertsOn(address, false);
-        }
+        // Renamed: its Alert me choice and dismissal mark go with it.
+        if (renamedQuiet) SetAlertsOn(address, false);
+        if (renamedDismissed is { } mark)
+            _settings.IpAlertsDismissed = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase) { [address] = mark };
         Rebuild();
         Select(address);
         Message = i >= 0 ? "Saved." : $"Added {_main.Display(FilterField.Ip, address)}.";
@@ -647,18 +677,29 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             .Select(e => (Entry: e, Since: dismissed.TryGetValue(e.Address, out var d) && d > opened[e.Address] ? d : opened[e.Address]))
             .ToList();
         if (watch.Count == 0) { await Dispatcher.UIThread.InvokeAsync(() => { _alerts = new(); AlertsChanged(); }); return; }
-        var back = await _data.RunAsync(d => watch
-            .Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
-            .Select(x => x.Entry.Address).ToList());
+        // Who is back, and the latest line this check saw for each: that is
+        // what a Dismiss marks as seen, not whatever came in after the
+        // banner showed (Peggy's round 4 follow-up).
+        var (back, seenUpTo) = await _data.RunAsync(d =>
+        {
+            var b = watch.Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
+                .Select(x => x.Entry).ToList();
+            var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
+            var seen = b.Count == 0 ? null : Panel.Try(() => d.Analytics.IpSummaries(scope, b));
+            return (b.Select(e => e.Address).ToList(),
+                    (seen ?? new List<IpSummary>()).Where(s => s.LastSeenUtc is not null)
+                        .ToDictionary(s => s.Address, s => s.LastSeenUtc!.Value, StringComparer.OrdinalIgnoreCase));
+        });
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             // Opened, or turned off, while this ran: stays quiet.
             bool OpenedMeanwhile(string a) => _settings.IpLastOpened is { } now && now.TryGetValue(a, out var t)
                                               && (!opened.TryGetValue(a, out var was) || t != was);
-            // Dismissed while this ran, or its mark not yet known: stays quiet.
-            bool DismissedMeanwhile(string a) => _quieting.Contains(a) || automatic && _quietThisSession.Contains(a)
+            // Dismissed while this ran: stays quiet.
+            bool DismissedMeanwhile(string a) => automatic && _quietThisSession.Contains(a)
                                                  || _dismissedRound.TryGetValue(a, out var r) && r > round;
             _alerts = back.Where(a => AlertsOn(a) && _rowByAddress.ContainsKey(a) && !OpenedMeanwhile(a) && !DismissedMeanwhile(a)).ToList();
+            _alertSeenUpTo = seenUpTo;
             AlertsChanged();
         });
     }
@@ -687,48 +728,32 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         _alerts = new();
         AlertsChanged();
         foreach (var a in list) _quietThisSession.Add(a);   // automatic imports leave them be
-        _ = QuietUpToNowAsync(list);
+        MarkDismissed(list);
     }
 
     /// <summary>
-    /// Dismissed (or clicked): each entry's latest line now becomes its
+    /// Dismissed: the latest line the alert itself saw becomes each entry's
     /// "dismissed up to" mark, so a busy address doesn't bring the banner
-    /// back with every automatic import; later lines still do (Peggy's
-    /// round 4, CHECK 2).
+    /// back with every automatic import, and lines that came in after the
+    /// banner showed are not swallowed (Peggy's round 4, CHECK 2).
     /// </summary>
-    private async Task QuietUpToNowAsync(IReadOnlyList<string> addresses)
+    private void MarkDismissed(IReadOnlyList<string> addresses)
     {
-        if (addresses.Count == 0 || _main.SelectedSite is not { } site) return;
-        // Until the mark is known (and for any check already running), these stay quiet.
-        _alertRound++;
-        foreach (var a in addresses) { _quieting.Add(a); _dismissedRound[a] = _alertRound; }
-        try { await MarkDismissedAsync(addresses, site); }
-        finally { foreach (var a in addresses) _quieting.Remove(a); }
+        if (addresses.Count == 0) return;
+        _alertRound++;   // a check already running stays quiet for these
+        var map = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase);
+        foreach (var a in addresses)
+        {
+            _dismissedRound[a] = _alertRound;
+            if (_alertSeenUpTo.TryGetValue(a, out var last) && (!map.TryGetValue(a, out var was) || was < last)) map[a] = last;
+        }
+        _settings.IpAlertsDismissed = map;
     }
 
     private int _alertRound;
-    private readonly HashSet<string> _quieting = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, DateTime> _alertSeenUpTo = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _quietThisSession = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _dismissedRound = new(StringComparer.OrdinalIgnoreCase);
-
-    private async Task MarkDismissedAsync(IReadOnlyList<string> addresses, SiteInfo site)
-    {
-        var entries = addresses.Select(a => _entries.FirstOrDefault(e => string.Equals(e.Address, a, StringComparison.OrdinalIgnoreCase)))
-            .OfType<IpEntry>().ToList();
-        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
-        var s = await _data.RunAsync(d => Panel.Try(() => d.Analytics.IpSummaries(scope, entries)));
-        if (s is null) return;
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            var map = new Dictionary<string, DateTime>(_settings.IpAlertsDismissed ?? new(), StringComparer.OrdinalIgnoreCase);
-            foreach (var one in s)
-            {
-                var last = one.LastSeenUtc ?? NeverSeen;
-                if (!map.TryGetValue(one.Address, out var was) || was < last) map[one.Address] = last;
-            }
-            _settings.IpAlertsDismissed = map;
-        });
-    }
 
     /// <summary>The "dismissed up to" mark has been worked out (the Shots tool waits for it).</summary>
     public DateTime? DismissedUpTo(string address) =>

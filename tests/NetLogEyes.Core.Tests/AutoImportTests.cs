@@ -417,4 +417,24 @@ public sealed class AutoImportTests : IDisposable
         File.Copy(Days[0], Path.Combine(_logs, Path.GetFileName(Days[0])));
         await Until(() => w.Imports > before);
     }
+
+    [Fact]
+    public async Task A_remade_folder_is_watched_again_within_seconds_not_at_the_next_poll()
+    {
+        using var w = Watch(_ => Task.CompletedTask,
+            new SourceWatcherOptions { Debounce = TimeSpan.FromMilliseconds(50), Poll = TimeSpan.FromHours(1) });
+        Assert.True(w.EventsOn);
+        Directory.Delete(_logs, true);
+        await Until(() => !w.EventsOn);
+        for (int i = 0; ; i++)
+        {
+            try { Directory.CreateDirectory(_logs); break; }
+            catch (Exception e) when (i < 20 && e is IOException or UnauthorizedAccessException) { await Task.Delay(100); }
+        }
+        // No poll for an hour: only the short check while missing brings it back.
+        await Until(() => w.EventsOn && w.Arms >= 2, seconds: 6);
+        int before = w.Imports;
+        File.Copy(Days[0], Path.Combine(_logs, Path.GetFileName(Days[0])));
+        await Until(() => w.Imports > before);
+    }
 }

@@ -114,6 +114,19 @@ vm.ShowSourcesCommand.Execute(null);
 Shot("05-sources");
 vm.ClearAllFiltersCommand.Execute(null);
 
+// The leak finder (used by the mask walk and the IP Addresses checks): a
+// full documentation address. Fixed help text that shows an example range
+// is the only text allowed to hold one; everything else, shown or hidden,
+// is scanned (Peggy's round 4, CHECK 10).
+var fullIp = new System.Text.RegularExpressions.Regex(
+    @"(?<![\d.])(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}(?![\d.])|(?>2001:db8[0-9a-fA-F:]*)(?!x)");   // masked v6 ends ":x"
+var helpText = new HashSet<string>
+{
+    "One address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
+    "Type an address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
+    vm.RawLog.QueryBox!.HelpGrammar,
+};
+
 // Click to filter, with real pointer and key events (not VM calls), and checks.
 int failures = 0;
 void Check(bool ok, string what)
@@ -660,22 +673,11 @@ vm.MaskIps = false;
 // 1): each page, every right-click menu, the autofilter lists and
 // searches, an expanded line and the filter import dialog. Only text the
 // user typed (a search box, the Exclude box) may still hold one.
-var fullIp = new System.Text.RegularExpressions.Regex(
-    @"(?<![\d.])(192\.0\.2|198\.51\.100|203\.0\.113)\.\d{1,3}(?![\d.])|(?>2001:db8[0-9a-fA-F:]*)(?!x)");   // masked v6 ends ":x"
 Check(new[] { "198.51.100.7", "x 203.0.113.250)", "2001:db8::5", "2001:db8:85a3::1" }.All(s => fullIp.IsMatch(s))
       && !new[] { "198.51.100.x", "2001:db8:0:x", "Chrome/120.0.0.0", "203.0.113.x/24" }.Any(s => fullIp.IsMatch(s)),
     "the leak finder finds full addresses and passes masked ones");
 var leaks = new List<string>();
 int scanned = 0;
-// Fixed help text that shows an example range: the only texts allowed to
-// hold a full documentation address. Everything else, shown or hidden, is
-// scanned (Peggy's round 4, CHECK 10).
-var helpText = new HashSet<string>
-{
-    "One address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
-    "Type an address, a prefix like 198.51.100. or a range like 198.51.100.0/24.",
-    vm.RawLog.QueryBox!.HelpGrammar,
-};
 void Scan(string where, IEnumerable<string?> texts)
 {
     foreach (var t in texts)
@@ -1886,9 +1888,9 @@ void IpChecks()
     // Masking: no full address on screen, the file keeps them.
     vm.MaskIps = true;
     Pump(ms: 800);
-    var leaks = win.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)
-        .Select(t => t.Inlines?.Count > 0 ? string.Concat(t.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)) : t.Text ?? "")
-        .Where(t => t.Contains(person) || t.Contains(busy) || t.Contains("203.0.113.0/24")).ToList();
+    // The same finder as the mask walk: hidden controls and tooltips too,
+    // only the fixed help texts allowed (Peggy's round 4, CHECK 10).
+    var leaks = OnScreen(win).OfType<string>().Where(t => t.Length > 0 && !helpText.Contains(t) && fullIp.IsMatch(t)).ToList();
     Check(leaks.Count == 0 && File.ReadAllText(listFile).Contains(person), "masked: no full address on the screen (" + string.Join(" | ", leaks) + "); the file keeps them");
     vm.MaskIps = false;
     if (ButtonText("Close") is Button closeCompare) ClickOn(closeCompare);
@@ -2310,11 +2312,38 @@ void AlertChecks()
         "watch alerts: masking masks an unnamed entry's address in the banner: " + ips.AlertText);
     vm.MaskIps = false;
 
+    // Lines imported after the banner showed (no alert check since) are
+    // not swallowed by Dismiss: the mark is the latest line the alert saw,
+    // and the next import names the entry again (Peggy's round 4 follow-up).
+    var seenByAlert = LastLine(six[2]);
+    Grow(six[2]);
+    foreach (var s in vm.SourceRows.ToList()) data.RunAsync(d => d.Store.Import(s.Id)).GetAwaiter().GetResult();
+    var swallowed = LastLine(six[2]);
+    if (Shown("AlertDismiss") is Button dismissNow) ClickOn(dismissNow);
+    Pump(ms: 200);
+    var markNow = ips.DismissedUpTo(six[2]);
+    Check(swallowed > seenByAlert && markNow is { } mk && Math.Abs((mk - seenByAlert).TotalSeconds) < 1 && !ips.HasAlerts,
+        $"watch alerts: Dismiss marks the last line the alert saw ({seenByAlert:u}), not one imported after it showed ({swallowed:u}): {markNow:u}");
+    ImportNow();
+    Check(ips.AlertAddresses.Contains(six[2]),
+        $"watch alerts: so that later line still brings the banner with the next import: \"{ips.AlertText}\"");
+
+    // Dismissal marks and Alert me choices go with an address that leaves the list.
+    ips.DismissAlertsCommand.Execute(null);
+    ips.SetAlertsOn(six[3], false);
+    bool hadBoth = ips.DismissedUpTo(six[2]) is not null && settings.IpAlerts?.ContainsKey(six[3]) == true;
+    IpList.Save(listFile, IpList.Load(listFile).Entries.Where(e => e.Address != six[2] && e.Address != six[3]).ToList());
+    ips.Reload();
+    Pump(ms: 200);
+    Check(hadBoth && ips.DismissedUpTo(six[2]) is null && settings.IpAlerts?.ContainsKey(six[3]) != true && ips.DismissedUpTo(six[1]) is not null,
+        $"watch alerts: addresses no longer listed lose their dismissal mark and Alert me choice (others keep theirs): {string.Join(",", settings.IpAlertsDismissed?.Keys ?? Enumerable.Empty<string>())}");
+
     ips.DismissAlertsCommand.Execute(null);
     File.Delete(listFile);
     foreach (var f in grown) File.Delete(f);   // their lines stay imported
     settings.IpLastOpened = null;
     settings.IpAlerts = null;
+    settings.IpAlertsDismissed = null;
     ips.Reload();
     ips.SortOnCommand.Execute(IpSort.Name);
     vm.DismissJobCommand.Execute(null);

@@ -261,16 +261,26 @@ public sealed class SourceWatcher : IDisposable
         catch (ObjectDisposedException) { /* disposed */ }
     }
 
+    // While the folder is missing it is looked for this often, so that it is
+    // watched again soon after it comes back, not at the next poll.
+    private static readonly TimeSpan MissingCheck = TimeSpan.FromSeconds(2);
+
     private async Task Loop(Dictionary<string, long> seen, CancellationToken ct)
     {
         var nextPoll = DateTime.UtcNow + _options.Poll;
+        bool missing = false;
         while (!ct.IsCancellationRequested)
         {
             bool rearm;
             lock (_gate) rearm = _rearm && _options.UseEvents;
+            bool exists = Directory.Exists(Folder);
+            // Back after being missing: look now (the poll arms a watcher
+            // and imports what is there) rather than at the next poll.
+            if (missing && exists) nextPoll = DateTime.UtcNow;
+            missing = !exists;
             // A failed watcher is made again at once if the folder is there
-            // (an overflow); a missing folder waits for the poll.
-            if (rearm && Directory.Exists(Folder)) Arm();
+            // (an overflow); a missing folder is looked for every 2 s.
+            if (rearm && exists) Arm();
 
             TimeSpan wait;
             bool run = false;
@@ -319,6 +329,7 @@ public sealed class SourceWatcher : IDisposable
             if (wait > TimeSpan.Zero)
             {
                 var timeout = Min(wait, nextPoll - now);
+                if (missing) timeout = Min(timeout, MissingCheck);
                 if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
                 try { await _wake.WaitAsync(timeout, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
