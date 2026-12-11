@@ -111,7 +111,13 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
-string Chips() => string.Join(", ", vm.Filters.Select(c => (c.Enabled ? "" : "off:") + c.Filter));
+if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
+{
+    IpChecks();
+    Console.WriteLine(failures == 0 ? "IP CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
+string Chips() =>string.Join(", ", vm.Filters.Select(c => (c.Enabled ? "" : "off:") + c.Filter));
 void ClickAt(Visual target, RawInputModifiers mods = RawInputModifiers.None, MouseButton button = MouseButton.Left)
 {
     var p = target.TranslatePoint(new Point(target.Bounds.Width / 2, target.Bounds.Height / 2), win)!.Value;
@@ -1345,6 +1351,265 @@ void ProfilesChecks()
         "click a profile in the list, then Make active");
     vm.DeleteProfile(work);
     CloseMenus();
+    IpChecks();
+}
+
+// IP Addresses (REQUIREMENTS 14) with real clicks. Core's calls are stubs
+// until Dale's land: first the screen must say "not available yet", then a
+// stand-in (FakeIpBackend) drives it so every button can be clicked.
+void IpChecks()
+{
+    vm.ClearAllFilters();
+    vm.MaskIps = false;
+    var ips = vm.IpAddresses;
+    var listFile = ips.ListPath;
+    if (File.Exists(listFile)) File.Delete(listFile);
+    Control? Named(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Button? ButtonText(string text) => win.GetVisualDescendants().OfType<Button>()
+        .FirstOrDefault(b => b.IsEffectivelyVisible && b.Content as string == text);
+    void RefreshIps() { Pump(vm.RefreshNowAsync(), 300); Pump(ms: 600); }
+
+    // A list file of three entries, then the sidebar.
+    var info = vm.CaptureInfoAsync() is { } capture ? capture.GetAwaiter().GetResult() : null;
+    Pump(ms: 100);
+    var person = info is null ? null : data.RunAsync(d => d.RawLog.DistinctValues(new QueryScope
+    {
+        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc, PeopleOnly = true,
+        Filters = new[] { new FilterDefinition { Field = FilterField.Ip, Value = "192.0.2.0/24", Action = FilterAction.ShowOnly } },
+    }, RawColumn.Ip).OrderByDescending(v => v.Count).FirstOrDefault()?.Value).GetAwaiter().GetResult();
+    Check(person is not null, "a person's address in the generated data: " + person);
+    person ??= "192.0.2.10";
+    // The busiest other address outside the scanner range, bots included.
+    var busy = info is null ? null : data.RunAsync(d => d.RawLog.DistinctValues(new QueryScope
+    {
+        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc,
+    }, RawColumn.Ip).OrderByDescending(v => v.Count).Select(v => v.Value)
+        .FirstOrDefault(ip => ip != person && !ip.StartsWith("203.0.113."))).GetAwaiter().GetResult();
+    busy ??= "198.51.100.4";
+    vm.DismissJobCommand.Execute(null);
+    IpList.Save(listFile, new[]
+    {
+        new IpEntry(busy) { Name = "Busy neighbour", Group = "Neighbours", AddedUtc = DateTime.UtcNow },
+        new IpEntry("203.0.113.0/24") { Name = "Scanner range", Group = "Watch", Notes = "Probes for admin pages", AddedUtc = DateTime.UtcNow },
+        new IpEntry(person) { Name = "Regular reader", Group = "Watch", AddedUtc = DateTime.UtcNow },
+    });
+    ips.Reload();
+    var nav = ButtonText("IP Addresses");
+    if (nav is not null) ClickOn(nav);
+    RefreshIps();
+    Check(vm.IsIpAddresses && ips.ListError is null && ips.Rows.Count == 3 && ips.Rows.All(r => r.Summary is not null && r.RequestsText.Length > 0),
+        $"the list reads the file and fills its columns: {string.Join("; ", ips.Rows.Select(r => $"{r.NameShown} {r.RequestsText} {r.LastSeenText} {r.LabelText}"))}");
+
+    // Sort by requests (busiest first), then again (quietest first).
+    if (Named("SortRequests") is Button byRequests) ClickOn(byRequests);
+    var down = ips.Rows.Select(r => r.Summary?.Requests ?? 0).ToList();
+    Check(ips.SortBy == IpSort.Requests && down.SequenceEqual(down.OrderByDescending(x => x)),
+        "a click on Requests sorts busiest first: " + string.Join(",", down));
+    if (Named("SortRequests") is Button again) ClickOn(again);
+    var up = ips.Rows.Select(r => r.Summary?.Requests ?? 0).ToList();
+    Check(!ips.SortDescending && up.SequenceEqual(up.OrderBy(x => x)), "a second click turns it round: " + string.Join(",", up));
+    if (Named("SortLastSeen") is Button bySeen) ClickOn(bySeen);
+    var seen = ips.Rows.Select(r => r.Summary?.LastSeenUtc ?? DateTime.MinValue).ToList();
+    Check(ips.SortBy == IpSort.LastSeen && seen.SequenceEqual(seen.OrderByDescending(x => x)), "Last seen sorts newest first");
+
+    // The group filter.
+    if (Named("GroupPicker") is ComboBox groups)
+    {
+        ClickOn(groups);
+        WaitFor(() => InPopup<ComboBoxItem>(i => i.DataContext as string == "Watch") is not null);
+        if (InPopup<ComboBoxItem>(i => i.DataContext as string == "Watch") is { } watch) ClickOn(watch);
+    }
+    Check(ips.SelectedGroup == "Watch" && ips.Rows.Count == 2 && ips.Rows.All(r => r.Group == "Watch"),
+        $"picking the group Watch lists its two entries: {ips.Rows.Count}");
+    CloseMenus();
+    ips.SelectedGroup = IpAddressesViewModel.AllGroups;
+    Pump(ms: 200);
+
+    // Open one: its overview, on its own scope; "last opened" is kept.
+    ListBoxItem? Item(string address) => win.GetVisualDescendants().OfType<ListBoxItem>()
+        .FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == address);
+    if (Item(person) is { } personItem) ClickOn(personItem);
+    WaitFor(() => ips.Detail is { } d && d.TopPages.Rows.Count > 0 && d.Kpis.Count > 0 && !d.Statuses.Loading);
+    var detail = ips.Detail;
+    Check(detail is not null && detail.Entry.Address == person && detail.TopPages.Rows.Count > 0 && detail.Kpis.Count > 0
+          && detail.FirstSeen.Length > 0 && settings.IpLastOpened?.ContainsKey(person) == true,
+        $"a click on an entry opens its overview ({detail?.Kpis.FirstOrDefault()?.Value} visits, first seen {detail?.FirstSeen}) and remembers when");
+    Shot("48-ip-addresses");
+
+    // Apply my filters: a session Show only 404 counts here only when ticked.
+    vm.AddFilter(FilterField.Status, "404", FilterAction.ShowOnly);
+    RefreshIps();
+    WaitFor(() => detail is { Statuses.Loading: false });
+    int statusesOff = detail?.Statuses.Rows.Count ?? 0;
+    bool otherStatuses = detail?.Statuses.Rows.Any(r => r.Name != "404") == true;
+    if (Named("ApplyFilters") is CheckBox apply) ClickOn(apply);
+    WaitFor(() => detail is { ApplyFilters: true } && detail.Statuses.Rows.All(r => r.Name == "404"));
+    Check(otherStatuses && detail?.ApplyFilters == true && detail.Statuses.Rows.All(r => r.Name == "404"),
+        $"my filters are ignored ({statusesOff} status codes) until Apply my filters is ticked ({detail?.Statuses.Rows.Count})");
+    if (Named("ApplyFilters") is CheckBox unapply) ClickOn(unapply);
+    vm.ClearAllFilters();
+    RefreshIps();
+
+    // Its raw lines: only this address's.
+    if (Named("LinesTab") is Button linesTab) ClickOn(linesTab);
+    WaitFor(() => detail?.RawLog is { Rows.Count: > 0 });
+    Check(detail?.ShowLines == true && detail.RawLog is { Rows.Count: > 0 } raw && raw.Rows.All(r => r.Row.Ip == person)
+          && Named("EntryRawLog") is not null,
+        $"Raw lines shows the entry's lines only: {detail?.RawLog?.PageText}");
+    Shot("49-ip-address-lines");
+    // Its cells offer the address to the list too (listed already: Open).
+    var ipCell = win.GetVisualDescendants().OfType<TextBlock>()
+        .FirstOrDefault(t => t.IsEffectivelyVisible && t.DataContext is RawCellVM c && c.Column.Column == RawColumn.Ip);
+    if (ipCell is not null) ClickOn(ipCell, MouseButton.Right);
+    Pump(ms: 300);
+    Check(InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("Open ") && h.EndsWith("in IP Addresses")) is not null,
+        "right-click an address cell: Open it in IP Addresses");
+    CloseMenus();
+    if (Named("OverviewTab") is Button overviewTab) ClickOn(overviewTab);
+
+    // A range: the addresses in it, and Add one as an entry of its own.
+    if (Item("203.0.113.0/24") is { } rangeItem) ClickOn(rangeItem);
+    WaitFor(() => ips.Detail is { IsRange: true } d2 && d2.MembersText.Contains("addresses seen"));
+    Check(ips.Detail?.MembersText.Contains("addresses seen") == true && ips.Detail.Members.Count == 0,
+        "a range says how many addresses it saw, and lists them only on request: " + ips.Detail?.MembersText);
+    if (Named("ListMembersButton") is Button listThem) ClickOn(listThem);
+    WaitFor(() => ips.Detail is { IsRange: true, Members.Count: > 0 });
+    var members = ips.Detail?.Members ?? Array.Empty<IpMemberItem>();
+    Check(members.Count > 0 && members.All(m => m.Member.Ip.StartsWith("203.0.113.")),
+        $"a range lists the addresses in it: {members.Count}, {ips.Detail?.MembersText}");
+    Shot("50-ip-address-range");
+    var addMember = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Classes.Contains("memberadd"));
+    var memberIp = (addMember?.DataContext as IpMemberItem)?.Member.Ip;
+    addMember?.BringIntoView();
+    Pump(ms: 300);
+    if (addMember is not null) ClickOn(addMember);
+    Check(ips.Editing && memberIp is not null && ips.DraftAddress == memberIp, "Add on a member starts a new entry with its address: " + memberIp);
+    if (Named("DraftName") is TextBox nameBox) nameBox.Text = "One scanner";
+    if (Named("SaveEditButton") is Button save1) ClickOn(save1);
+    Pump(ms: 300);
+    Check(!ips.Editing && ips.Rows.Count == 4 && File.ReadAllText(listFile).Contains(memberIp ?? "?") && File.ReadAllText(listFile).Contains("One scanner")
+          && ips.Selected?.Entry.Address == memberIp,
+        "Save adds it to the list file and opens it");
+
+    // Add: a bad address and a listed one are refused; nothing is saved.
+    var before = File.ReadAllText(listFile);
+    if (Named("AddButton") is Button add) ClickOn(add);
+    if (Named("DraftAddress") is TextBox addr) addr.Text = "not an address";
+    if (Named("SaveEditButton") is Button save2) ClickOn(save2);
+    Check(ips.Editing && ips.DraftError is not null && File.ReadAllText(listFile) == before, "a bad address is refused: " + ips.DraftError);
+    if (Named("DraftAddress") is TextBox addr2) addr2.Text = person;
+    Pump(ms: 200);
+    Check(ips.DraftError?.Contains("already") == true, "one already listed is refused: " + ips.DraftError);
+    Shot("51-ip-address-add");
+    ips.CancelEditCommand.Execute(null);
+
+    // Edit: rename and regroup the member entry.
+    if (Item(memberIp ?? "?") is { } memberItem) ClickOn(memberItem);
+    if (Named("EditButton") is Button edit) ClickOn(edit);
+    if (Named("DraftName") is TextBox name2) name2.Text = "Scanner 1";
+    if (Named("SaveEditButton") is Button save3) ClickOn(save3);
+    Pump(ms: 300);
+    Check(File.ReadAllText(listFile).Contains("Scanner 1") && !File.ReadAllText(listFile).Contains("One scanner")
+          && ips.Rows.Any(r => r.NameShown == "Scanner 1"), "Edit renames the entry in the file");
+
+    // Delete asks first; Cancel keeps it, Delete removes it.
+    if (Named("DeleteButton") is Button del) ClickOn(del);
+    Check(vm.Confirm is not null && ips.Rows.Count == 4, "Delete asks first: " + vm.Confirm?.Text);
+    if (ButtonText("Cancel") is Button cancel) ClickOn(cancel);
+    Check(vm.Confirm is null && ips.Rows.Count == 4, "Cancel keeps it");
+    if (Named("DeleteButton") is Button del2) ClickOn(del2);
+    if (ButtonText("Delete") is Button yes) ClickOn(yes);
+    Check(vm.Confirm is null && ips.Rows.Count == 3 && !File.ReadAllText(listFile).Contains("Scanner 1") && ips.Detail is null,
+        "Delete removes it from the list and the file");
+
+    // Export, then import a file with one new entry and one listed already.
+    var exported = Path.Combine(args[1], "ip-export.json");
+    var oldSave = vm.PickSavePath;
+    var oldOpen = vm.PickOpenPath;
+    vm.PickSavePath = (_, _, _) => Task.FromResult<string?>(exported);
+    if (Named("ExportButton") is Button export) ClickOn(export);
+    Pump(ms: 300);
+    Check(File.Exists(exported) && File.ReadAllText(exported) == File.ReadAllText(listFile), "Export copies the list file: " + ips.Message);
+    var incoming = Path.Combine(args[1], "ip-import.json");
+    IpList.Save(incoming, new[] { new IpEntry(busy) { Name = "Other name" }, new IpEntry("192.0.2.200") { Name = "Imported one" } });
+    vm.PickOpenPath = (_, _) => Task.FromResult<string?>(incoming);
+    if (Named("ImportButton") is Button import) ClickOn(import);
+    Pump(ms: 300);
+    Check(ips.Rows.Count == 4 && ips.Message?.Contains("1 new") == true && ips.Message.Contains("1 already") == true
+          && ips.Rows.Any(r => r.NameShown == "Busy neighbour") && ips.Message.Contains("backed up")
+          && Directory.GetFiles(Path.GetDirectoryName(listFile)!, IpList.FileName + ".*.bak").Length == 1,
+        "Import adds the new one, leaves the listed one as it is and backs up first: " + ips.Message);
+    // A list with problems: Import says so and changes nothing.
+    var good = File.ReadAllText(listFile);
+    File.WriteAllText(listFile, "{ not json");
+    if (Named("ImportButton") is Button import2) ClickOn(import2);
+    Pump(ms: 300);
+    Check(ips.Message?.Contains("problems") == true && File.ReadAllText(listFile) == "{ not json",
+        "Import into a broken list file refuses with Core's message: " + ips.Message);
+    File.WriteAllText(listFile, good);
+    vm.PickSavePath = oldSave;
+    vm.PickOpenPath = oldOpen;
+    File.Delete(exported);
+    File.Delete(incoming);
+    foreach (var bak in Directory.GetFiles(Path.GetDirectoryName(listFile)!, IpList.FileName + ".*.bak")) File.Delete(bak);
+
+    // New activity since last opened: the marker shows, and opening clears it.
+    // (Opened "before" its last line: as if it came back since.)
+    var personSeen = ips.Rows.First(r => r.Entry.Address == person).Summary?.LastSeenUtc ?? DateTime.UtcNow;
+    settings.IpLastOpened = new Dictionary<string, DateTime>(settings.IpLastOpened ?? new()) { [person] = personSeen.AddHours(-1) };
+    RefreshIps();
+    var personRow = ips.Rows.FirstOrDefault(r => r.Entry.Address == person);
+    bool pill = Item(person)?.GetVisualDescendants().OfType<Border>().Any(b => b.Classes.Contains("pill") && b.IsEffectivelyVisible) == true;
+    Check(personRow?.IsNew == true && pill && ips.Rows.Count(r => r.IsNew) == 1, "an entry active since it was last opened is marked new");
+    ips.Message = null;   // the broken-list import above
+    Shot("52-ip-addresses-new");
+    if (Item(person) is { } personAgain) ClickOn(personAgain);
+    Check(ips.Rows.First(r => r.Entry.Address == person).IsNew == false && settings.IpLastOpened![person] >= personSeen,
+        "opening it clears the marker");
+
+    // Compare: tick two, Compare. Ticking must not filter or open anything.
+    var chipsBefore = Chips();
+    var openBefore = ips.Selected?.Entry.Address;
+    foreach (var address in new[] { person, busy })
+        if (Item(address)?.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault() is { } tick) ClickOn(tick);
+    Check(ips.CanCompare && Named("CompareButton") is Button { IsEnabled: true }, "ticking two entries enables Compare: " + ips.CompareText);
+    Check(Chips() == chipsBefore && ips.Selected?.Entry.Address == openBefore,
+        $"ticking Compare doesn't filter or open the row: filters [{Chips()}], open {ips.Selected?.Entry.Address}");
+    if (Named("CompareButton") is Button compare) ClickOn(compare);
+    WaitFor(() => ips.CompareLeft is { Kpis.Count: > 0 } && ips.CompareRight is { Kpis.Count: > 0 });
+    Check(ips.Comparing && Named("ComparePane") is not null && ips.CompareLeft?.Kpis.Count > 0 && ips.CompareRight?.Kpis.Count > 0
+          && ips.CompareLeft.Entry.Address != ips.CompareRight.Entry.Address,
+        "Compare shows the two overviews side by side");
+    Shot("53-ip-compare");
+
+    // Masking: no full address on screen, the file keeps them.
+    vm.MaskIps = true;
+    Pump(ms: 800);
+    var leaks = win.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible)
+        .Select(t => t.Inlines?.Count > 0 ? string.Concat(t.Inlines.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)) : t.Text ?? "")
+        .Where(t => t.Contains(person) || t.Contains(busy) || t.Contains("203.0.113.0/24")).ToList();
+    Check(leaks.Count == 0 && File.ReadAllText(listFile).Contains(person), "masked: no full address on the screen (" + string.Join(" | ", leaks) + "); the file keeps them");
+    vm.MaskIps = false;
+    if (ButtonText("Close") is Button closeCompare) ClickOn(closeCompare);
+    foreach (var r in ips.Rows) r.IsChecked = false;
+
+    // Add to IP Addresses from the Bots screen's right-click menu.
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 300);
+    var visitor = win.GetVisualDescendants().OfType<Border>()
+        .FirstOrDefault(b => b.DataContext is VisitorItem v && !ips.IsListed(v.Row.Ip) && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    var visitorIp = (visitor?.DataContext as VisitorItem)?.Row.Ip;
+    if (visitor is not null) ClickOn(visitor, MouseButton.Right);
+    Pump(ms: 300);
+    var addItem = InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("Add ") && h.Contains("to IP Addresses"));
+    if (addItem is not null) ClickOn(addItem);
+    Pump(ms: 300);
+    Check(addItem is not null && vm.IsIpAddresses && ips.Editing && ips.DraftAddress == visitorIp,
+        $"right-click a visitor on Bots, Add to IP Addresses: the form opens with {visitorIp}");
+    ips.CancelEditCommand.Execute(null);
+    CloseMenus();
+    File.Delete(listFile);
+    ips.Reload();
 }
 
 // Milestone 2 screens, dark then light.

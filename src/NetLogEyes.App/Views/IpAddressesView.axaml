@@ -1,0 +1,311 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:v="using:NetLogEyes.App.Views"
+             xmlns:c="using:NetLogEyes.App.Controls"
+             x:Class="NetLogEyes.App.Views.IpAddressesView"
+             x:DataType="vm:IpAddressesViewModel">
+  <!-- IP Addresses (REQUIREMENTS 14): the list on the left, one entry on the right -->
+
+  <UserControl.Styles>
+    <Style Selector="ListBox.ips ListBoxItem">
+      <Setter Property="Padding" Value="6,5"/>
+      <Setter Property="CornerRadius" Value="6"/>
+    </Style>
+    <Style Selector="Button.tab.on">
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="Foreground" Value="#0B1F1C"/>
+    </Style>
+    <Style Selector="Button.tab.on:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="Foreground" Value="#0B1F1C"/>
+    </Style>
+    <Style Selector="Button.sorthead">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.Resources>
+    <!-- An entry's overview: the main panels on its scope (14.12). Shared by the entry and Compare. -->
+    <DataTemplate x:Key="Overview" x:DataType="vm:IpEntryDetailViewModel">
+      <StackPanel Spacing="12">
+        <StackPanel Spacing="12">
+          <ItemsControl ItemsSource="{Binding Kpis}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:Kpi">
+                <Border Classes="panel" Margin="0,0,10,10" MinWidth="150">
+                  <StackPanel Spacing="2">
+                    <TextBlock Classes="muted" Text="{Binding Title}"/>
+                    <TextBlock Classes="kpi" Text="{Binding Value}"/>
+                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Note}" TextTrimming="CharacterEllipsis"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Classes="panel">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Top" Classes="h" Text="Visits per day"/>
+              <c:DayChart Height="170" Days="{Binding Days}"
+                          PeopleBrush="{DynamicResource AccBrush}" BotBrush="{DynamicResource BotBrush}"
+                          TextBrush="{DynamicResource MutedBrush}" LineBrush="{DynamicResource LineBrush}"/>
+            </DockPanel>
+          </Border>
+          <Border Classes="panel">
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top">
+                <TextBlock DockPanel.Dock="Right" Classes="muted" Text="visits starting in each hour"/>
+                <TextBlock Classes="h" Text="Visits by hour of day"/>
+              </DockPanel>
+              <TextBlock DockPanel.Dock="Top" Classes="muted" Text="Not available yet." IsVisible="{Binding HoursUnavailable}"/>
+              <c:BarChart Height="140" Values="{Binding Hours}" Labels="{x:Static vm:AudienceViewModel.HourLabels}"
+                          IsVisible="{Binding !HoursUnavailable}"
+                          BarBrush="{DynamicResource AccBrush}" TextBrush="{DynamicResource MutedBrush}"
+                          LineBrush="{DynamicResource LineBrush}"/>
+            </DockPanel>
+          </Border>
+
+          <!-- Addresses inside a prefix or range (14.12) -->
+          <Border Classes="panel" IsVisible="{Binding IsRange}">
+            <StackPanel Spacing="4">
+              <DockPanel>
+                <Button x:Name="ListMembersButton" DockPanel.Dock="Right" Content="List them" Command="{Binding ListMembersCommand}"
+                        IsVisible="{Binding !MembersWanted}" Margin="10,0,0,0"
+                        ToolTip.Tip="The busiest 50 addresses in this range, each with Open or Add"/>
+                <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding MembersText}" VerticalAlignment="Center"/>
+                <TextBlock Classes="h" Text="Addresses in this range"/>
+              </DockPanel>
+              <Grid ColumnDefinitions="*,130,130,80,90,Auto" Margin="8,0" IsVisible="{Binding MembersWanted}">
+                <TextBlock Classes="th" Text="Address"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="First seen"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Last seen"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Label" Margin="12,0,0,0"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Members}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:IpMemberItem">
+                    <Border Classes="row line" Padding="8,3">
+                      <Grid ColumnDefinitions="*,130,130,80,90,Auto">
+                        <TextBlock Classes="td mono" Text="{Binding Shown}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding FirstSeen}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding LastSeen}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding Requests}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
+                          <Button Classes="memberopen" Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding IsListed}" Padding="8,1"
+                                  ToolTip.Tip="It is an entry of its own: open it"/>
+                          <Button Classes="memberadd" Content="Add" Command="{Binding AddCommand}" IsVisible="{Binding CanAdd}" Padding="8,1"
+                                  ToolTip.Tip="Add this address to IP Addresses as an entry of its own"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <ItemsControl ItemsSource="{Binding Panels}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><UniformGrid Columns="2"/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:RankedPanel">
+                <ContentControl Content="{Binding}" Margin="0,0,12,12"/>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- An entry's header: name, address, group, notes, first and last seen -->
+    <DataTemplate x:Key="Header" x:DataType="vm:IpEntryDetailViewModel">
+      <StackPanel Spacing="4">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <TextBlock Classes="h" Margin="0" Text="{Binding NameShown}" FontSize="17"/>
+          <TextBlock Classes="td mono" Text="{Binding AddressShown}" IsVisible="{Binding HasName}" VerticalAlignment="Center"/>
+          <Border Classes="pill" IsVisible="{Binding HasGroup}" VerticalAlignment="Center">
+            <TextBlock Text="{Binding Group}"/>
+          </Border>
+        </StackPanel>
+        <TextBlock Classes="muted" Text="{Binding NotesShown}" IsVisible="{Binding HasNotes}" TextWrapping="Wrap"/>
+        <TextBlock Classes="muted">
+          <Run Text="First seen "/><Run Text="{Binding FirstSeen}" FontWeight="SemiBold"/>
+          <Run Text="   Last seen "/><Run Text="{Binding LastSeen}" FontWeight="SemiBold"/>
+          <Run Text="   (all time)"/>
+        </TextBlock>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <DockPanel>
+    <Grid ColumnDefinitions="420,16,*">
+
+      <!-- The list (14.1, 14.9-14.11) -->
+      <Border Classes="panel" VerticalAlignment="Stretch">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Spacing="8">
+            <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
+                    IsVisible="{Binding ListErrorShown, Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock x:Name="ListError" Text="{Binding ListErrorShown}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+            </Border>
+            <DockPanel>
+              <ComboBox x:Name="GroupPicker" DockPanel.Dock="Right" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" MinWidth="150"
+                        ToolTip.Tip="Show one group only"/>
+              <WrapPanel Orientation="Horizontal">
+                <Button x:Name="AddButton" Content="Add" Command="{Binding AddCommand}" Margin="0,0,6,6"/>
+                <Button x:Name="EditButton" Content="Edit" Command="{Binding EditCommand}" Margin="0,0,6,6"
+                        IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                <Button x:Name="DeleteButton" Content="Delete..." Command="{Binding DeleteCommand}" Margin="0,0,6,6"
+                        IsEnabled="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+              </WrapPanel>
+            </DockPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="ImportButton" Content="Import..." Command="{Binding ImportCommand}"
+                      ToolTip.Tip="Add the entries of a list file; ones already listed are left as they are"/>
+              <Button x:Name="ExportButton" Content="Export..." Command="{Binding ExportCommand}"
+                      ToolTip.Tip="Copy the list to a file"/>
+              <Button x:Name="CompareButton" Content="{Binding CompareText}" Command="{Binding CompareCommand}"
+                      IsEnabled="{Binding CanCompare}" ToolTip.Tip="Tick two entries to see them side by side"/>
+            </StackPanel>
+
+            <!-- Add or edit an entry (14.2, 14.4) -->
+            <Border IsVisible="{Binding Editing}" Background="{DynamicResource RowBrush}" CornerRadius="6" Padding="10">
+              <StackPanel Spacing="6">
+                <TextBlock Classes="h" Margin="0" Text="{Binding EditTitle}"/>
+                <TextBlock Classes="muted" TextWrapping="Wrap"
+                           Text="One address, a prefix like 198.51.100. or a range like 198.51.100.0/24."/>
+                <TextBox x:Name="DraftAddress" Text="{Binding DraftAddress}" Watermark="Address" Classes="mono"/>
+                <TextBlock x:Name="DraftError" Text="{Binding DraftError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
+                           IsVisible="{Binding DraftError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                <TextBox x:Name="DraftName" Text="{Binding DraftName}" Watermark="Name (optional)"/>
+                <TextBox x:Name="DraftGroup" Text="{Binding DraftGroup}" Watermark="Group (optional)"/>
+                <TextBox x:Name="DraftNotes" Text="{Binding DraftNotes}" Watermark="Notes (optional)" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="50"/>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="SaveEditButton" Content="Save" Command="{Binding SaveEditCommand}" IsDefault="True" Classes="primary"/>
+                  <Button Content="Cancel" Command="{Binding CancelEditCommand}"/>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="ListMessage" Text="{Binding Message}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                       IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+            <TextBlock Classes="muted" Text="Last seen, requests and labels are not available yet." TextWrapping="Wrap"
+                       IsVisible="{Binding SummariesUnavailable}"/>
+
+            <!-- Sortable column heads (14.9) -->
+            <Grid ColumnDefinitions="26,*,80,70,80" Margin="6,4,6,0">
+              <Button Grid.Column="1" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:IpSort.Name}">
+                <TextBlock Classes="th"><Run Text="Name / address"/><Run Text="{Binding NameGlyph}"/></TextBlock>
+              </Button>
+              <Button Grid.Column="2" Classes="sorthead" x:Name="SortLastSeen" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:IpSort.LastSeen}">
+                <TextBlock Classes="th"><Run Text="Last seen"/><Run Text="{Binding LastSeenGlyph}"/></TextBlock>
+              </Button>
+              <Button Grid.Column="3" Classes="sorthead" x:Name="SortRequests" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:IpSort.Requests}"
+                      HorizontalAlignment="Right" ToolTip.Tip="Requests in the date range">
+                <TextBlock Classes="th"><Run Text="Requests"/><Run Text="{Binding RequestsGlyph}"/></TextBlock>
+              </Button>
+              <Button Grid.Column="4" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:IpSort.Label}"
+                      Margin="10,0,0,0">
+                <TextBlock Classes="th"><Run Text="Label"/><Run Text="{Binding LabelGlyph}"/></TextBlock>
+              </Button>
+            </Grid>
+          </StackPanel>
+
+          <Panel>
+            <TextBlock Classes="muted" Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="6,8" IsVisible="{Binding IsEmpty}"/>
+            <ListBox x:Name="EntryList" Classes="ips" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate DataType="vm:IpEntryRow">
+                  <Grid ColumnDefinitions="26,*,80,70,80">
+                    <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" VerticalAlignment="Center"
+                              ToolTip.Tip="Tick two to compare"/>
+                    <StackPanel Grid.Column="1" Spacing="0">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="td" Text="{Binding NameShown}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <Border Classes="pill likely" IsVisible="{Binding IsNew}" VerticalAlignment="Center"
+                                ToolTip.Tip="Active since you last opened it">
+                          <TextBlock Text="new"/>
+                        </Border>
+                      </StackPanel>
+                      <TextBlock Classes="muted mono" FontSize="11" Text="{Binding AddressShown}" IsVisible="{Binding HasName}"/>
+                      <TextBlock Classes="muted" FontSize="11" Text="{Binding Group}"
+                                 IsVisible="{Binding Group, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Classes="muted" Text="{Binding LastSeenText}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LabelText}" Margin="10,0,0,0" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </DockPanel>
+      </Border>
+
+      <!-- The selected entry, or two side by side -->
+      <Panel Grid.Column="2">
+        <Border Classes="panel" VerticalAlignment="Top" IsVisible="{Binding !HasDetail}" x:Name="NoDetail">
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Pick an entry to see everything it did in the date range, or tick two and Compare."/>
+        </Border>
+
+        <!-- One entry (14.12-14.14) -->
+        <Panel IsVisible="{Binding ShowDetailPane}">
+        <DockPanel x:Name="DetailPane" DataContext="{Binding Detail}" x:DataType="vm:IpEntryDetailViewModel">
+          <Border DockPanel.Dock="Top" Classes="panel" Margin="0,0,0,12">
+            <StackPanel Spacing="8">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Header}"/>
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6">
+                  <Button x:Name="OverviewTab" Classes="tab" Content="Overview" Classes.on="{Binding !ShowLines}" Command="{Binding ShowOverviewCommand}"/>
+                  <Button x:Name="LinesTab" Classes="tab" Content="Raw lines" Classes.on="{Binding ShowLines}" Command="{Binding ShowRawLinesCommand}"/>
+                </StackPanel>
+                <CheckBox x:Name="ApplyFilters" IsChecked="{Binding ApplyFilters}" VerticalAlignment="Center">
+                  <TextBlock Text="Apply my filters"/>
+                </CheckBox>
+              </DockPanel>
+              <TextBlock Classes="muted" Text="{Binding ScopeText}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </Border>
+          <Panel>
+            <ScrollViewer x:Name="OverviewScroll" Padding="0,0,0,20" IsVisible="{Binding !ShowLines}">
+              <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Overview}"/>
+            </ScrollViewer>
+            <Panel IsVisible="{Binding ShowLines}"><v:RawLogView x:Name="EntryRawLog" DataContext="{Binding RawLog}"/></Panel>
+          </Panel>
+        </DockPanel>
+        </Panel>
+
+        <!-- Compare (14.15) -->
+        <DockPanel x:Name="ComparePane" IsVisible="{Binding Comparing}">
+          <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseCompareCommand}"/>
+            <TextBlock Classes="h" Margin="0" Text="Compare" VerticalAlignment="Center"/>
+          </DockPanel>
+          <ScrollViewer Padding="0,0,0,20">
+            <Grid ColumnDefinitions="*,16,*">
+              <StackPanel Spacing="12">
+                <Border Classes="panel"><ContentControl Content="{Binding CompareLeft}" ContentTemplate="{StaticResource Header}"/></Border>
+                <ContentControl Content="{Binding CompareLeft}" ContentTemplate="{StaticResource Overview}"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="12">
+                <Border Classes="panel"><ContentControl Content="{Binding CompareRight}" ContentTemplate="{StaticResource Header}"/></Border>
+                <ContentControl Content="{Binding CompareRight}" ContentTemplate="{StaticResource Overview}"/>
+              </StackPanel>
+            </Grid>
+          </ScrollViewer>
+        </DockPanel>
+      </Panel>
+    </Grid>
+  </DockPanel>
+</UserControl>

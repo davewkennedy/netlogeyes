@@ -327,6 +327,9 @@ public sealed partial class RawLogViewModel : ObservableObject
     }
 
     public MainViewModel Main => _main;
+
+    /// <summary>A cell menu or column filter made a session filter (an IP Addresses entry turns its filters on).</summary>
+    public Action? FilterUsed { get; set; }
     public DataService Data => _data;
 
     // ------------------------------------------------------------- columns
@@ -782,7 +785,7 @@ public sealed partial class RawLogViewModel : ObservableObject
     public IReadOnlyList<MenuChoice> CellMenu(RawCellVM cell)
     {
         if (cell.Column.Field is not { } f || cell.FilterValue is not { } v) return FilterMenu.None;
-        void Add(FilterAction a, FilterScope s) => _main.AddFilter(f, v, a, s);
+        void Add(FilterAction a, FilterScope s) { _main.AddFilter(f, v, a, s); FilterUsed?.Invoke(); }
         var menu = new List<MenuChoice>();
         if (_main.IsFiltered(f, v))
             menu.Add(new MenuChoice(FilterMenu.ClearText(_main, f, v), new RelayCommand(() => _main.ClearFilter(f, v))));
@@ -794,6 +797,7 @@ public sealed partial class RawLogViewModel : ObservableObject
             new MenuChoice(FilterMenu.ShowOnlyText(_main, f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.ShowOnly, FilterScope.RawLogOnly))),
             new MenuChoice(FilterMenu.HideText(_main, f, v) + " in the raw log only", new RelayCommand(() => Add(FilterAction.Hide, FilterScope.RawLogOnly))),
         });
+        if (f == FilterField.Ip && System.Net.IPAddress.TryParse(v, out _)) menu.Add(_main.AddToIpAddresses(v));
         return menu;
     }
 

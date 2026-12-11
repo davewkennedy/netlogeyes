@@ -47,6 +47,7 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         PeopleOnly = people ?? Scope.PeopleOnly,
         Filters = filters ?? Scope.Filters,
         ForRawLog = forRawLog ?? Scope.ForRawLog,
+        TimeZone = Scope.TimeZone,
     };
 
     /// <summary>
@@ -84,6 +85,7 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         var q = new QueryScope
         {
             SiteId = i.Site.Id, FromUtc = fromUtc, ToUtc = toUtc, PeopleOnly = i.PeopleOnly, Filters = i.Filters,
+            TimeZone = zone,   // typed times in a query (Where time > ...) are in the app's zone
         };
         int span = lastDay.DayNumber - firstDay.DayNumber + 1;
         return new ScopeInfo(q, zone, firstDay, lastDay,

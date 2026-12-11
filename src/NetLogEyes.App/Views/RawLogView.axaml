@@ -167,7 +167,7 @@
           <Button Content="Newer lines" Command="{Binding NewerCommand}" IsEnabled="{Binding CanNewer}"/>
           <Button Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+        <WrapPanel ItemSpacing="14" LineSpacing="6" VerticalAlignment="Center">
           <Button Content="Columns...">
             <Button.Flyout>
               <Flyout Placement="BottomEdgeAlignedLeft">
@@ -206,7 +206,7 @@
             <Button Content="✕" Padding="5,0" FontSize="11" Background="Transparent"
                     Command="{Binding ClearSortCommand}" ToolTip.Tip="Back to newest first"/>
           </StackPanel>
-        </StackPanel>
+        </WrapPanel>
       </DockPanel>
     </Border>
 

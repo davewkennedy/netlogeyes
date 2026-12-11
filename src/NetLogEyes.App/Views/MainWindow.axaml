@@ -31,6 +31,8 @@
                   Command="{Binding ShowErrorsCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsBots}" Content="Bots"
                   Command="{Binding ShowBotsCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsIpAddresses}" Content="IP Addresses"
+                  Command="{Binding ShowIpAddressesCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsRawLog}" Content="Raw log"
                   Command="{Binding ShowRawLogCommand}"/>
         </StackPanel>
@@ -269,6 +271,7 @@
         <Panel IsVisible="{Binding IsPages}"><v:PagesView DataContext="{Binding Pages}"/></Panel>
         <Panel IsVisible="{Binding IsErrors}"><v:ErrorsView DataContext="{Binding Errors}"/></Panel>
         <Panel IsVisible="{Binding IsBots}"><v:BotsView DataContext="{Binding Bots}"/></Panel>
+        <Panel IsVisible="{Binding IsIpAddresses}"><v:IpAddressesView x:Name="IpAddressesPage" DataContext="{Binding IpAddresses}"/></Panel>
         <Panel IsVisible="{Binding IsRawLog}"><v:RawLogView x:Name="RawLogPage" DataContext="{Binding RawLog}"/></Panel>
       </Panel>
     </DockPanel>
@@ -368,6 +371,11 @@
                               <Button Classes="recent" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                       Background="Transparent" Padding="6,4" Click="Recent_Click"
                                       ToolTip.Tip="Put this address in the box; edit it to a prefix or range if you like, then Exclude">
+                                <Button.ContextMenu>
+                                  <ContextMenu>
+                                    <MenuItem Header="Add to IP Addresses..." Command="{Binding AddToList}"/>
+                                  </ContextMenu>
+                                </Button.ContextMenu>
                                 <Grid ColumnDefinitions="128,72,*,Auto,Auto">
                                   <TextBlock Classes="mono" Text="{Binding ShownIp}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
                                   <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
