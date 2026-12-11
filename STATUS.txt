@@ -150,3 +150,26 @@ After the PoC (2026-12-10, David using it on real data)
   new addresses and leaves listed ones as they are (backup first); last
   opened time kept in settings, not the file. Contract: Filtering/IpList.cs,
   Analysis/IpActivity.cs.
+
+Overnight 2026-12-10/11 (David asleep; Hank's calls, for his review)
+-----------------------------------------------------------------------------
+Built: trap paths (7.7), automatic import (5.8), watch alerts (14.17),
+clickable panels in an IP entry, saved queries, PDF page breaks (12.7.1).
+Peggy round 3 (one crash: deep query nesting) and round 4, both fixed;
+push-gate pass at 2c6fdae: PUSH, privacy rescan clean. 542 tests; Shots
+230 checks.
+Judgement calls:
+- Query limits: depth 100, 1,000 conditions, 10,000 list values, 100,000
+  characters (Peggy suggested 4,000; too small for pasted address lists).
+- "New" and alerts use a log-time watermark (the entry's latest line when
+  opened), not the wall clock.
+- Dismissing an alert stores a log-time watermark; automatic imports keep
+  a dismissed entry quiet until it's opened; a manual Import still names
+  newer lines.
+- Saving a query under a taken name asks once, then replaces.
+- IP import keeps the newest 10 backups.
+- Shots refuses any database whose logs lack the generated-sample marker.
+Follow-ups (not blockers): re-arm the watcher as soon as a deleted folder
+reappears (now at the next poll); a dismissal can swallow lines imported
+while the banner is up; prune old dismissals; the leak finder skips hidden
+controls.
