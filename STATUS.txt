@@ -122,3 +122,19 @@ For David to review: the judgement calls above, plus these from Bobby:
 - Excluded addresses always apply Everywhere.
 - Fall-back hour: typed start = first 01:30, end = second (widest range).
 To try by hand: start two copies (single instance).
+
+After the PoC (2026-12-10, David using it on real data)
+-----------------------------------------------------------------------------
+- Fixed: raw-log column menus did nothing when clicked (d4ee856).
+- Building: resizable raw-log columns; the screens from the mockups that
+  were never in REQUIREMENTS: Pages & referrers, Errors, Filters.
+- Dale: Core queries for Pages & referrers and Errors (72f721f); now
+  storing the label on each request to speed up whole-history views.
+- DESIGN CHANGE (David): filter PROFILES replace the single filter file
+  (REQUIREMENTS 9 rewritten). David chose: one active profile plus a shared
+  "All profiles" set; session filters kept on switch; import = new profile
+  only (the conflict review goes); profiles shared by all sites, active one
+  remembered per site. Hank's calls: deleted profiles moved to
+  filters/deleted/ rather than erased; the last profile can't be deleted;
+  Exclude saves to All profiles; old filters.json becomes "Default".
+  Contract: Filtering/FilterProfiles.cs.
