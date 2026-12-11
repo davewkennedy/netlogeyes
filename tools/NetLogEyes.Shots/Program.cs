@@ -1140,6 +1140,68 @@ void PagesChecks()
     vm.PickSavePath = oldSave;
     try { Directory.Delete(pdfDir, true); } catch (IOException) { }
     vm.Pdf.IsOpen = false;
+    vm.DismissJobCommand.Execute(null);   // the "Saved ..." note, out of the next screenshot
+    ErrorsChecks();
+}
+
+// Errors: status codes, errors per day, broken links, server errors and
+// missing pages fill; a click on a status filters; See its lines works;
+// the PDF offers the screen's panels.
+void ErrorsChecks()
+{
+    vm.ClearAllFilters();
+    var errorsNav = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Errors" && b.Classes.Contains("nav"));
+    if (errorsNav is not null) ClickOn(errorsNav);
+    Pump(vm.RefreshNowAsync(), 500);
+    var er = vm.Errors;
+    Check(vm.IsErrors && er.Statuses.Items.Count > 1 && er.Days is { Count: > 20 } && er.Days.Sum(d => d.People + d.Bots) > 0
+          && er.BrokenLinks.Items.Count > 0 && er.ServerErrors.Items.Count > 0 && er.NotFound.Items.Count > 0,
+        $"Errors fills its panels: statuses {er.Statuses.Items.Count}, days {er.Days?.Count}, broken links {er.BrokenLinks.Items.Count}, server errors {er.ServerErrors.Items.Count}, missing {er.NotFound.Items.Count} ({er.DaysNote})");
+    Check(er.ServerErrors.Items.OfType<ServerErrorItem>().Any(s => s.Page.StartsWith("/projects")),
+        "server errors include the generator's /projects/ 5xx");
+    Shot("44-errors");
+
+    // A real click on 404 in the status list: only 404s.
+    var s404 = er.Statuses.Items.OfType<StatusItem>().FirstOrDefault(s => s.Status == "404");
+    var s404Border = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == (object?)s404 && b.Classes.Contains("row"));
+    if (s404Border is not null) ClickOn(s404Border);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(s404 is not null && vm.Filters.Any(c => c.Filter.Field == FilterField.Status && c.Filter.Value == "404" && c.Filter.Action == FilterAction.ShowOnly)
+          && er.Statuses.Items.OfType<StatusItem>().Single(s => s.Filter.IsSelected).Status == "404" && er.ServerErrors.Items.Count == 0,
+        $"a click on 404 shows only 404s: {Chips()}");
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 300);
+
+    // Right-click a broken link, See its lines.
+    var link = er.BrokenLinks.Items.OfType<BrokenLinkItem>().FirstOrDefault();
+    var linkBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == (object?)link && b.Classes.Contains("row"));
+    if (linkBorder is not null) ClickOn(linkBorder, MouseButton.Right);
+    var see = InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("See its lines"));
+    if (see is not null) ClickOn(see);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(see is not null && vm.IsRawLog && vm.RawLog.Rows.Count > 0 && vm.RawLog.Rows.All(r => r.Row.Status == 404),
+        $"right-click a broken link, See its lines: the raw log shows its 404s: {Chips()}");
+    CloseMenus();
+
+    // The PDF on this screen.
+    vm.ClearAllFilters();
+    Page(() => vm.ShowErrorsCommand.Execute(null));
+    Pump(vm.RefreshNowAsync(), 300);
+    vm.OpenPdfCommand.Execute(null);
+    var ticked = vm.Pdf.AllPanels.Where(p => p.Selected).Select(p => p.Title).ToList();
+    var oldSave = vm.PickSavePath;
+    var pdfDir = Path.Combine(Path.GetTempPath(), "nle-shots-errors-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(pdfDir);
+    vm.PickSavePath = (_, _, _) => Task.FromResult<string?>(Path.Combine(pdfDir, "errors.pdf"));
+    Pump(vm.Pdf.SaveCommand.ExecuteAsync(null), 300);
+    var rep = vm.Pdf.LastReport;
+    Check(ticked.Count == 5 && ticked.Contains("Errors per day") && rep is not null && rep.Panels.Count == 5
+          && rep.Panels.Any(p => p.Title.StartsWith("Broken links") && p.TableRows?.Count > 0),
+        $"Export PDF on Errors: ticked {string.Join(", ", ticked)}; report {string.Join(", ", rep?.Panels.Select(p => p.Title) ?? Array.Empty<string>())}");
+    vm.PickSavePath = oldSave;
+    try { Directory.Delete(pdfDir, true); } catch (IOException) { }
+    vm.Pdf.IsOpen = false;
+    vm.DismissJobCommand.Execute(null);   // the "Saved ..." note, out of the next screenshot
 }
 
 // Milestone 2 screens, dark then light.

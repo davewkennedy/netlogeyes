@@ -25,7 +25,9 @@ public sealed record PdfPanelData(
     IReadOnlyList<IReadOnlyList<string>>? Rows = null,
     bool Unavailable = false,
     /// <summary>After the title: "top 10 of 37" when a table is cut short.</summary>
-    string? Note = null);
+    string? Note = null,
+    /// <summary>Days are 4xx and 5xx errors, not people and bots: error colours.</summary>
+    bool ErrorDays = false);
 
 /// <summary>A panel the user can tick in the Export PDF dialog.</summary>
 public sealed partial class PdfPanelChoice : ObservableObject
@@ -313,8 +315,8 @@ public sealed partial class PdfExportViewModel : ObservableObject
         if (p.Days is { } days)
         {
             var c = new DayChart { Height = 210, Days = days };
-            c.Bind(DayChart.PeopleBrushProperty, c.GetResourceObservable("AccBrush"));
-            c.Bind(DayChart.BotBrushProperty, c.GetResourceObservable("BotBrush"));
+            c.Bind(DayChart.PeopleBrushProperty, c.GetResourceObservable(p.ErrorDays ? "WarnFgBrush" : "AccBrush"));
+            c.Bind(DayChart.BotBrushProperty, c.GetResourceObservable(p.ErrorDays ? "ErrBrush" : "BotBrush"));
             c.Bind(DayChart.TextBrushProperty, c.GetResourceObservable("MutedBrush"));
             c.Bind(DayChart.LineBrushProperty, c.GetResourceObservable("LineBrush"));
             chart = c;
@@ -365,7 +367,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
     private IReadOnlyList<PdfPanelGroup> BuildGroups()
     {
         const string O = MainViewModel.OverviewPage, A = MainViewModel.AudiencePage, P = MainViewModel.PagesPage,
-            B = MainViewModel.BotsPage;
+            E = MainViewModel.ErrorsPage, B = MainViewModel.BotsPage;
         // Time series (day, hour, weekday) are never cut short: a table that
         // stops at 09:00 reads as "no visits after nine" (Peggy, milestone 3).
         var list = new List<PdfPanelChoice>
@@ -425,6 +427,36 @@ public sealed partial class PdfExportViewModel : ObservableObject
             new(P, "Exit pages", c => RankedData("Exit pages", "visits", n => c.Data.Analytics.ExitPages(c.Info.Scope, n), c.Rows)),
             new(P, "Referring pages", c => RankedData("Referring pages", "visits", n => c.Data.Analytics.ReferrerUrls(c.Info.Scope, n), c.Rows)),
             new(P, "Search terms", c => RankedData("Search terms", "visits", n => c.Data.Analytics.SearchTerms(c.Info.Scope, n), c.Rows)),
+
+            new(E, "Errors per day", c =>
+            {
+                var days = c.Data.Analytics.ErrorsPerDay(c.Info.Scope, c.Info.Zone, c.Info.FirstDay, c.Info.LastDay);
+                return new PdfPanelData("Errors per day (4xx, 5xx)", ErrorDays: true,
+                    Days: days.Select(d => new DayCount(d.Day, d.People4xx + d.Bots4xx, d.People5xx + d.Bots5xx)).ToList(),
+                    Headers: new[] { "Day", "4xx", "5xx", "From bots" },
+                    Rows: Table(days.OrderByDescending(d => d.Day), d => new[] { d.Day.ToString("yyyy-MM-dd"),
+                        (d.People4xx + d.Bots4xx).ToString("N0"), (d.People5xx + d.Bots5xx).ToString("N0"), (d.Bots4xx + d.Bots5xx).ToString("N0") }));
+            }),
+            new(E, "Status codes", c => new PdfPanelData("Status codes", Headers: new[] { "Status", "Requests", "From bots" },
+                Rows: Table(c.Data.Analytics.StatusBreakdown(c.Info.Scope), s => new[] { s.Status.ToString(), s.Requests.ToString("N0"), s.FromBots.ToString("N0") }))),
+            new(E, "Broken links", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.BrokenLinks(c.Info.Scope, 1000), c.Rows);
+                return new PdfPanelData("Broken links", Note: note, Headers: new[] { "Missing page", "Linked from", "Requests", "Last seen" },
+                    Rows: Table(rows, b => new[] { b.Page, b.FromPage, b.Count.ToString("N0"), c.When(b.LastSeenUtc) }));
+            }),
+            new(E, "Server errors", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.ServerErrors(c.Info.Scope, 1000), c.Rows);
+                return new PdfPanelData("Server errors (5xx)", Note: note, Headers: new[] { "Page", "Status", "Requests", "Mostly from", "Last seen" },
+                    Rows: Table(rows, s => new[] { s.Page, s.CommonStatus.ToString(), s.Count.ToString("N0"), s.TopAgent, c.When(s.LastSeenUtc) }));
+            }),
+            new(E, "Missing pages people asked for", c =>
+            {
+                var (rows, note) = Cap(c.Data.Analytics.NotFoundByPeople(c.Info.Scope, 1000), c.Rows);
+                return new PdfPanelData("Missing pages people asked for", Note: note, Headers: new[] { "Page", "Requests", "Visitors", "Mostly came from", "Last seen" },
+                    Rows: Table(rows, n => new[] { n.Page, n.Hits.ToString("N0"), n.Visitors.ToString("N0"), n.TopReferrer ?? "(none)", c.When(n.LastSeenUtc) }));
+            }),
 
             new(B, "Who's visiting (labels)", c => new PdfPanelData("Visitors by label", Headers: new[] { "Label", "Visitors", "Requests" },
                 Rows: Table(c.Data.Analytics.LabelBreakdown(c.Info.WithBots), l => new[] { VisitorLabels.Display(l.Label), l.Visitors.ToString("N0"), l.Requests.ToString("N0") }))),

@@ -27,6 +27,8 @@
                   Command="{Binding ShowAudienceCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsPages}" Content="Pages &amp; referrers"
                   Command="{Binding ShowPagesCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsErrors}" Content="Errors"
+                  Command="{Binding ShowErrorsCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsBots}" Content="Bots"
                   Command="{Binding ShowBotsCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsRawLog}" Content="Raw log"
@@ -238,6 +240,7 @@
 
         <Panel IsVisible="{Binding IsAudience}"><v:AudienceView DataContext="{Binding Audience}"/></Panel>
         <Panel IsVisible="{Binding IsPages}"><v:PagesView DataContext="{Binding Pages}"/></Panel>
+        <Panel IsVisible="{Binding IsErrors}"><v:ErrorsView DataContext="{Binding Errors}"/></Panel>
         <Panel IsVisible="{Binding IsBots}"><v:BotsView DataContext="{Binding Bots}"/></Panel>
         <Panel IsVisible="{Binding IsRawLog}"><v:RawLogView x:Name="RawLogPage" DataContext="{Binding RawLog}"/></Panel>
       </Panel>
