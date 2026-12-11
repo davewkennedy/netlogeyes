@@ -1947,7 +1947,7 @@ void TrapChecks()
     box.BringIntoView();
     Pump(ms: 200);
     ClickOn(box);
-    Type("/old-backups-example/");
+    Type("/example-trap/");
     Press(Key.Enter);
     Type("/private area/");
     Pump(ms: 500);
@@ -1958,7 +1958,7 @@ void TrapChecks()
 
     // Fixed: the example trap and the person's page.
     Press(Key.A, RawInputModifiers.Control);
-    Type("/old-backups-example/");
+    Type("/example-trap/");
     Press(Key.Enter);
     // Straight after a key, before the debounce: no pump here, or a slow
     // machine lets the check catch up first.
@@ -1976,8 +1976,8 @@ void TrapChecks()
         "trap paths: saving shows the job, then how many were relabelled: " + string.Join(" | ", jobs));
     Check(caught is { Label: VisitorLabel.LikelyBot } && caught.Reason == TrapPaths.Reason(trap),
         $"trap paths: the person who asked for {trap} is now {caught?.Label}: {caught?.Reason}");
-    Check(data.Store.TrapPaths(info.Scope.SiteId).SequenceEqual(new[] { "/old-backups-example/", trap })
-          && traps.Text == "/old-backups-example/\n" + trap + "\n" && !save.IsEffectivelyEnabled,
+    Check(data.Store.TrapPaths(info.Scope.SiteId).SequenceEqual(new[] { "/example-trap/", trap })
+          && traps.Text == "/example-trap/\n" + trap + "\n" && !save.IsEffectivelyEnabled,
         "trap paths: saved normalized, shown again, Save off until the next change");
     Shot("59-trap-paths-saved");
 

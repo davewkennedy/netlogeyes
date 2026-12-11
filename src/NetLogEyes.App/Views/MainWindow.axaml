@@ -346,7 +346,7 @@
             <TextBox x:Name="TrapText" Text="{Binding Text}" AcceptsReturn="True" TextWrapping="NoWrap"
                      MinHeight="96" MaxHeight="240" FontSize="12"
                      FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace"
-                     Watermark="One path per line, e.g. /old-backups-example/"
+                     Watermark="One path per line, e.g. /example-trap/"
                      ToolTip.Tip="One path per line. Lines from robots.txt (Disallow: /x/) can be pasted as they are; blank lines and # comments are skipped."/>
             <ItemsControl x:Name="TrapProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
               <ItemsControl.ItemTemplate>
