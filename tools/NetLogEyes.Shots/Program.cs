@@ -1917,6 +1917,65 @@ void IpChecks()
     if (ButtonText("Close") is Button closeCompare) ClickOn(closeCompare);
     foreach (var r in ips.Rows) r.IsChecked = false;
 
+    // The edit form's address box with Mask on (David, 2026-12-11): masked
+    // until clicked into, the real address while it has the focus, masked
+    // again after; Save stores the real address.
+    vm.MaskIps = true;
+    Pump(ms: 300);
+    if (Item(person) is { } maskedItem) ClickOn(maskedItem);
+    if (Named("EditButton") is Button editMasked) ClickOn(editMasked);
+    var addrBox = Named("DraftAddress") as TextBox;
+    var personMasked = vm.Display(FilterField.Ip, person);
+    Check(ips.Editing && addrBox is not null && addrBox.Text == personMasked && personMasked != person && ips.DraftAddress == person,
+        $"masked: Edit shows the address masked ({addrBox?.Text}) and keeps the real one to save");
+    if (addrBox is not null)
+    {
+        ClickOn(addrBox);
+        Check(addrBox.IsFocused && addrBox.Text == person && addrBox.CaretIndex == person.Length,
+            $"masked: clicked into, the box shows the real address, caret at the end ({addrBox.Text}, {addrBox.CaretIndex})");
+        if (Named("DraftName") is TextBox nameMasked) ClickOn(nameMasked);
+        Check(!addrBox.IsFocused && addrBox.Text == personMasked && ips.DraftAddress == person,
+            $"masked: leaving the box masks it again ({addrBox.Text}); the real address is kept");
+        // A key pressed straight after the focus arrives goes into the real address.
+        addrBox.Focus();
+        win.KeyTextInput("9");
+        Pump(ms: 200);
+        Check(addrBox.Text == person + "9" && ips.DraftAddress == person + "9",
+            $"masked: typing at the focus switch loses nothing ({addrBox.Text})");
+        Press(Key.Back);
+        Pump(ms: 100);
+        Check(ips.DraftAddress == person, "masked: and Backspace takes it off again: " + ips.DraftAddress);
+    }
+    ips.CancelEditCommand.Execute(null);
+    Pump(ms: 200);
+
+    // Add a new address with Mask on: Save writes the real one.
+    const string maskedNew = "198.51.100.199";
+    if (Named("AddButton") is Button addMasked) ClickOn(addMasked);
+    addrBox = Named("DraftAddress") as TextBox;
+    if (addrBox is not null)
+    {
+        ClickOn(addrBox);
+        win.KeyTextInput(maskedNew);
+        Pump(ms: 200);
+    }
+    if (Named("DraftName") is TextBox nameNew) { ClickOn(nameNew); win.KeyTextInput("Masked add"); Pump(ms: 150); }
+    Check(addrBox?.Text == vm.Display(FilterField.Ip, maskedNew) && ips.DraftAddress == maskedNew,
+        $"masked: a typed address shows masked once the box is left ({addrBox?.Text}); the form keeps {ips.DraftAddress}");
+    Shot("67-ip-address-edit-masked");
+    if (Named("SaveEditButton") is Button saveMasked) ClickOn(saveMasked);
+    Pump(ms: 300);
+    var savedList = File.ReadAllText(listFile);
+    Check(!ips.Editing && savedList.Contains("\"" + maskedNew + "\"") && !savedList.Contains("198.51.100.x")
+          && ips.Selected?.Entry.Address == maskedNew,
+        "masked: Save stores the real address, never the masked text");
+    if (Named("DeleteButton") is Button delMasked) ClickOn(delMasked);
+    if (ButtonText("Delete") is Button yesMasked) ClickOn(yesMasked);
+    Pump(ms: 200);
+    Check(!File.ReadAllText(listFile).Contains(maskedNew), "masked: the added entry is deleted again");
+    vm.MaskIps = false;
+    Pump(ms: 200);
+
     // Add to IP Addresses from the Bots screen's right-click menu.
     Page(() => vm.ShowBotsCommand.Execute(null));
     Pump(ms: 300);

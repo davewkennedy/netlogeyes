@@ -190,7 +190,8 @@
                 <TextBlock Classes="h" Margin="0" Text="{Binding EditTitle}"/>
                 <TextBlock Classes="muted" TextWrapping="Wrap"
                            Text="One address, a prefix like 198.51.100. or a range like 198.51.100.0/24."/>
-                <TextBox x:Name="DraftAddress" Text="{Binding DraftAddress}" Watermark="Address" Classes="mono"/>
+                <TextBox x:Name="DraftAddress" Text="{Binding DraftAddressText}" Watermark="Address" Classes="mono"
+                         GotFocus="DraftAddress_GotFocus" LostFocus="DraftAddress_LostFocus"/>
                 <TextBlock x:Name="DraftError" Text="{Binding DraftError}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"
                            IsVisible="{Binding DraftError, Converter={x:Static ObjectConverters.IsNotNull}}"/>
                 <TextBox x:Name="DraftName" Text="{Binding DraftName}" Watermark="Name (optional)"/>
