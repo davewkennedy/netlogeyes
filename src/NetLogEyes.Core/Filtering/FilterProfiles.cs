@@ -238,7 +238,9 @@ public sealed class FilterProfiles
     {
         if (!File.Exists(sourcePath)) throw new FileNotFoundException($"{sourcePath} was not found.", sourcePath);
         var load = FilterFile.Load(sourcePath);
-        if (load.Error is not null) throw new InvalidDataException(load.Error);
+        if (load.Error is not null)
+            throw new InvalidDataException(
+                $"{System.IO.Path.GetFileName(sourcePath)} isn't a filter profile that can be used ({load.Reason ?? load.Error}).");
         Directory.CreateDirectory(_profiles);
         var name = FreeName(System.IO.Path.GetFileNameWithoutExtension(sourcePath));
         var path = PathOf(name);
