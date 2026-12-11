@@ -60,6 +60,9 @@ public sealed record SourceWatcherOptions
 
     /// <summary>Use FileSystemWatcher events as well as polling (tests turn it off).</summary>
     public bool UseEvents { get; init; } = true;
+
+    /// <summary>The wait after an unexpected exception in the loop, before it goes on (tests shorten it).</summary>
+    internal TimeSpan AfterFault { get; init; } = TimeSpan.FromSeconds(5);
 }
 
 /// <summary>
@@ -261,92 +264,148 @@ public sealed class SourceWatcher : IDisposable
         catch (ObjectDisposedException) { /* disposed */ }
     }
 
-    // While the folder is missing it is looked for this often, so that it is
-    // watched again soon after it comes back, not at the next poll.
+    // While the folder is missing it is looked for after this long, then
+    // twice as long each time, up to the poll: soon after it comes back, it
+    // is watched again (not at the next poll), and a dead network share
+    // isn't asked every moment. Directory.Exists on an unreachable UNC path
+    // can block for the SMB timeout (Peggy, post-push e401254).
     private static readonly TimeSpan MissingCheck = TimeSpan.FromSeconds(2);
+
+    /// <summary>Something unexpected went wrong in the watching loop; it carries on after a short wait.</summary>
+    public event Action<SourceWatcher, Exception>? WatchFailed;
 
     private async Task Loop(Dictionary<string, long> seen, CancellationToken ct)
     {
         var nextPoll = DateTime.UtcNow + _options.Poll;
         bool missing = false;
+        var missingBackoff = MissingCheck;
+        var nextMissingCheck = DateTime.MaxValue;
+
+        // The folder was found missing (here or by a poll): look again soon.
+        void Missing()
+        {
+            missing = true;
+            missingBackoff = MissingCheck;
+            nextMissingCheck = DateTime.UtcNow + missingBackoff;
+        }
+
         while (!ct.IsCancellationRequested)
         {
-            bool rearm;
-            lock (_gate) rearm = _rearm && _options.UseEvents;
-            bool exists = Directory.Exists(Folder);
-            // Back after being missing: look now (the poll arms a watcher
-            // and imports what is there) rather than at the next poll.
-            if (missing && exists) nextPoll = DateTime.UtcNow;
-            missing = !exists;
-            // A failed watcher is made again at once if the folder is there
-            // (an overflow); a missing folder is looked for every 2 s.
-            if (rearm && exists) Arm();
-
-            TimeSpan wait;
-            bool run = false;
-            var now = DateTime.UtcNow;
-            lock (_gate)
+            try
             {
-                if (_dirty)
+                bool rearm;
+                lock (_gate) rearm = _rearm && _options.UseEvents;
+                // The folder is looked for only when it matters: a failed
+                // watcher to make again (an overflow, or the folder
+                // deleted), or a missing folder's next look. Not every pass.
+                if ((rearm && !missing) || (missing && DateTime.UtcNow >= nextMissingCheck))
                 {
-                    var due = Min(_lastChange + _options.Debounce, _firstChange + _options.MaxDelay);
-                    wait = due - now;
-                    if (wait <= TimeSpan.Zero)
+                    if (Directory.Exists(Folder))
                     {
-                        _dirty = false;
-                        run = true;
+                        // Back after being missing: look now (the poll
+                        // imports what is there) rather than at the next poll.
+                        if (missing) nextPoll = DateTime.UtcNow;
+                        missing = false;
+                        nextMissingCheck = DateTime.MaxValue;
+                        if (rearm) Arm();
+                    }
+                    else if (!missing) Missing();
+                    else
+                    {
+                        missingBackoff = Min(missingBackoff + missingBackoff, _options.Poll);
+                        nextMissingCheck = DateTime.UtcNow + missingBackoff;
                     }
                 }
-                else wait = nextPoll - now;
+
+                TimeSpan wait;
+                bool run = false;
+                var now = DateTime.UtcNow;
+                lock (_gate)
+                {
+                    if (_dirty)
+                    {
+                        var due = Min(_lastChange + _options.Debounce, _firstChange + _options.MaxDelay);
+                        wait = due - now;
+                        if (wait <= TimeSpan.Zero)
+                        {
+                            _dirty = false;
+                            run = true;
+                        }
+                    }
+                    else wait = nextPoll - now;
+                }
+                if (run)
+                {
+                    // What the import is about to see; a change after this
+                    // point is new and means one more import. A file that
+                    // can't be opened is recorded as such, so that it counts
+                    // as changed once it can be.
+                    seen = Snapshot(seen);
+                    nextPoll = DateTime.UtcNow + _options.Poll;
+                    try
+                    {
+                        Interlocked.Increment(ref _imports);
+                        var result = await _import(ct).ConfigureAwait(false);
+                        // Something went wrong (a file locked, the folder
+                        // gone): try again at the next poll, change or not.
+                        _retryAtPoll = result?.Problem != null;
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception e)
+                    {
+                        _retryAtPoll = false; // a throwing import isn't retried in a loop
+                        ImportFailed?.Invoke(this, e);
+                    }
+                    continue;
+                }
+                if (wait > TimeSpan.Zero)
+                {
+                    var timeout = Min(wait, nextPoll - now);
+                    if (missing) timeout = Min(timeout, nextMissingCheck - now);
+                    if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
+                    try { await _wake.WaitAsync(timeout, ct).ConfigureAwait(false); }
+                    catch (OperationCanceledException) { return; }
+                }
+                if (DateTime.UtcNow >= nextPoll)
+                {
+                    nextPoll = DateTime.UtcNow + _options.Poll;
+                    bool there = Poll(ref seen);
+                    if (!there && !missing) Missing();
+                    else if (there && missing)
+                    {
+                        // The poll found it back (and armed a watcher).
+                        missing = false;
+                        nextMissingCheck = DateTime.MaxValue;
+                    }
+                }
             }
-            if (run)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // What the import is about to see; a change after this
-                // point is new and means one more import. A file that
-                // can't be opened is recorded as such, so that it counts
-                // as changed once it can be.
-                seen = Snapshot(seen);
-                nextPoll = DateTime.UtcNow + _options.Poll;
-                try
-                {
-                    Interlocked.Increment(ref _imports);
-                    var result = await _import(ct).ConfigureAwait(false);
-                    // Something went wrong (a file locked, the folder
-                    // gone): try again at the next poll, change or not.
-                    _retryAtPoll = result?.Problem != null;
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception e)
-                {
-                    _retryAtPoll = false; // a throwing import isn't retried in a loop
-                    ImportFailed?.Invoke(this, e);
-                }
-                continue;
+                return;
             }
-            if (wait > TimeSpan.Zero)
+            catch (Exception e)
             {
-                var timeout = Min(wait, nextPoll - now);
-                if (missing) timeout = Min(timeout, MissingCheck);
-                if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
-                try { await _wake.WaitAsync(timeout, ct).ConfigureAwait(false); }
+                // Unexpected (from Arm, say): said, and the loop goes on
+                // after a short wait rather than dying silently.
+                try { WatchFailed?.Invoke(this, e); }
+                catch (Exception) { /* a handler's own failure mustn't stop watching */ }
+                System.Diagnostics.Trace.WriteLine($"SourceWatcher {Folder}: {e}");
+                try { await Task.Delay(_options.AfterFault, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { return; }
-            }
-            if (DateTime.UtcNow >= nextPoll)
-            {
-                nextPoll = DateTime.UtcNow + _options.Poll;
-                Poll(ref seen);
             }
         }
     }
 
-    private void Poll(ref Dictionary<string, long> seen)
+    /// <returns>Whether the folder is there (looked at once per poll).</returns>
+    private bool Poll(ref Dictionary<string, long> seen)
     {
         var now = Snapshot(seen);
         bool changed = !Same(seen, now);
         seen = now;
+        bool exists = Directory.Exists(Folder);
         if (_options.UseEvents)
         {
             bool on, eventSeen;
@@ -356,7 +415,7 @@ public sealed class SourceWatcher : IDisposable
                 eventSeen = _eventSeen;
                 _eventSeen = false;
             }
-            if (!Directory.Exists(Folder))
+            if (!exists)
             {
                 if (on) Disarm(); // re-armed when the folder comes back
             }
@@ -373,6 +432,7 @@ public sealed class SourceWatcher : IDisposable
             _retryAtPoll = false;
             Changed();
         }
+        return exists;
     }
 
     private static TimeSpan Min(TimeSpan a, TimeSpan b) => a < b ? a : b;

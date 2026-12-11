@@ -419,6 +419,31 @@ public sealed class AutoImportTests : IDisposable
     }
 
     [Fact]
+    public async Task An_unexpected_exception_is_reported_and_the_loop_goes_on()
+    {
+        bool fail = false;
+        File.WriteAllText(Path.Combine(_logs, "readme.txt"), "not a log");   // so the listing asks about a name
+        var failures = new List<Exception>();
+        int imports = 0;
+        using var w = new SourceWatcher(_source.Id, _logs,
+            n => fail ? throw new InvalidOperationException("test fault") : n.EndsWith(".log", StringComparison.OrdinalIgnoreCase),
+            _ => { Interlocked.Increment(ref imports); return Task.CompletedTask; },
+            new SourceWatcherOptions
+            {
+                UseEvents = false, Debounce = TimeSpan.FromMilliseconds(20), Poll = TimeSpan.FromMilliseconds(100),
+                AfterFault = TimeSpan.FromMilliseconds(200),
+            });
+        w.WatchFailed += (_, e) => { lock (failures) failures.Add(e); };
+        fail = true;   // the next poll's folder listing throws
+        await Until(() => { lock (failures) return failures.Count > 0; });
+        fail = false;
+        File.Copy(Days[0], Path.Combine(_logs, Path.GetFileName(Days[0])));
+        await Until(() => Volatile.Read(ref imports) > 0);
+        Assert.False(w.Completion.IsCompleted);
+        Assert.IsType<InvalidOperationException>(failures[0]);
+    }
+
+    [Fact]
     public async Task A_remade_folder_is_watched_again_within_seconds_not_at_the_next_poll()
     {
         using var w = Watch(_ => Task.CompletedTask,

@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using NetLogEyes.Core.Storage;
+using NetLogEyes.App.Services;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -102,6 +103,8 @@ public sealed partial class MainViewModel
             if (SourceRows.FirstOrDefault(r => r.Id == source.Id) is { } row)
                 row.Failure = "Automatic import failed: " + e.Message;
         });
+        // Something unexpected in the watching loop (it carries on): logged.
+        w.WatchFailed += (_, e) => AppLog.Write($"automatic import watcher for source {source.Id}: {e.GetType().Name}: {e.Message}");
         _watchers[source.Id] = w;
         return w;
     }
