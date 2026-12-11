@@ -133,7 +133,7 @@
           <TextBlock Classes="h" Margin="0" Text="{Binding NameShown}" FontSize="17"/>
           <TextBlock Classes="td mono" Text="{Binding AddressShown}" IsVisible="{Binding HasName}" VerticalAlignment="Center"/>
           <Border Classes="pill" IsVisible="{Binding HasGroup}" VerticalAlignment="Center">
-            <TextBlock Text="{Binding Group}"/>
+            <TextBlock Text="{Binding GroupShown}"/>
           </Border>
         </StackPanel>
         <TextBlock Classes="muted" Text="{Binding NotesShown}" IsVisible="{Binding HasNotes}" TextWrapping="Wrap"/>
@@ -158,8 +158,15 @@
               <TextBlock x:Name="ListError" Text="{Binding ListErrorShown}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
             </Border>
             <DockPanel>
-              <ComboBox x:Name="GroupPicker" DockPanel.Dock="Right" ItemsSource="{Binding Groups}" SelectedItem="{Binding SelectedGroup}" MinWidth="150"
-                        ToolTip.Tip="Show one group only"/>
+              <!-- Choices are shown masked when masking; the selection is the group itself. -->
+              <ComboBox x:Name="GroupPicker" DockPanel.Dock="Right" ItemsSource="{Binding GroupChoices}" SelectedItem="{Binding SelectedGroupChoice}" MinWidth="150"
+                        ToolTip.Tip="Show one group only">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:GroupChoice">
+                    <TextBlock Text="{Binding Shown}"/>
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
               <WrapPanel Orientation="Horizontal">
                 <Button x:Name="AddButton" Content="Add" Command="{Binding AddCommand}" Margin="0,0,6,6"/>
                 <Button x:Name="EditButton" Content="Edit" Command="{Binding EditCommand}" Margin="0,0,6,6"
@@ -238,7 +245,7 @@
                         <TextBlock Classes="td" Text="{Binding NameShown}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                       </DockPanel>
                       <TextBlock Classes="muted mono" FontSize="11" Text="{Binding AddressShown}" IsVisible="{Binding HasName}"/>
-                      <TextBlock Classes="muted" FontSize="11" Text="{Binding Group}"
+                      <TextBlock Classes="muted" FontSize="11" Text="{Binding GroupShown}"
                                  IsVisible="{Binding Group, Converter={x:Static ObjectConverters.IsNotNull}}"/>
                     </StackPanel>
                     <TextBlock Grid.Column="2" Classes="muted" Text="{Binding LastSeenText}" VerticalAlignment="Center"/>

@@ -65,7 +65,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(NameShown), nameof(AddressShown), nameof(HasName), nameof(Group), nameof(HasGroup),
+    [NotifyPropertyChangedFor(nameof(NameShown), nameof(AddressShown), nameof(HasName), nameof(Group), nameof(GroupShown), nameof(HasGroup),
         nameof(NotesShown), nameof(HasNotes), nameof(IsRange))]
     private IpEntry _entry;
 
@@ -73,6 +73,8 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
     public string NameShown => Entry.Name is { Length: > 0 } n ? _main.Display(n) : AddressShown;
     public bool HasName => Entry.Name is { Length: > 0 };
     public string? Group => Entry.Group;
+    /// <summary>The group as shown: addresses in it masked when masking (Peggy, post-push e401254).</summary>
+    public string GroupShown => Entry.Group is { } g ? _main.Display(g) : "";
     public bool HasGroup => Entry.Group is { Length: > 0 };
     public string NotesShown => Entry.Notes is { } n ? _main.Display(n) : "";
     public bool HasNotes => Entry.Notes is { Length: > 0 };
@@ -191,6 +193,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         OnPropertyChanged(nameof(AddressShown));
         OnPropertyChanged(nameof(NameShown));
         OnPropertyChanged(nameof(NotesShown));
+        OnPropertyChanged(nameof(GroupShown));
         RawLog?.MaskChanged();
         if (_info is { } i) _ = RefreshAsync(i);   // panels and members were made with the old setting
     }

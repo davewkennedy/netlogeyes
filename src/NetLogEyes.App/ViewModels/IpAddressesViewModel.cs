@@ -42,6 +42,8 @@ public sealed partial class IpEntryRow : ObservableObject
     public string NameShown => Entry.Name is { Length: > 0 } n ? _owner.Main.Display(n) : AddressShown;
     public bool HasName => Entry.Name is { Length: > 0 };
     public string? Group => Entry.Group is { Length: > 0 } g ? g : null;
+    /// <summary>The group as shown: addresses in it masked when masking (Peggy, post-push e401254).</summary>
+    public string? GroupShown => Group is { } g ? _owner.Main.Display(g) : null;
     public string LastSeenText => Summary?.LastSeenUtc is { } t ? MainViewModel.Ago(t, DateTime.UtcNow) : Summary is null ? "" : "never";
     public string RequestsText => Summary is { } s ? s.Requests.ToString("N0") : "";
     public string LabelText => Summary?.Label is { } l ? VisitorLabels.Display(l) : "";
@@ -63,7 +65,29 @@ public sealed partial class IpEntryRow : ObservableObject
     {
         OnPropertyChanged(nameof(AddressShown));
         OnPropertyChanged(nameof(NameShown));
+        OnPropertyChanged(nameof(GroupShown));
     }
+}
+
+/// <summary>
+/// One choice in the group picker: the group itself (what is selected)
+/// and how it is shown, masked when masking (a group name can hold an
+/// address, "203.0.113.0/24 scanners").
+/// </summary>
+public sealed class GroupChoice : ObservableObject
+{
+    private readonly MainViewModel _main;
+
+    public GroupChoice(MainViewModel main, string value)
+    {
+        _main = main;
+        Value = value;
+    }
+
+    public string Value { get; }
+    public string Shown => _main.Display(Value);
+    public void MaskChanged() => OnPropertyChanged(nameof(Shown));
+    public override string ToString() => Shown;
 }
 
 /// <summary>
@@ -82,6 +106,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         _main = main;
         _data = data;
         _settings = settings;
+        _groupChoices = new[] { new GroupChoice(main, AllGroups) };
     }
 
     public MainViewModel Main => _main;
@@ -109,7 +134,29 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     public const string AllGroups = "All groups";
     [ObservableProperty] private IReadOnlyList<string> _groups = new[] { AllGroups };
     [ObservableProperty] private string _selectedGroup = AllGroups;
-    partial void OnSelectedGroupChanged(string value) => Show();
+    partial void OnSelectedGroupChanged(string value)
+    {
+        Show();
+        OnPropertyChanged(nameof(SelectedGroupChoice));
+    }
+
+    /// <summary>The picker's choices: Groups, each shown masked when masking.</summary>
+    [ObservableProperty] private IReadOnlyList<GroupChoice> _groupChoices = Array.Empty<GroupChoice>();
+    partial void OnGroupsChanged(IReadOnlyList<string> value)
+    {
+        GroupChoices = value.Select(g => new GroupChoice(_main, g)).ToList();
+        OnPropertyChanged(nameof(SelectedGroupChoice));   // the picker lost its selection with the old list
+    }
+
+    /// <summary>The picker's selection. A null from the picker (its list was replaced) changes nothing.</summary>
+    public GroupChoice? SelectedGroupChoice
+    {
+        get => GroupChoices.FirstOrDefault(c => c.Value == SelectedGroup);
+        set
+        {
+            if (value is not null && value.Value != SelectedGroup) SelectedGroup = value.Value;
+        }
+    }
 
     [ObservableProperty] private IpSort _sortBy = IpSort.Name;
     [ObservableProperty] private bool _sortDescending;
@@ -305,6 +352,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     public void MaskChanged()
     {
         foreach (var r in _rowByAddress.Values) r.MaskChanged();
+        foreach (var g in GroupChoices) g.MaskChanged();
         SetEditTitle();
         OnPropertyChanged(nameof(ListErrorShown));
         OnPropertyChanged(nameof(AlertText));

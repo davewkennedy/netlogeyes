@@ -1678,7 +1678,8 @@ void IpChecks()
     vm.DismissJobCommand.Execute(null);
     IpList.Save(listFile, new[]
     {
-        new IpEntry(busy) { Name = "Busy neighbour", Group = "Neighbours", AddedUtc = DateTime.UtcNow },
+        // A group that holds an address: masked like names and notes.
+        new IpEntry(busy) { Name = "Busy neighbour", Group = "203.0.113.0/24 scanners", AddedUtc = DateTime.UtcNow },
         new IpEntry("203.0.113.0/24") { Name = "Scanner range", Group = "Watch", Notes = "Probes for admin pages", AddedUtc = DateTime.UtcNow },
         new IpEntry(person) { Name = "Regular reader", Group = "Watch", AddedUtc = DateTime.UtcNow },
     });
@@ -1705,8 +1706,8 @@ void IpChecks()
     if (Named("GroupPicker") is ComboBox groups)
     {
         ClickOn(groups);
-        WaitFor(() => InPopup<ComboBoxItem>(i => i.DataContext as string == "Watch") is not null);
-        if (InPopup<ComboBoxItem>(i => i.DataContext as string == "Watch") is { } watch) ClickOn(watch);
+        WaitFor(() => InPopup<ComboBoxItem>(i => (i.DataContext as GroupChoice)?.Value == "Watch") is not null);
+        if (InPopup<ComboBoxItem>(i => (i.DataContext as GroupChoice)?.Value == "Watch") is { } watch) ClickOn(watch);
     }
     Check(ips.SelectedGroup == "Watch" && ips.Rows.Count == 2 && ips.Rows.All(r => r.Group == "Watch"),
         $"picking the group Watch lists its two entries: {ips.Rows.Count}");
@@ -1890,7 +1891,27 @@ void IpChecks()
     Pump(ms: 800);
     // The same finder as the mask walk: hidden controls and tooltips too,
     // only the fixed help texts allowed (Peggy's round 4, CHECK 10).
+    // The group picker's choices too: open it, so they are on screen.
+    var groupTexts = new List<string>();
+    if (Named("GroupPicker") is ComboBox picker)
+    {
+        ClickOn(picker);
+        WaitFor(() => InPopup<ComboBoxItem>(i => (i.DataContext as GroupChoice)?.Value.StartsWith("203.") == true) is not null);
+        groupTexts = Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<ComboBoxItem>()
+            .SelectMany(i => i.GetVisualDescendants().OfType<TextBlock>()).Select(t => t.Text ?? "").ToList() ?? new();
+    }
     var leaks = OnScreen(win).OfType<string>().Where(t => t.Length > 0 && !helpText.Contains(t) && fullIp.IsMatch(t)).ToList();
+    // The group shows masked in the list row, the header pill and the
+    // picker (Peggy, post-push e401254): each is looked for, so a group
+    // left out of the scan can't pass by not being there.
+    var groupMasked = vm.Display("203.0.113.0/24 scanners");
+    var shownTexts = OnScreen(win).OfType<string>().ToList();
+    Check(groupMasked != "203.0.113.0/24 scanners" && groupTexts.Contains(groupMasked)
+          && shownTexts.Count(t => t == groupMasked) >= 3,
+        $"masked: the group \"{groupMasked}\" shows masked in the picker ({groupTexts.Count} choices), the row and the header ({shownTexts.Count(t => t == groupMasked)} places)");
+    CloseMenus();
+    if (Named("GroupPicker") is ComboBox open) open.IsDropDownOpen = false;
+    Pump(ms: 200);
     Check(leaks.Count == 0 && File.ReadAllText(listFile).Contains(person), "masked: no full address on the screen (" + string.Join(" | ", leaks) + "); the file keeps them");
     vm.MaskIps = false;
     if (ButtonText("Close") is Button closeCompare) ClickOn(closeCompare);
