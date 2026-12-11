@@ -173,3 +173,12 @@ Follow-ups (not blockers): re-arm the watcher as soon as a deleted folder
 reappears (now at the next poll); a dismissal can swallow lines imported
 while the banner is up; prune old dismissals; the leak finder skips hidden
 controls.
+Peggy's post-push findings on e401254 (Bobby): a missing list file no
+longer wipes alert settings (they're pruned only after a clean load of
+a file that's there, or a save); group names are masked in the row, the
+header pill and the group picker; the watcher looks for a missing folder
+with a backoff (2 s, doubling up to the poll) instead of every pass, and
+an unexpected error in its loop is logged and the loop goes on.
+For David: the edit form's address box (DraftAddress) shows the full
+address while Mask IP addresses is on. Left as is: it's what you type
+and save. Mask it there too, or keep it?
