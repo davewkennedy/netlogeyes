@@ -336,6 +336,34 @@
           </StackPanel>
         </Border>
 
+        <!-- Trap paths (REQUIREMENTS 7.7): per site, checked line by line as typed. -->
+        <Border Classes="panel" x:Name="TrapPanel" DataContext="{Binding Traps}" x:DataType="vm:TrapPathsViewModel"
+                IsVisible="{Binding HasSite}">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="h" Text="Trap paths"/>
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Paths that exist nowhere and are linked nowhere, e.g. ones you Disallow in robots.txt. Anyone who asks for one is labelled Likely bot."/>
+            <TextBox x:Name="TrapText" Text="{Binding Text}" AcceptsReturn="True" TextWrapping="NoWrap"
+                     MinHeight="96" MaxHeight="240" FontSize="12"
+                     FontFamily="Cascadia Mono, Consolas, DejaVu Sans Mono, Menlo, monospace"
+                     Watermark="One path per line, e.g. /old-backups-example/"
+                     ToolTip.Tip="One path per line. Lines from robots.txt (Disallow: /x/) can be pasted as they are; blank lines and # comments are skipped."/>
+            <ItemsControl x:Name="TrapProblems" ItemsSource="{Binding Problems}" IsVisible="{Binding HasProblems}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Button x:Name="TrapSave" Classes="primary" Content="Save trap paths" Command="{Binding SaveCommand}"
+                      ToolTip.Tip="Save the list and relabel the visitors it affects"/>
+              <ProgressBar IsIndeterminate="True" Width="100" IsVisible="{Binding Saving}" VerticalAlignment="Center"/>
+              <TextBlock Classes="muted" Text="{Binding Message}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
         <Border Classes="panel">
           <StackPanel Spacing="10">
             <TextBlock Classes="h" Text="Excluded addresses"/>

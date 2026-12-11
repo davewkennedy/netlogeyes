@@ -117,6 +117,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the q
     Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_TRAPS") is not null)   // the trap path checks alone
+{
+    TrapChecks();
+    Console.WriteLine(failures == 0 ? "TRAP CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
 {
     IpChecks();
@@ -1886,6 +1892,123 @@ void QueryChecks()
         "a bad saved query is skipped and named; the good one loads: " + vm.ProfileError);
     vm.SwitchProfile("Default");
     vm.DeleteProfile(qName);
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
+    TrapChecks();
+}
+
+// Trap paths on Log sources (REQUIREMENTS 7.7), typed like a person: a bad
+// line is named by number and Save is off; fixed and saved, a generated
+// person who asked for the trapped page is Likely bot with the trap reason
+// (and the Bots reasons list it); removed, the visitor goes back.
+void TrapChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    void Type(string text) { win.KeyTextInput(text); Pump(ms: 150); }
+    var traps = vm.Traps;
+    vm.ClearAllFilters();
+    vm.PeopleOnly = false;
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    Pump(ms: 300);
+
+    // A generated person and the page of theirs that the fewest asked for.
+    var info = vm.CaptureInfoAsync() is { } capture ? capture.GetAwaiter().GetResult() : null;
+    Pump(ms: 100);
+    if (info is null) { Check(false, "trap paths: a site to check with"); return; }
+    QueryScope Whole(params FilterDefinition[] f) => new()
+    {
+        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc, Filters = f,
+    };
+    // One alone at their address, so the address's pages are theirs.
+    FilterDefinition ByIp(string ip) => new() { Field = FilterField.Ip, Value = ip, Action = FilterAction.ShowOnly };
+    var (visitor, trap) = data.RunAsync(d => d.Analytics.Visitors(Whole(), VisitorLabel.Person, 0, 50)
+            .Where(v => !v.Overridden && v.Pages >= 2 && d.Analytics.Visitors(Whole(ByIp(v.Ip)), null, 0, 5).Count == 1)
+            .SelectMany(v => d.RawLog.DistinctValues(Whole(ByIp(v.Ip)), RawColumn.Page)
+                .Select(p => p.Value).Where(p => p.Length > 1 && TrapPaths.Problem(p) is null)
+                .Select(p => (Visitor: v, Page: p,
+                    Count: d.RawLog.Search(Whole(), RawColumn.Page, p).FirstOrDefault(s => s.Value == p)?.Count ?? long.MaxValue)))
+            .OrderBy(x => x.Count).Select(x => ((VisitorRow?)x.Visitor, (string?)x.Page)).FirstOrDefault())
+        .GetAwaiter().GetResult();
+    Check(visitor is not null && trap is not null, $"trap paths: a generated person and a page of theirs to trap: {visitor?.Ip} {trap}");
+    if (visitor is null || trap is null) return;
+    var byIp = ByIp(visitor.Ip);
+    VisitorRow? Now() => data.RunAsync(d => d.Analytics.Visitors(Whole(byIp), null, 0, 50))
+        .GetAwaiter().GetResult().FirstOrDefault(v => v.VisitorId == visitor.VisitorId);
+
+    // Status messages seen while saving.
+    var jobs = new List<string>();
+    vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.JobStatus) && vm.JobStatus is { } j) jobs.Add(j); };
+
+    var box = Shown("TrapText") as TextBox;
+    var save = Shown("TrapSave") as Button;
+    Check(box is not null && save is not null && traps.Text.Length == 0 && save.IsEffectivelyEnabled == false,
+        "trap paths: the box shows on Log sources, empty, Save off");
+    if (box is null || save is null) return;
+    box.BringIntoView();
+    Pump(ms: 200);
+    ClickOn(box);
+    Type("/old-backups-example/");
+    Press(Key.Enter);
+    Type("/private area/");
+    Pump(ms: 500);
+    Check(traps.Problems.Count == 1 && traps.Problems[0].StartsWith("Line 2: ") && !save.IsEffectivelyEnabled
+          && Shown("TrapProblems") is not null,
+        "trap paths: a bad line is named by number and Save is off: " + string.Join(" | ", traps.Problems));
+    Shot("58-trap-paths-problem");
+
+    // Fixed: the example trap and the person's page.
+    Press(Key.A, RawInputModifiers.Control);
+    Type("/old-backups-example/");
+    Press(Key.Enter);
+    // Straight after a key, before the debounce: no pump here, or a slow
+    // machine lets the check catch up first.
+    win.KeyTextInput("Disallow: " + trap);
+    Dispatcher.UIThread.RunJobs();
+    Check(traps.Checking && !save.IsEffectivelyEnabled, "trap paths: Save waits for the check while typing");
+    Pump(ms: 500);
+    Check(traps.Problems.Count == 0 && save.IsEffectivelyEnabled, "trap paths: fixed, no problems, Save on");
+    jobs.Clear();
+    ClickOn(save);
+    WaitFor(() => !traps.Saving && !vm.Busy, 30000);
+    Pump(ms: 500);
+    var caught = Now();
+    Check(jobs.Contains("Relabelling visitors...") && jobs.Any(j => j.EndsWith("relabelled") && !j.StartsWith("0 ")),
+        "trap paths: saving shows the job, then how many were relabelled: " + string.Join(" | ", jobs));
+    Check(caught is { Label: VisitorLabel.LikelyBot } && caught.Reason == TrapPaths.Reason(trap),
+        $"trap paths: the person who asked for {trap} is now {caught?.Label}: {caught?.Reason}");
+    Check(data.Store.TrapPaths(info.Scope.SiteId).SequenceEqual(new[] { "/old-backups-example/", trap })
+          && traps.Text == "/old-backups-example/\n" + trap + "\n" && !save.IsEffectivelyEnabled,
+        "trap paths: saved normalized, shown again, Save off until the next change");
+    Shot("59-trap-paths-saved");
+
+    // The Bots screen lists the reason like the others.
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 500);
+    Check(vm.Bots.Reasons.Rows.Any(r => r.Name == TrapPaths.Reason(trap)),
+        "trap paths: the Bots reasons list " + TrapPaths.Reason(trap) + ": "
+        + string.Join(" | ", vm.Bots.Reasons.Rows.Select(r => r.Name)));
+    Shot("60-trap-paths-bots");
+
+    // Removed: the visitor goes back.
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    Pump(ms: 300);
+    box = Shown("TrapText") as TextBox;
+    save = Shown("TrapSave") as Button;
+    if (box is null || save is null) { Check(false, "trap paths: the box after Bots"); return; }
+    box.BringIntoView();
+    ClickOn(box);
+    Press(Key.A, RawInputModifiers.Control);
+    Press(Key.Delete);
+    Pump(ms: 500);
+    jobs.Clear();
+    if (save.IsEffectivelyEnabled) ClickOn(save);
+    WaitFor(() => !traps.Saving && !vm.Busy, 30000);
+    Pump(ms: 500);
+    var back = Now();
+    Check(back is not null && back.Label == visitor.Label && back.Reason == visitor.Reason
+          && data.Store.TrapPaths(info.Scope.SiteId).Count == 0 && jobs.Any(j => j.EndsWith("relabelled")),
+        $"trap paths: removed, the visitor is back to {back?.Label} ({back?.Reason}): " + string.Join(" | ", jobs));
+    vm.DismissJobCommand.Execute(null);
     vm.PeopleOnly = true;
     Pump(vm.RefreshNowAsync(), 300);
 }

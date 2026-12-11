@@ -42,6 +42,10 @@ never leave your computer.
   pages, server errors, and missing pages people asked for.
 - **Bots**: who is crawling, why each visitor got its label, and a list
   of every visitor you can override.
+- **Trap paths** (on Log sources, per site): paths that exist nowhere and
+  are linked nowhere, such as ones you Disallow in robots.txt. Anyone who
+  asks for one is labelled Likely bot, and saving relabels past visitors
+  straight away. Lines from robots.txt can be pasted as they are.
 - **IP Addresses**: a list of addresses, prefixes or ranges you want to
   keep an eye on, with a name, group and notes (one plain JSON file).
   Sort by last seen, requests or label; entries active since you last

@@ -40,6 +40,7 @@ public sealed partial class MainViewModel : ObservableObject
         Bots = new BotsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         IpAddresses = new IpAddressesViewModel(this, data, settings);
+        Traps = new TrapPathsViewModel(this, data);
         Pdf = new PdfExportViewModel(this, data);
         FiltersScreen = new FiltersViewModel(this);
         Settings = new SettingsViewModel(this);
@@ -53,6 +54,8 @@ public sealed partial class MainViewModel : ObservableObject
     public RawLogViewModel RawLog { get; }
     /// <summary>The IP Addresses screen (REQUIREMENTS 14).</summary>
     public IpAddressesViewModel IpAddresses { get; }
+    /// <summary>The selected site's trap paths, on Log sources (REQUIREMENTS 7.7).</summary>
+    public TrapPathsViewModel Traps { get; }
     /// <summary>The settings, for a second raw log (an IP Addresses entry's lines).</summary>
     public AppSettings SettingsStore => _settings;
     public PdfExportViewModel Pdf { get; }
@@ -238,6 +241,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.Site = value?.Name;
         if (!_starting) SiteProfile(value?.Name);
         _ = LoadSourcesAsync();
+        _ = Traps.LoadAsync(value);
         Refresh();
     }
 
