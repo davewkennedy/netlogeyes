@@ -1,3 +1,4 @@
+#pragma warning disable CS0618 // FilterImport is obsolete but still tested until it is removed.
 using System.Text;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.DocumentObjectModel.Tables;
