@@ -138,3 +138,5 @@ After the PoC (2026-12-10, David using it on real data)
   filters/deleted/ rather than erased; the last profile can't be deleted;
   Exclude saves to All profiles; old filters.json becomes "Default".
   Contract: Filtering/FilterProfiles.cs.
+- QUEUED (David): SQL-like query language for the raw log (REQUIREMENTS
+  10.10), after profiles. Queries are filters: chips, savable in profiles.

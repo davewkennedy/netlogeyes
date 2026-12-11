@@ -188,6 +188,22 @@ the merge-on-import review.)
 10.9.8  A search, selection or sort shall count as a filter with the
         lifetime This session.
 10.9.9  A sort shall apply to the raw log only.
+10.10   Query (added 2026-12-10 by David; after filter profiles)
+10.10.1 The raw log shall offer a query box that accepts an SQL-like
+        condition over the raw-log columns, for example
+        status >= 400 and page like '/blog/%' and not agent like '%bot%'.
+10.10.2 Queries shall support = != < <= > >=, like, contains, in (...),
+        and, or, not and brackets; IP values shall accept prefixes and
+        CIDR ranges as in 8.8.3.
+10.10.3 Column names shall be the raw-log column names, ignoring case.
+10.10.4 A query that cannot be used shall show where and why while the
+        user types, and shall not be applied.
+10.10.5 A query shall never change data and shall never run user-typed
+        SQL directly.
+10.10.6 An applied query shall be a filter like any other: a chip with a
+        lifetime and a scope, savable in a filter profile.
+10.10.7 The query box shall keep a history of recent queries.
+
 
 11. Display
 -----------
