@@ -393,7 +393,7 @@
                   <Panel Width="{Binding Width}">
                   <Button Classes="colhead" Command="{Binding OpenCommand}" Click="Header_Click" HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightIfTrue}}"
-                          ToolTip.Tip="Sort or filter by this column">
+                          ToolTip.Tip="{Binding HeaderTip}">
                     <Button.Flyout>
                       <Flyout Placement="BottomEdgeAlignedLeft">
                         <ContentControl Content="{Binding Menu}"/>
@@ -479,6 +479,10 @@
                                 <TextBlock Margin="0,0,28,4">
                                   <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
                                   <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
+                                </TextBlock>
+                                <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
+                                  <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
+                                  <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>
                                 </TextBlock>
                               </WrapPanel>
                               <TextBlock TextWrapping="Wrap">

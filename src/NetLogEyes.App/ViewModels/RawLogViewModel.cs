@@ -47,6 +47,10 @@ public sealed partial class RawColumnVM : ObservableObject
     public FilterField? Field { get; }
     public string Header => Extra ?? RawColumns.Header(Column);
     public string Name => Extra is { } x ? x + " (extra field)" : RawColumns.Name(Column);
+    /// <summary>The heading's tooltip: what the column is, where that needs saying.</summary>
+    public string HeaderTip => (IsExtra ? null : RawColumns.Explanation(Column)) is { } why
+        ? why + "\nSort or filter by this column."
+        : "Sort or filter by this column";
     public double Width => _customWidth ?? (IsExtra ? 150 : RawColumns.Width(Column, _owner.AgentText));
 
     // A width the user dragged (or auto-fitted); null = the column's default.
@@ -159,6 +163,7 @@ public sealed class RawDetailVM
         LabelText = VisitorLabels.Display(d.Row.Label) + (d.Row.LabelOverridden ? " (set by you)" : "");
         Reason = d.Row.Reason;
         AgentText = Masked(d.Row.Agent);
+        TypeText = d.Row.Type + " (by extension)";
     }
 
     public IReadOnlyList<RawFieldItem> Fields { get; }
@@ -170,6 +175,9 @@ public sealed class RawDetailVM
     public string LabelText { get; }
     public string Reason { get; }
     public string AgentText { get; }
+    /// <summary>The Type column's guess, said to be one: "Image (by extension)".</summary>
+    public string TypeText { get; }
+    public string TypeTip => UriTypes.Explanation;
 }
 
 /// <summary>Column names, headings, widths and the defaults (REQUIREMENTS 10.5).</summary>
@@ -213,7 +221,15 @@ public static class RawColumns
         RawColumn.UserName => "User name",
         RawColumn.BytesSent => "Bytes sent",
         RawColumn.BytesReceived => "Bytes received",
+        RawColumn.Type => "Type (by extension)",
         _ => c.ToString(),
+    };
+
+    /// <summary>What a column is, for its heading's tooltip, when the name alone could mislead; else null.</summary>
+    public static string? Explanation(RawColumn c) => c switch
+    {
+        RawColumn.Type => UriTypes.Explanation,
+        _ => null,
     };
 
     public static double Width(RawColumn c, bool agentText) => c switch
@@ -237,6 +253,7 @@ public static class RawColumns
         RawColumn.Label => 96,
         RawColumn.ServerIp => 118,
         RawColumn.Host => 140,
+        RawColumn.Type => 80,
         _ => 90,
     };
 
@@ -269,6 +286,7 @@ public static class RawColumns
         RawColumn.Host => T(r.Host, maskIp),
         RawColumn.BytesSent => r.BytesSent?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         RawColumn.BytesReceived => r.BytesReceived?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
+        RawColumn.Type => r.Type,
         _ => "",
     };
 
@@ -289,6 +307,7 @@ public static class RawColumns
         RawColumn.Os => r.Os,
         RawColumn.Device => r.Device,
         RawColumn.Label => VisitorLabels.Display(r.Label),
+        RawColumn.Type => r.Type,
         _ => null,
     };
 

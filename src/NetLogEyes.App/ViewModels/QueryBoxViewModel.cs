@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
+using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
 
 namespace NetLogEyes.App.ViewModels;
@@ -214,6 +215,7 @@ public sealed partial class QueryBoxViewModel : ObservableObject
                 .Select(v => typedOp == "in" && !before.EndsWith('(') && !v.StartsWith('(') ? "(" + v + ")" : v)
                 .Select(v => before.EndsWith('(') && v.StartsWith('(') ? v[1..] : v);
             if (col.Type == RawQueryType.Label) values = new[] { "person", "unsure", "'likely bot'", "'known bot'" }.Concat(values);
+            if (col.Column == RawColumn.Type && typedOp is "=" or "!=") values = UriTypes.All.Concat(values);
             foreach (var v in values.Distinct().Where(Starts)) list.Add(new(v, "example"));
         }
         else if (before.Length == 0 || before.EndsWith('(') || Regex.IsMatch(before, @"\b(and|or|not)$", RegexOptions.IgnoreCase))
@@ -261,7 +263,7 @@ public sealed partial class QueryBoxViewModel : ObservableObject
 
     public IReadOnlyList<QueryHelpColumn> HelpColumns { get; } = RawQuery.Columns
         .Select(c => new QueryHelpColumn(c.Name, c.Aliases.Count == 0 ? "" : "also " + string.Join(", ", c.Aliases),
-            string.Join("\n", c.Examples))).ToList();
+            string.Join("\n", c.Note is null ? c.Examples : c.Examples.Append(c.Note)))).ToList();
 
     public string HelpGrammar =>
         "A condition on the columns, like SQL's WHERE.\n" +

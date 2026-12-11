@@ -141,6 +141,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_TYPE") is not null)   // the Type column checks alone
+{
+    TypeColumnChecks();
+    Console.WriteLine(failures == 0 ? "TYPE CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the query box checks alone
 {
     QueryChecks();
@@ -918,8 +924,113 @@ vm.DeleteProfile(bentName);
 Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.51.100.200") && vm.ActiveProfile == "Default",
     "back on Default: the banner goes and the filters are Default's again");
 
+TypeColumnChecks();
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- type column
+// The raw log's Type column (David, 2026-12-11): a guess from the path's
+// extension, off by default, then a column like the others: its heading
+// says what it is, it sorts, lists its values with counts, filters from a
+// cell, takes a query and shows in the expanded line.
+void TypeColumnChecks()
+{
+    bool maskWas = vm.MaskIps, peopleWas = vm.PeopleOnly;
+    vm.ClearAllFilters();
+    vm.PeopleOnly = true;
+    vm.MaskIps = false;
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Pump(ms: 300);
+    var typeCol = vm.RawLog.AllColumns.FirstOrDefault(c => c.Column == RawColumn.Type);
+    Check(typeCol is { IsVisible: false } && typeCol.Name == "Type (by extension)"
+          && typeCol.HeaderTip.Contains("not the Content-Type"),
+        $"the Type column is in the chooser, off by default, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
+    if (typeCol is null) return;
+    typeCol.IsVisible = true;
+    // Shown, it joins the end of the row: moved next to Page, as a user would with the arrows.
+    int typeMoves = 0;
+    while (vm.RawLog.AllColumns.IndexOf(typeCol) > vm.RawLog.AllColumns.IndexOf(vm.RawLog.AllColumns.First(c => c.Column == RawColumn.Page)) + 1
+           && typeMoves++ < 40)
+        typeCol.MoveUpCommand.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+    var cells = vm.RawLog.Rows.Select(r => r.Cells.FirstOrDefault(c => c.Column == typeCol)).ToList();
+    Check(cells.Count > 0 && cells.All(c => c is not null && c.Text == UriTypes.Of(c.Row.Row.Page) && c.FilterValue == c.Text),
+        "turned on, each line shows its path's type: " + string.Join(",", cells.Take(6).Select(c => c?.Text)));
+
+    // Its heading: a click opens the list of types with counts.
+    var head = Heading(RawColumn.Type);
+    Check(head is not null && ToolTip.GetTip(head) as string == typeCol.HeaderTip, "the Type heading is on screen with its tooltip");
+    if (head is null) return;
+    ClickOn(head);
+    WaitFor(() => typeCol.Menu is { Loading: false, IsList: true });
+    var values = typeCol.Menu?.Values.ToList() ?? new();
+    Check(values.Count > 1 && values.Any(v => v.Value == "Page") && values.Any(v => v.Value == "Image")
+          && values.All(v => v.Count > 0 && UriTypes.All.Contains(v.Value)),
+        "its menu lists the types with counts: " + string.Join(", ", values.Select(v => $"{v.Value} {v.Count}")));
+    if (head.Flyout is Flyout typeFlyout && typeFlyout.Content is Control tc && TopLevel.GetTopLevel(tc) is { } typePopup)
+        Shot("66-raw-log-type-column", typePopup);
+    else Shot("66-raw-log-type-column");
+
+    // Untick Page and click OK: the pages go.
+    var tickPage = InPopup<CheckBox>(c => c.DataContext is ValueChoice v && v.Value == "Page");
+    if (tickPage is not null) ClickOn(tickPage);
+    var ok = InPopup<Button>(b => b.Content as string == "OK");
+    if (ok is not null) ClickOn(ok);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(tickPage is not null && ok is not null && typeCol.IsFiltered && vm.RawLog.Rows.Count > 0
+          && vm.RawLog.Rows.All(r => r.Row.Type != "Page"),
+        "unticking Page and clicking OK hides the pages, and the heading shows a filter: " + Chips());
+    CloseMenus();
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 300);
+
+    // A cell's menu: Show only this type.
+    var styleCell = vm.RawLog.Rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Column == typeCol && c.Text == "Style");
+    var showStyle = styleCell is null ? null : vm.RawLog.CellMenu(styleCell).FirstOrDefault(m => m.Header == "Show only type \"Style\"");
+    showStyle?.Command?.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(showStyle is not null && vm.IsShownOnly(FilterField.Type, "Style") && vm.RawLog.Rows.Count > 0
+          && vm.RawLog.Rows.All(r => r.Row.Type == "Style"),
+        "right-click a type, Show only: only those lines: " + Chips());
+    vm.ClearAllFilters();
+
+    // Sorted by type.
+    vm.RawLog.Sort(RawColumn.Type, descending: false);
+    Pump(vm.RefreshNowAsync(), 300);
+    var sorted = vm.RawLog.Rows.Select(r => r.Row.Type).ToList();
+    Check(sorted.Count > 0 && sorted.SequenceEqual(sorted.OrderBy(t => t, StringComparer.Ordinal)),
+        "sorting by type orders the lines: " + string.Join(",", sorted.Distinct()));
+    vm.RawLog.Sort(RawColumn.Time, true);
+
+    // A query: type in (Script, Style).
+    var q = vm.RawLog.QueryBox;
+    q.Text = "type in (Script, Style)";
+    q.Apply();
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(vm.Filters.Any(c => c.Filter.Field == FilterField.RawQuery && c.Filter.Value == "type in (Script, Style)")
+          && vm.RawLog.Rows.Count > 0 && vm.RawLog.Rows.All(r => r.Row.Type is "Script" or "Style"),
+        "the query type in (Script, Style) shows only scripts and styles: " + Chips());
+    Check(q.HelpColumns.Any(c => c.Name == "type" && c.Examples.Contains("not the server's Content-Type")),
+        "the query help lists type and says it is by extension");
+    q.Text = "type = ";
+    q.CaretMoved(q.Text.Length);
+    q.Suggest();
+    Check(q.Suggestions.Any(s => s.Text == "Image"), "after type = the types are suggested: " + string.Join(",", q.Suggestions.Select(s => s.Text)));
+    q.CloseSuggestions();
+    q.Text = "";
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 300);
+
+    // The expanded line names it too.
+    var row = vm.RawLog.Rows.FirstOrDefault();
+    if (row is not null) Pump(vm.RawLog.ToggleAsync(row), 300);
+    Check(row?.Detail?.TypeText == row?.Row.Type + " (by extension)", "the expanded line shows the type: " + row?.Detail?.TypeText);
+    if (row is { IsExpanded: true }) Pump(vm.RawLog.ToggleAsync(row), 100);
+    typeCol.IsVisible = false;
+    vm.MaskIps = maskWas;
+    vm.PeopleOnly = peopleWas;
+    Pump(ms: 200);
+}
 
 // ------------------------------------------------------- real input
 // David, on real data: "the column filters/sorters don't do anything".
