@@ -182,3 +182,30 @@ an unexpected error in its loop is logged and the loop goes on.
 For David: the edit form's address box (DraftAddress) shows the full
 address while Mask IP addresses is on. Left as is: it's what you type
 and save. Mask it there too, or keep it?
+
+Type column (David, 2026-12-11; Bobby)                         DONE
+-----------------------------------------------------------------------------
+REQUIREMENTS 10.11. A raw-log Type column guessed from the page's file
+extension (IIS logs no Content-Type by default), labelled "by extension"
+in the chooser, heading tooltip, expanded line, CSV heading and query
+help. Stored once per distinct path (uris.type, schema 4); an older
+database gets its types on first open. Sort, value list with counts,
+right-click, query (type / kind / file type), saved filters and queries,
+CSV and detail all work. 603 tests; Shots 246 checks, all passed.
+Timed on 1.26 M generated lines plus 50,000 extra paths: upgrade 0.5 s;
+value list 1.5 s and sort 0.45 s, about the same as the Page column.
+Judgement calls (for David):
+- Off by default: 10.5's default columns and the screenshots stay as
+  they were. Turn it on in Columns...; it joins the right-hand end, so
+  move it with the arrows.
+- Types: Page, Image, Script, Style, Font, Media, Document, Data,
+  Download, Feed, Other. .wasm is Script; .map (source maps) is Data;
+  zip/exe/msi etc. are one "Download" type; feed.xml, rss.xml, atom.xml
+  and index.xml are Feed; sitemap.xml.gz is Data.
+- No extension is a Page, even /api/... or /.git/config ("by
+  extension"). An "extension" that is only digits or has a '-' in it
+  (/release-1.5, /v2.0-notes) is part of a page name: Page. "/page."
+  is a Page (IIS drops the trailing dot). /.env is Other.
+- No "content type" alias in queries: it would promise the header.
+- Not added to Pages & referrers: its top pages are page views, nearly
+  all "Page". A Type filter set Everywhere already narrows every screen.

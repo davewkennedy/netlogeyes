@@ -224,6 +224,26 @@ the merge-on-import review.)
         lifetime and a scope, savable in a filter profile.
 10.10.7 The query box shall keep a history of recent queries.
 
+10.11  Type column (added 2026-12-11 by David)
+10.11.1 The raw log shall offer a Type column that names what each line
+        asked for: Page, Image, Script, Style, Font, Media, Document,
+        Data, Download, Feed or Other.
+10.11.2 The type shall be worked out from the file extension of the
+        page (cs-uri-stem) only, ignoring case and the query string. A
+        page with no extension shall be a Page; an extension not known
+        shall be Other.
+10.11.3 The column's heading, its tooltip and the query help shall say
+        that the type is by extension: a guess from the URL, not the
+        Content-Type the server sent.
+10.11.4 The Type column shall work as the other columns do: column
+        chooser (off by default), sort, autofilter list with counts,
+        right-click Show only / Hide, query (type, also kind and file
+        type), saved filters and queries, CSV export and the expanded
+        line.
+10.11.5 The type shall be worked out once per distinct page, so it stays
+        fast on a large database; a database from an earlier version
+        shall get its types when first opened.
+
 11. Display
 -----------
 11.1  The application shall have a dark theme and a light theme.
