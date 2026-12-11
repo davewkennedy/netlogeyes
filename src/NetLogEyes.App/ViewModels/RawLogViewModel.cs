@@ -689,7 +689,12 @@ public sealed partial class RawLogViewModel : ObservableObject
     /// <summary>For column menus: the scope inside the time range, so their values match the rows.</summary>
     public QueryScope MenuScope(ScopeInfo info) => Query(info.RawLog, 0, 1).ScopeInRange;
 
-    public async Task RefreshAsync(ScopeInfo info, bool resetPage)
+    /// <summary>The lines are about to be replaced, keeping the place: the view notes its scroll.</summary>
+    public event Action? RowsReplacing;
+    /// <summary>...and have been: the view puts the scroll back.</summary>
+    public event Action? RowsReplaced;
+
+    public async Task RefreshAsync(ScopeInfo info, bool resetPage, bool keepPlace = false)
     {
         _info = info;
         if (resetPage) Offset = 0;
@@ -713,8 +718,21 @@ public sealed partial class RawLogViewModel : ObservableObject
             HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by People only" : null;
             Message = rows is null ? "The raw log is " + Panel.NotAvailable.ToLowerInvariant()
                 : rows.Count == 0 ? "No lines match the range and filters." : null;
+            // Keeping the place (new lines came in, 5.8.5): an open line stays
+            // open, and the view puts its scroll back.
+            var open = keepPlace ? Rows.Where(r => r.IsExpanded).ToDictionary(r => r.Row.Id) : null;
+            if (keepPlace) RowsReplacing?.Invoke();
             Rows = (rows ?? Array.Empty<RawRow>()).Select(r => new RawRowVM(r)).ToList();
+            if (open is { Count: > 0 })
+                foreach (var r in Rows)
+                    if (open.TryGetValue(r.Row.Id, out var was))
+                    {
+                        r.Detail = was.Detail;
+                        r.DetailMessage = was.DetailMessage;
+                        r.IsExpanded = true;
+                    }
             RebuildCells();
+            if (keepPlace) RowsReplaced?.Invoke();
             int first = Rows.Count == 0 ? 0 : Offset + 1, last = Offset + Rows.Count;
             PageText = total is { } t
                 ? (Rows.Count == 0 ? $"{t:N0} lines" : $"Lines {first:N0}-{last:N0} of {t:N0}")

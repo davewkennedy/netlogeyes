@@ -130,7 +130,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         if (_info is { } i) _ = RefreshAsync(i);   // panels and members were made with the old setting
     }
 
-    public async Task RefreshAsync(ScopeInfo baseInfo)
+    public async Task RefreshAsync(ScopeInfo baseInfo, bool keepPlace = false)
     {
         _info = baseInfo;
         int version = ++_version;
@@ -144,7 +144,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         bool people = scope.PeopleOnly;
 
         Task Load<T>(Func<DataService, T> query, Action<T> show) => LoadAsync(version, query, show);
-        var lines = RawLog is { } raw ? raw.RefreshAsync(info, resetPage: true) : Task.CompletedTask;
+        var lines = RawLog is { } raw ? raw.RefreshAsync(info, resetPage: !keepPlace, keepPlace) : Task.CompletedTask;
         await Task.WhenAll(lines,
             Load(d => Panel.Try(() => d.Analytics.IpSummaries(baseInfo.Scope, new[] { entry })), s =>
             {

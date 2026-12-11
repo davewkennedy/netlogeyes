@@ -117,7 +117,14 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the q
     Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
-if (Environment.GetEnvironmentVariable("NLE_ONLY_ALERTS") is not null)   // the watch alert checks alone
+if (Environment.GetEnvironmentVariable("NLE_ONLY_AUTO") is not null)   // the automatic import checks alone
+{
+    AutoImportChecks();
+    vm.StopWatchers();
+    Console.WriteLine(failures == 0 ? "AUTO IMPORT CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_ALERTS") is not null)   // the watch alert checks alone (and those after)
 {
     AlertChecks();
     Console.WriteLine(failures == 0 ? "ALERT CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
@@ -2213,12 +2220,13 @@ void AlertChecks()
     ips.SortOnCommand.Execute(IpSort.Name);
     vm.DismissJobCommand.Execute(null);
     Pump(vm.RefreshNowAsync(), 300);
+    AutoImportChecks();
 }
 
 // New log lines for the given addresses, in a new log file in the site's
 // first folder: each a copy of that address's latest line in the folder,
 // restamped. Returns the file (delete it when done; the lines stay).
-string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines)
+string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines, string? appendTo = null)
 {
     var folder = vm.LogSources.First().Path;
     var files = Directory.GetFiles(folder, "u_ex*.log").OrderByDescending(f => f, StringComparer.Ordinal).ToList();
@@ -2226,7 +2234,7 @@ string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines)
     var fields = header.Last(l => l.StartsWith("#Fields:")).Split(' ').Skip(1).ToList();
     int di = fields.IndexOf("date"), ti = fields.IndexOf("time"), ci = fields.IndexOf("c-ip");
     var text = new System.Text.StringBuilder();
-    foreach (var h in header) text.Append(h).Append("\r\n");
+    if (appendTo is null) foreach (var h in header) text.Append(h).Append("\r\n");
     foreach (var (ip, utc) in lines)
     {
         var template = files.SelectMany(File.ReadLines)
@@ -2235,9 +2243,134 @@ string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines)
         template[ti] = utc.ToString("HH:mm:ss");
         text.Append(string.Join(' ', template)).Append("\r\n");
     }
-    var path = Path.Combine(folder, $"u_ex{DateTime.UtcNow:yyMMdd}_shots{Guid.NewGuid():N}.log");
-    File.WriteAllText(path, text.ToString());
+    // A new file, or the same one growing as a web server writes it.
+    var path = appendTo ?? Path.Combine(folder, $"u_ex{DateTime.UtcNow:yyMMdd}_shots{Guid.NewGuid():N}.log");
+    if (appendTo is null) File.WriteAllText(path, text.ToString()); else File.AppendAllText(path, text.ToString());
     return path;
+}
+
+// Automatic import (REQUIREMENTS 5.8), by real clicks: ticking "Import
+// automatically" on Log sources, log files appearing and growing while the
+// app is open come in without a click; the raw log keeps its page, scroll
+// and open line, and an open IP Addresses entry stays open on its lines.
+// Cleared, nothing more comes in.
+void AutoImportChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    var ips = vm.IpAddresses;
+    vm.ClearAllFilters();
+    vm.PeopleOnly = false;
+    vm.MaskIps = false;
+    // Quicker than a real server's timings, so the run stays short; the
+    // folder events still do the work (the poll is the backstop).
+    vm.WatcherOptions = new SourceWatcherOptions { Debounce = TimeSpan.FromMilliseconds(400), MaxDelay = TimeSpan.FromSeconds(3), Poll = TimeSpan.FromSeconds(3) };
+    var grown = new List<string>();
+    long Lines() => data.RunAsync(d => d.Store.Sources(vm.SelectedSite!.Id).Sum(s => s.Lines)).GetAwaiter().GetResult();
+    bool WaitImport(int before, long linesBefore, int ms = 30000) =>
+        WaitFor(() => vm.AutoImports > before && Lines() > linesBefore, ms);
+
+    // Tick the box (a real click).
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    var box = Shown("AutoImportBox") as CheckBox;
+    Check(box is not null && box.IsChecked == false && vm.SourceRows.Count > 0, "auto import: each folder has an Import automatically box, off at first");
+    if (box is null) return;
+    box.BringIntoView();
+    Pump(ms: 100);
+    int pokes = vm.AutoImports;
+    ClickOn(box);
+    WaitFor(() => vm.AutoImports > pokes, 15000);   // turned on: one look at once
+    var row = vm.SourceRows[0];
+    Check(box.IsChecked == true && row.AutoImport && data.Store.GetAutoImport(row.Id) && vm.AutoImports > pokes
+          && row.StatusText.StartsWith("Last import"),
+        $"auto import: one click turns it on, saved, and it looks at once: \"{row.StatusText}\"");
+
+    // The raw log: page, scroll and an open line stay while lines come in.
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Pump(ms: 300);
+    var raw = vm.RawLog;
+    var scroller = win.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == "LinesScroller" && s.IsEffectivelyVisible);
+    if (raw.Rows.Count > 5) Pump(raw.ToggleAsync(raw.Rows[5]), 300);
+    var openId = raw.Rows.Count > 5 ? raw.Rows[5].Row.Id : -1;
+    if (scroller is not null) { scroller.Offset = new Vector(0, 700); Pump(ms: 300); }
+    double y0 = scroller?.Offset.Y ?? -1;
+    long total0 = raw.Total ?? 0;
+    var someone = raw.Rows.FirstOrDefault()?.Row.Ip ?? "198.51.100.19";
+    int before = vm.AutoImports;
+    long lines0 = Lines();
+    var file = GrowLog(new[] { (someone, DateTime.UtcNow.AddMinutes(-2)), (someone, DateTime.UtcNow.AddMinutes(-1)) });
+    grown.Add(file);
+    bool came = WaitImport(before, lines0);
+    WaitFor(() => raw.Total > total0, 5000);
+    Pump(ms: 500);
+    Check(came && raw.Total == total0 + 2,
+        $"auto import: a new log file comes in without a click ({total0:N0} -> {raw.Total:N0} lines in the raw log)");
+    Check(scroller is not null && y0 > 100 && Math.Abs(scroller.Offset.Y - y0) < 1 && raw.Rows.Any(r => r.Row.Id == openId && r.IsExpanded),
+        $"auto import: the raw log keeps its scroll ({y0} -> {scroller?.Offset.Y}) and the open line");
+    // The same file growing, as a web server writes it.
+    before = vm.AutoImports;
+    lines0 = Lines();
+    long total1 = raw.Total ?? 0;
+    GrowLog(new[] { (someone, DateTime.UtcNow) }, appendTo: file);
+    came = WaitImport(before, lines0);
+    WaitFor(() => raw.Total > total1, 5000);
+    Check(came && raw.Total == total1 + 1 && Math.Abs((scroller?.Offset.Y ?? 0) - y0) < 1,
+        $"auto import: a growing file's new line comes in too, scroll kept ({total1:N0} -> {raw.Total:N0})");
+    if (raw.Rows.FirstOrDefault(r => r.IsExpanded) is { } exp) Pump(raw.ToggleAsync(exp), 200);
+
+    // An open IP Addresses entry, on its raw lines, stays open.
+    var listFile = ips.ListPath;
+    IpList.Save(listFile, new[] { new IpEntry(someone) { Name = "Watched while importing", AddedUtc = DateTime.UtcNow } });
+    ips.Reload();
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    Pump(ms: 300);
+    var item = win.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == someone);
+    if (item is not null) ClickOn(item);
+    WaitFor(() => ips.Detail?.RawLog?.Total is > 0);
+    if (Shown("LinesTab") is Button linesTab) ClickOn(linesTab);
+    Pump(ms: 400);
+    var detail = ips.Detail;
+    long entryLines = detail?.RawLog?.Total ?? 0;
+    before = vm.AutoImports;
+    lines0 = Lines();
+    // After its watermark (generated lines can be stamped a little ahead of the clock).
+    WaitFor(() => ips.SeenUpTo(someone) is not null);
+    var stamp = ips.SeenUpTo(someone) is { } mark && mark >= DateTime.UtcNow ? mark.AddSeconds(2) : DateTime.UtcNow;
+    GrowLog(new[] { (someone, stamp) }, appendTo: file);
+    came = WaitImport(before, lines0);
+    WaitFor(() => ips.Detail?.RawLog?.Total > entryLines, 5000);
+    Check(came && ips.Detail == detail && detail is { ShowLines: true } && ips.Selected?.Entry.Address == someone
+          && detail.RawLog?.Total == entryLines + 1 && vm.IsIpAddresses,
+        $"auto import: an open entry stays open on its raw lines, and its new line shows ({entryLines} -> {detail?.RawLog?.Total})");
+    WaitFor(() => ips.HasAlerts, 3000);
+    Check(ips.AlertAddresses.Contains(someone), "auto import: an automatic import runs the watch alerts too: " + ips.AlertText);
+    vm.IpAddresses.DismissAlertsCommand.Execute(null);
+
+    // Log sources says how it went.
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    Pump(ms: 300);
+    Check(row.StatusText.Contains("1 new line") && !row.HasError, "auto import: Log sources shows the last import: " + row.StatusText);
+    Shot("63-auto-import");
+
+    // Cleared (a real click): nothing more comes in.
+    box = Shown("AutoImportBox") as CheckBox;
+    if (box is not null) ClickOn(box);
+    Pump(ms: 500);
+    before = vm.AutoImports;
+    lines0 = Lines();
+    GrowLog(new[] { (someone, DateTime.UtcNow) }, appendTo: file);
+    bool cameAnyway = WaitFor(() => vm.AutoImports > before, 5000);
+    Check(box?.IsChecked == false && !data.Store.GetAutoImport(row.Id) && !cameAnyway && Lines() == lines0,
+        "auto import: cleared, a new line waits for Import (nothing in 5 s)");
+
+    // Back as it was: that line imported by hand, the files gone (their lines stay).
+    Pump(vm.ImportAllCommand.ExecuteAsync(null), 300);
+    foreach (var f in grown) File.Delete(f);
+    File.Delete(listFile);
+    ips.Reload();
+    vm.IpAddresses.DismissAlertsCommand.Execute(null);
+    vm.DismissJobCommand.Execute(null);
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
 }
 
 // Milestone 2 screens, dark then light.

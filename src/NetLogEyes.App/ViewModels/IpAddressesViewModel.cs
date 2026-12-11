@@ -234,7 +234,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     // ---------------------------------------------------- refresh (14.9)
 
     /// <summary>The screen is shown or the range changed: the list's columns and New markers.</summary>
-    public async Task RefreshAsync(ScopeInfo info)
+    public async Task RefreshAsync(ScopeInfo info, bool keepPlace = false)
     {
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
         int version = ++_version;
@@ -259,7 +259,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
             }
             if (SortBy is not IpSort.Name and not IpSort.Address) Show();
         });
-        if (Detail is { } detail) await detail.RefreshAsync(info);
+        if (Detail is { } detail) await detail.RefreshAsync(info, keepPlace);
     }
 
     /// <summary>The columns couldn't be worked out (Core's IpSummaries isn't there yet).</summary>

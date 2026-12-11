@@ -109,7 +109,8 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnPageChanged(string value)
     {
         // Screens refresh when shown; ones changed while hidden catch up now.
-        if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion);
+        if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion, keepPlace: _keepPlace.Remove(value));
+        if (value == SourcesPage) foreach (var r in SourceRows) r.Tick();
         if (value == FiltersPage) FiltersScreen?.Shown();
     }
 
@@ -840,8 +841,25 @@ public sealed partial class MainViewModel : ObservableObject
         {
             LogSources.Clear();
             foreach (var s in list) LogSources.Add(s);
+            // The rows on screen are updated in place, so a reload after an
+            // automatic import doesn't redraw a box the user is about to click.
+            var keep = SourceRows.ToDictionary(r => r.Id);
+            if (list.Select(s => s.Id).SequenceEqual(SourceRows.Select(r => r.Id)))
+                foreach (var s in list) keep[s.Id].Update(s);
+            else
+            {
+                SourceRows.Clear();
+                foreach (var s in list)
+                {
+                    if (keep.TryGetValue(s.Id, out var row)) row.Update(s); else row = new SourceRow(this, s);
+                    SourceRows.Add(row);
+                }
+            }
         });
     }
+
+    /// <summary>The selected site's folders as shown on Log sources (with the automatic import box).</summary>
+    public ObservableCollection<SourceRow> SourceRows { get; } = new();
 
     /// <summary>
     /// Adds a folder of logs and imports it (REQUIREMENTS 5.3, 5.6). It goes
@@ -941,6 +959,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private async Task RemoveSourceAsync(SourceInfo source)
     {
+        Unwatch(source.Id);
         await _data.RunAsync(d => { d.Store.RemoveSource(source.Id); return 0; });
         await LoadSourcesAsync();
         Refresh();
@@ -1008,12 +1027,18 @@ public sealed partial class MainViewModel : ObservableObject
         // added since the last session (the command line, say) still counts.
         if (LogSources.Count > 0) await ImportAllAsync();
         else await CheckWatchAlertsAsync();
+        // Then the folders with automatic import on are watched (5.8.2).
+        if (!_shutdown.IsCancellationRequested) await StartWatchersAsync();
     }
 
     private readonly CancellationTokenSource _shutdown = new();
 
     /// <summary>The app is closing: stop a running recheck (it is redone next start).</summary>
-    public void Shutdown() => _shutdown.Cancel();
+    public void Shutdown()
+    {
+        _shutdown.Cancel();
+        StopWatchers();
+    }
 
     /// <summary>Cancelled when the app closes: long work (import, recheck, exports) stops.</summary>
     public CancellationToken ShutdownToken => _shutdown.Token;
@@ -1108,8 +1133,27 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(ZoneText));
         int version = ++_refreshVersion;
         _stale.Clear();
+        _keepPlace.Clear();
         foreach (var p in DataPages) if (p != Page) _stale.Add(p);
         _ = RefreshPageAsync(Page, version);
+    }
+
+    /// <summary>Pages to update, when next shown, without losing their place: only new lines came in.</summary>
+    private readonly HashSet<string> _keepPlace = new();
+
+    /// <summary>
+    /// New lines came in (automatic import): the same as Refresh, but each
+    /// screen keeps the user's place, filters and selection: the raw log its
+    /// page, scroll and open line, IP Addresses its open entry (5.8.5).
+    /// </summary>
+    public void RefreshKeepingPlace()
+    {
+        if (_starting) return;
+        int version = ++_refreshVersion;
+        // A page already waiting for a full refresh stays that way.
+        foreach (var p in DataPages)
+            if (p != Page && _stale.Add(p)) _keepPlace.Add(p);
+        _ = RefreshPageAsync(Page, version, keepPlace: true);
     }
 
     /// <summary>The current scope, resolved; null with no site or no data.</summary>
@@ -1123,7 +1167,7 @@ public sealed partial class MainViewModel : ObservableObject
         return RefreshPageAsync(Page, ++_refreshVersion);
     }
 
-    private async Task RefreshPageAsync(string page, int version)
+    private async Task RefreshPageAsync(string page, int version, bool keepPlace = false)
     {
         if (page is SourcesPage or SettingsPage or FiltersPage) return;
         var inputs = CaptureScope();
@@ -1148,8 +1192,8 @@ public sealed partial class MainViewModel : ObservableObject
                     case PagesPage: await Pages.RefreshAsync(info); break;
                     case ErrorsPage: await Errors.RefreshAsync(info); break;
                     case BotsPage: await Bots.RefreshAsync(info); break;
-                    case IpAddressesPage: await IpAddresses.RefreshAsync(info); break;
-                    case RawLogPage: await RawLog.RefreshAsync(info, resetPage: true); break;
+                    case IpAddressesPage: await IpAddresses.RefreshAsync(info, keepPlace); break;
+                    case RawLogPage: await RawLog.RefreshAsync(info, resetPage: !keepPlace, keepPlace); break;
                 }
             }
         }

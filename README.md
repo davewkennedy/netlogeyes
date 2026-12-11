@@ -32,6 +32,11 @@ never leave your computer.
   or delete them on the Filters screen. If an entry in a file can't be
   read, the rest still load, the app says which entry and why, and it
   leaves that file alone until you fix it.
+- **Import automatically**, per folder: while the app is open, new and
+  growing log files are read as the web server writes them (complete
+  lines only), and the screens catch up without losing your place,
+  filters or open line. Log sources shows each folder's last import
+  and any problem.
 - Exclude your own addresses so your visits never count; pick yours from
   the most recent visitors, with no network lookup.
 - **Audience**: visits by hour and weekday, new against returning
