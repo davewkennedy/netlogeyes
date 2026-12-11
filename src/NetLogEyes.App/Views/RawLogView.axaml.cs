@@ -31,6 +31,27 @@ public partial class RawLogView : UserControl
                 QueryText.CaretIndex = q.Caret;
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+        // New lines came in (5.8.5): the lines are redrawn, the scroll stays.
+        DataContextChanged += (_, _) =>
+        {
+            if (_watched is { } old) { old.RowsReplacing -= NoteScroll; old.RowsReplaced -= PutScrollBack; }
+            _watched = Vm;
+            if (_watched is { } now) { now.RowsReplacing += NoteScroll; now.RowsReplaced += PutScrollBack; }
+        };
+    }
+
+    private RawLogViewModel? _watched;
+    private Vector? _keptScroll;
+
+    private void NoteScroll() => _keptScroll = LinesScroller.Offset;
+
+    private void PutScrollBack()
+    {
+        if (_keptScroll is not { } kept) return;
+        _keptScroll = null;
+        LinesScroller.Offset = kept;
+        // Again once the new lines are laid out (until then the extent may be short).
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => LinesScroller.Offset = kept, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>The query box's keys: suggestions first, then Enter applies, Up and Down recall (10.10.7).</summary>

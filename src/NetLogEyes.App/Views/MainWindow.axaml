@@ -296,7 +296,7 @@
       <StackPanel Margin="24,18" Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
         <TextBlock Text="Log sources" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
         <TextBlock Classes="muted" TextWrapping="Wrap"
-                   Text="NetLogEyes reads IIS log files (u_ex*.log) from folders you choose. It only reads them; it never changes or moves them. New lines are picked up each time the app starts or when you press Import."/>
+                   Text="NetLogEyes reads IIS log files (u_ex*.log) from folders you choose. It only reads them; it never changes or moves them. New lines are picked up each time the app starts, when you press Import, or, for a folder with Import automatically ticked, as soon as they are written."/>
 
         <Border Classes="panel">
           <StackPanel Spacing="10">
@@ -312,23 +312,34 @@
               </ComboBox>
             </StackPanel>
             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding SiteHint}"/>
-            <ItemsControl ItemsSource="{Binding LogSources}">
+            <ItemsControl x:Name="SourceList" ItemsSource="{Binding SourceRows}">
               <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="core:SourceInfo">
+                <DataTemplate DataType="vm:SourceRow">
                   <Border Classes="row" Padding="6,4" CornerRadius="4">
                     <Grid ColumnDefinitions="*,Auto,Auto">
                       <StackPanel>
                         <TextBlock Text="{Binding Path, Converter={x:Static vm:Converters.ShortPath}}" Foreground="{DynamicResource TextBrush}"
                                    ToolTip.Tip="{Binding Path}"/>
                         <TextBlock Classes="muted" FontSize="11">
-                          <Run Text="{Binding Files, StringFormat='{}{0:N0} files'}"/>
+                          <Run Text="{Binding Info.Files, StringFormat='{}{0:N0} files'}"/>
                           <Run Text=" · "/>
-                          <Run Text="{Binding Lines, StringFormat='{}{0:N0} lines'}"/>
+                          <Run Text="{Binding Info.Lines, StringFormat='{}{0:N0} lines'}"/>
+                          <Run Text=" · "/>
+                          <Run Text="{Binding StatusText}"/>
                         </TextBlock>
+                        <!-- 5.8.6: what went wrong last time (a missing folder, a locked file). -->
+                        <TextBlock Text="{Binding ErrorText}" FontSize="11" Foreground="{DynamicResource WarnFgBrush}"
+                                   TextWrapping="Wrap" IsVisible="{Binding HasError}"/>
                       </StackPanel>
+                      <!-- 5.8.1: new lines are read while the app is open, without a click. -->
+                      <CheckBox Grid.Column="1" x:Name="AutoImportBox" IsChecked="{Binding AutoImport}" VerticalAlignment="Center"
+                                Margin="8,0,0,0"
+                                ToolTip.Tip="While the app is open, read new and growing log files in this folder as they are written">
+                        <TextBlock Text="Import automatically"/>
+                      </CheckBox>
                       <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
                               Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveSourceCommand}"
-                              CommandParameter="{Binding}"
+                              CommandParameter="{Binding Info}"
                               ToolTip.Tip="Forget this folder and its imported lines. The log files themselves are not touched."/>
                     </Grid>
                   </Border>
