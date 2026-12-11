@@ -7,6 +7,14 @@
   <!-- Raw log (REQUIREMENTS 10): docs/concept-mockups/png/06-raw-log.png, 06b-raw-log-filter.png -->
 
   <UserControl.Styles>
+    <!-- Column resize grip: a faint line, brighter under the pointer -->
+    <Style Selector="Thumb.colgrip /template/ Border.gripline">
+      <Setter Property="Background" Value="{DynamicResource LineBrush}"/>
+    </Style>
+    <Style Selector="Thumb.colgrip:pointerover /template/ Border.gripline">
+      <Setter Property="Background" Value="{DynamicResource AccBrush}"/>
+      <Setter Property="Width" Value="2"/>
+    </Style>
     <Style Selector="Border.rawrow">
       <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
       <Setter Property="BorderThickness" Value="0,1,0,0"/>
@@ -235,7 +243,8 @@
               </ItemsControl.ItemsPanel>
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="vm:RawColumnVM">
-                  <Button Classes="colhead" Width="{Binding Width}" Command="{Binding OpenCommand}" Click="Header_Click"
+                  <Panel Width="{Binding Width}">
+                  <Button Classes="colhead" Command="{Binding OpenCommand}" Click="Header_Click" HorizontalAlignment="Stretch"
                           HorizontalContentAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightIfTrue}}"
                           ToolTip.Tip="Sort or filter by this column">
                     <Button.Flyout>
@@ -254,6 +263,19 @@
                             Data="M0,0 L10,0 L6,5 L6,10 L4,9 L4,5 Z"/>
                     </StackPanel>
                   </Button>
+                  <!-- Drag the right edge to resize; double-click it to fit the column to its text. -->
+                  <Thumb Classes="colgrip" HorizontalAlignment="Right" Width="7" Cursor="SizeWestEast"
+                         DragDelta="Grip_DragDelta" DoubleTapped="Grip_DoubleTapped"
+                         ToolTip.Tip="Drag to resize; double-click to fit">
+                    <Thumb.Template>
+                      <ControlTemplate>
+                        <Border Background="Transparent">
+                          <Border Classes="gripline" Width="1" HorizontalAlignment="Right" Margin="0,6"/>
+                        </Border>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                  </Panel>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -275,7 +297,7 @@
                           </ItemsControl.ItemsPanel>
                           <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="vm:RawCellVM">
-                              <TextBlock Classes="cell" Width="{Binding Width}" Text="{Binding Text}"
+                              <TextBlock Classes="cell" Width="{Binding Column.Width}" Text="{Binding Text}"
                                          Classes.mono="{Binding Mono}" Background="Transparent"
                                          Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
                                          Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
