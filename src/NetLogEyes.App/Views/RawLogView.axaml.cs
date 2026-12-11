@@ -99,7 +99,12 @@ public partial class RawLogView : UserControl
     }
 
     /// <summary>Sort, OK and the like close the heading menu.</summary>
-    private void CloseMenu_Click(object? sender, RoutedEventArgs e) => _openHeading?.Flyout?.Hide();
+    // Click runs before the button's Command. Hiding the flyout here at once
+    // detached the menu before its command ran, so sort, OK and Clear did
+    // nothing when clicked (Shots called the commands directly). Close it
+    // after the command has run.
+    private void CloseMenu_Click(object? sender, RoutedEventArgs e) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _openHeading?.Flyout?.Hide());
 
     /// <summary>
     /// Click a line: expand or collapse it (REQUIREMENTS 10.7). Here a click
