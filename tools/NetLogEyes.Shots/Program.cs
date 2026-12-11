@@ -117,6 +117,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_QUERY") is not null)   // the q
     Console.WriteLine(failures == 0 ? "QUERY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_NARROW") is not null)   // an IP entry's narrowing checks alone
+{
+    NarrowChecks();
+    Console.WriteLine(failures == 0 ? "NARROW CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_AUTO") is not null)   // the automatic import checks alone
 {
     AutoImportChecks();
@@ -1691,7 +1697,9 @@ void IpChecks()
     Shot("50-ip-address-range");
     var addMember = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.IsEffectivelyVisible && b.Classes.Contains("memberadd"));
     var memberIp = (addMember?.DataContext as IpMemberItem)?.Member.Ip;
-    addMember?.BringIntoView();
+    // Well into view: at the very bottom edge a click can miss it.
+    addMember?.BringIntoView(new Rect(0, 0, addMember.Bounds.Width, addMember.Bounds.Height + 120));
+    vm.DismissJobCommand.Execute(null);   // the job toast can sit over a button at the bottom
     Pump(ms: 300);
     if (addMember is not null) ClickOn(addMember);
     Check(ips.Editing && memberIp is not null && ips.DraftAddress == memberIp, "Add on a member starts a new entry with its address: " + memberIp);
@@ -2221,6 +2229,7 @@ void AlertChecks()
     vm.DismissJobCommand.Execute(null);
     Pump(vm.RefreshNowAsync(), 300);
     AutoImportChecks();
+    NarrowChecks();
 }
 
 // New log lines for the given addresses, in a new log file in the site's
@@ -2247,6 +2256,99 @@ string GrowLog(IEnumerable<(string Ip, DateTime Utc)> lines, string? appendTo = 
     var path = appendTo ?? Path.Combine(folder, $"u_ex{DateTime.UtcNow:yyMMdd}_shots{Guid.NewGuid():N}.log");
     if (appendTo is null) File.WriteAllText(path, text.ToString()); else File.AppendAllText(path, text.ToString());
     return path;
+}
+
+// An IP entry's overview narrows its own Raw lines, by real clicks: a page,
+// status or referring-site row puts a chip in the entry (not a session
+// filter), the Raw lines show only those, a second click or the chip's ✕
+// takes it away.
+void NarrowChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Border? RowOf(RankedPanel panel, int n) => panel.Rows.Count > n
+        ? win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == panel.Rows[n] && NetLogEyes.App.Controls.RowClick.GetEnabled(b) && b.IsEffectivelyVisible)
+        : null;
+    // Well into view and clear of the job toast: at the window's bottom edge a click can miss.
+    void ClickRow(Border row)
+    {
+        vm.DismissJobCommand.Execute(null);
+        row.BringIntoView(new Rect(0, -60, row.Bounds.Width, row.Bounds.Height + 180));
+        Pump(ms: 300);
+        ClickOn(row);
+    }
+    var ips = vm.IpAddresses;
+    vm.ClearAllFilters();
+    vm.PeopleOnly = false;
+    vm.MaskIps = false;
+    // An address with errors as well as pages: several statuses to click.
+    var scopeNow = vm.CaptureInfoAsync()!.GetAwaiter().GetResult()!.RawLog;
+    QueryScope Only(FilterField f, string v) => new()
+    {
+        SiteId = scopeNow.SiteId, FromUtc = scopeNow.FromUtc, ToUtc = scopeNow.ToUtc, ForRawLog = true, TimeZone = scopeNow.TimeZone,
+        Filters = new[] { new FilterDefinition { Field = f, Value = v, Action = FilterAction.ShowOnly } },
+    };
+    var busiest = data.RunAsync(d => d.RawLog.DistinctValues(Only(FilterField.Status, "404"), RawColumn.Ip)
+        .OrderByDescending(v => v.Count).Take(40).Select(v => v.Value)
+        .OrderByDescending(ip => Math.Min(d.Analytics.TopPages(Only(FilterField.Ip, ip), 12).Count,
+                                          d.Analytics.StatusBreakdown(Only(FilterField.Ip, ip)).Count))
+        .First()).GetAwaiter().GetResult();
+    var listFile = ips.ListPath;
+    IpList.Save(listFile, new[] { new IpEntry(busiest!) { Name = "Narrowing example", AddedUtc = DateTime.UtcNow } });
+    ips.Reload();
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    Pump(ms: 300);
+    var item = win.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == busiest);
+    if (item is not null) ClickOn(item);
+    WaitFor(() => ips.Detail is { } d && d.RawLog?.Total is > 0 && d.TopPages.Rows.Count > 1 && d.Statuses.Rows.Count > 1);
+    var detail = ips.Detail;
+    if (detail is null) { Check(false, "narrow: the entry opened"); return; }
+    if (Shown("OverviewTab") is Button overview) ClickOn(overview);
+    Pump(ms: 300);
+    long all = detail.RawLog!.Total ?? 0;
+    string chipsBefore = Chips();
+
+    // A page row.
+    var pageRow = RowOf(detail.TopPages, 1);
+    var page = detail.TopPages.Rows.Count > 1 ? detail.TopPages.Rows[1].Name : "";
+    if (pageRow is not null) ClickRow(pageRow);
+    WaitFor(() => detail.RawLog.Total < all);
+    Pump(ms: 300);
+    Check(detail.Narrow == (FilterField.Page, page) && detail.ShowLines && Shown("NarrowChip") is not null
+          && detail.RawLog.Rows.Count > 0 && detail.RawLog.Rows.All(r => r.Row.Page == page) && Chips() == chipsBefore,
+        $"narrow: a page row narrows the entry's Raw lines to {page} ({all:N0} -> {detail.RawLog.Total:N0}), a chip in the entry, no session filter: " + detail.NarrowText);
+    Shot("64-ip-entry-narrowed");
+
+    // A status row replaces it; the same row again takes it away.
+    if (Shown("OverviewTab") is Button o2) ClickOn(o2);
+    Pump(ms: 300);
+    var statusRow = RowOf(detail.Statuses, 1);
+    var status = detail.Statuses.Rows.Count > 1 ? detail.Statuses.Rows[1].Name : "";
+    if (statusRow is not null) ClickRow(statusRow);
+    WaitFor(() => detail.RawLog.Rows.Count > 0 && detail.RawLog.Rows.All(r => r.Row.Status.ToString() == status), 5000);
+    Pump(ms: 300);
+    Check(detail.Narrow == (FilterField.Status, status) && detail.RawLog.Rows.All(r => r.Row.Status.ToString() == status) && detail.NarrowText == "Status: " + status,
+        $"narrow: a status row replaces it ({detail.NarrowText}, {detail.RawLog.Total:N0} lines)");
+    if (Shown("OverviewTab") is Button o3) ClickOn(o3);
+    Pump(ms: 300);
+    statusRow = RowOf(detail.Statuses, 1);
+    Check(statusRow?.Classes.Contains("selected") == true, "narrow: the narrowed row is marked in the overview");
+    if (statusRow is not null) ClickRow(statusRow);
+    WaitFor(() => detail.RawLog.Total == all, 5000);
+    Check(detail.Narrow is null && Shown("NarrowChip") is null && detail.RawLog.Total == all,
+        "narrow: clicking the same row again shows all the entry's lines again");
+
+    // The chip's ✕.
+    if (RowOf(detail.TopPages, 0) is { } first) ClickRow(first);
+    WaitFor(() => detail.RawLog.Total < all, 5000);
+    if (Shown("NarrowClear") is Button clear) ClickOn(clear);
+    WaitFor(() => detail.RawLog.Total == all, 5000);
+    Check(detail.Narrow is null && Shown("NarrowChip") is null && detail.RawLog.Total == all && Chips() == chipsBefore,
+        "narrow: the chip's ✕ takes it away");
+
+    File.Delete(listFile);
+    ips.Reload();
+    vm.PeopleOnly = true;
+    Pump(vm.RefreshNowAsync(), 300);
 }
 
 // Automatic import (REQUIREMENTS 5.8), by real clicks: ticking "Import
