@@ -250,7 +250,7 @@
             <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding Unit}"/>
             <TextBlock Classes="h" Text="{Binding Title}"/>
           </DockPanel>
-          <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding EmptyText}"
+          <TextBlock DockPanel.Dock="Top" Classes="muted" Text="{Binding EmptyText}" TextWrapping="Wrap"
                      IsVisible="{Binding IsEmpty}"/>
           <ItemsControl ItemsSource="{Binding Rows}">
             <ItemsControl.ItemTemplate>

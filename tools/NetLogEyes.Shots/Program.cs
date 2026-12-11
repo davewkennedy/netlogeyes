@@ -1078,6 +1078,68 @@ void RealInputChecks()
           && settings.RawColumns?.Any(k => k.Contains('@')) != true,
         "Back to the default columns resets the widths too");
     CloseMenus();
+    PagesChecks();
+}
+
+// Pages & referrers: the panels fill, a click on a page shows it close up,
+// a right-click goes to its lines, and the PDF offers the screen's lists.
+void PagesChecks()
+{
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 300);
+    var pagesNav = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Pages & referrers");
+    if (pagesNav is not null) ClickOn(pagesNav);
+    Pump(vm.RefreshNowAsync(), 500);
+    var pg = vm.Pages;
+    Check(vm.IsPages && pg.TopPages.Rows.Count > 0 && pg.ExitPages.Rows.Count > 0 && pg.LandingPages.Rows.Count > 0
+          && pg.ReferringSites.Rows.Count > 0 && pg.ReferrerUrls.Rows.Count > 0 && !pg.HasDetail,
+        $"Pages & referrers fills its panels (pages {pg.TopPages.Rows.Count}, exits {pg.ExitPages.Rows.Count}, sites {pg.ReferringSites.Rows.Count}, referring pages {pg.ReferrerUrls.Rows.Count})");
+    Check(pg.SearchTerms.Rows.Count > 0 || pg.SearchTerms.EmptyText.Contains("no longer pass on"),
+        $"search terms: {pg.SearchTerms.Rows.Count} (\"{pg.SearchTerms.Rows.FirstOrDefault()?.Name}\") or the friendly note");
+    Shot("42-pages-referrers");
+
+    // A real click on a top page: Show only, and the close-up appears.
+    var topRow = pg.TopPages.Rows.FirstOrDefault(r => r.Name.StartsWith("/projects")) ?? pg.TopPages.Rows.FirstOrDefault();
+    var topBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == topRow && b.Classes.Contains("row"));
+    if (topBorder is not null) ClickOn(topBorder);
+    WaitFor(() => pg.HasDetail && !pg.DetailLoading, 5000);
+    Pump(ms: 300);
+    Check(topRow is not null && pg.DetailPage == topRow.Name && pg.DetailViews != "" && pg.DetailViews != "0"
+          && pg.DetailStatuses.Rows.Count > 0 && pg.DetailReferrers.Rows.Count > 0,
+        $"a click on a page shows it close up: {pg.DetailPage}, {pg.DetailViews} views, {pg.DetailVisitors} visitors, statuses {string.Join(",", pg.DetailStatuses.Rows.Select(r => r.Name))}");
+    Shot("43-pages-close-up");
+
+    // Right-click a referring site, See its lines: the raw log, only that site.
+    var site = pg.ReferringSites.Rows.FirstOrDefault();
+    var siteBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.DataContext == site && b.Classes.Contains("row"));
+    if (siteBorder is not null) ClickOn(siteBorder, MouseButton.Right);
+    var see = InPopup<MenuItem>(m => m.Header is string h && h.StartsWith("See its lines"));
+    if (see is not null) ClickOn(see);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(see is not null && vm.IsRawLog && vm.Filters.Any(c => c.Filter.Field == FilterField.ReferrerHost && c.Filter.Value == site?.Name),
+        $"right-click a referring site, See its lines: the raw log shows only it: {Chips()}");
+    CloseMenus();
+
+    // The PDF dialog on this screen ticks its lists, and they export.
+    vm.ClearAllFilters();
+    Page(() => vm.ShowPagesCommand.Execute(null));
+    Pump(vm.RefreshNowAsync(), 300);
+    vm.OpenPdfCommand.Execute(null);
+    var ticked = vm.Pdf.AllPanels.Where(p => p.Selected).Select(p => p.Title).ToList();
+    Check(vm.Pdf.IsOpen && ticked.Contains("Exit pages") && ticked.Contains("Search terms") && ticked.Contains("Top pages")
+          && !ticked.Contains("Browsers"),
+        $"Export PDF on Pages & referrers ticks its lists: {string.Join(", ", ticked)}");
+    var oldSave = vm.PickSavePath;
+    var pdfDir = Path.Combine(Path.GetTempPath(), "nle-shots-pages-" + Guid.NewGuid().ToString("N")[..8]);
+    Directory.CreateDirectory(pdfDir);
+    vm.PickSavePath = (_, _, _) => Task.FromResult<string?>(Path.Combine(pdfDir, "pages.pdf"));
+    Pump(vm.Pdf.SaveCommand.ExecuteAsync(null), 300);
+    var rep = vm.Pdf.LastReport;
+    Check(rep is not null && rep.Panels.Any(p => p.Title.StartsWith("Exit pages") && p.TableRows?.Count > 0),
+        $"the Pages & referrers PDF has its panels: {string.Join(", ", rep?.Panels.Select(p => p.Title) ?? Array.Empty<string>())}");
+    vm.PickSavePath = oldSave;
+    try { Directory.Delete(pdfDir, true); } catch (IOException) { }
+    vm.Pdf.IsOpen = false;
 }
 
 // Milestone 2 screens, dark then light.

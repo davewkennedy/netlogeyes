@@ -64,7 +64,7 @@ public interface IFilterableRow
 public sealed partial class RankedRow : ObservableObject, IFilterableRow
 {
     public RankedRow(string name, long count, long max, FilterField? field,
-        MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null)
+        MainViewModel main, long total = 0, int index = 0, MenuChoice? extra = null, bool seeLines = false)
     {
         Name = name;
         Shown = main.Display(field, name);
@@ -74,6 +74,7 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
         Index = index;
         Field = field;
         Filter = field is { } f ? main.Row((f, name)) : RowFilter.None;
+        if (seeLines) Filter = Filter.WithSeeLines(main);
         if (extra is not null) Filter = Filter.With(extra);
     }
 
@@ -101,11 +102,13 @@ public sealed partial class RankedRow : ObservableObject, IFilterableRow
 /// <summary>A titled list of ranked rows.</summary>
 public sealed partial class RankedPanel : ObservableObject
 {
-    public RankedPanel(string title, string unit, bool percent = false)
+    public RankedPanel(string title, string unit, bool percent = false, bool seeLines = false, string? emptyText = null)
     {
         Title = title;
         Unit = unit;
         Percent = percent;
+        SeeLines = seeLines;
+        _emptyText = emptyText ?? "Nothing in this range.";
     }
 
     public string Title { get; }
@@ -114,8 +117,13 @@ public sealed partial class RankedPanel : ObservableObject
     public bool Percent { get; }
     [ObservableProperty] private IReadOnlyList<RankedRow> _rows = Array.Empty<RankedRow>();
     [ObservableProperty] private bool _unavailable;
+    /// <summary>Not filled yet: the panel says "Loading..." until its first Set.</summary>
+    [ObservableProperty] private bool _loading = true;
+    private readonly string _emptyText;
+    /// <summary>Rows offer "See its lines in the raw log" first in their menu.</summary>
+    public bool SeeLines { get; }
     public bool IsEmpty => Rows.Count == 0;
-    public string EmptyText => Unavailable ? Panel.NotAvailable : "Nothing in this range.";
+    public string EmptyText => Loading ? "Loading..." : Unavailable ? Panel.NotAvailable : _emptyText;
     /// <summary>The raw counts, for a split bar.</summary>
     public IReadOnlyList<long> Counts => Rows.Select(r => r.Count).ToList();
 
@@ -126,6 +134,7 @@ public sealed partial class RankedPanel : ObservableObject
     }
 
     partial void OnUnavailableChanged(bool value) => OnPropertyChanged(nameof(EmptyText));
+    partial void OnLoadingChanged(bool value) => OnPropertyChanged(nameof(EmptyText));
 
     /// <summary>Fills the panel. Null items = the query isn't available yet.</summary>
     public void Set(IReadOnlyList<Ranked>? items, FilterField? field, MainViewModel main, long total = 0)
@@ -136,7 +145,8 @@ public sealed partial class RankedPanel : ObservableObject
         if (Percent && total <= 0) total = items.Sum(i => i.Count);
         var all = items;
         var copy = new MenuChoice("Copy this table as CSV", new AsyncRelayCommand(() => CopyCsvAsync(all, main)));
-        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n, copy)).ToList();
+        Rows = items.Select((i, n) => new RankedRow(i.Name, i.Count, max, field, main, Percent ? total : 0, n, copy, SeeLines && field is not null)).ToList();
+        Loading = false;
     }
 
     /// <summary>The panel as CSV (Name,Count) on the clipboard (12.8).</summary>

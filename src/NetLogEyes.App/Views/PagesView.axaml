@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.PagesView"
+             x:DataType="vm:PagesViewModel">
+  <!-- Pages and referrers: the sidebar screen of concept mockup 01 -->
+  <ScrollViewer Padding="0,0,0,20">
+    <StackPanel Spacing="12">
+
+      <!-- One page close up: shown when exactly one page is shown only -->
+      <Border Classes="panel" IsVisible="{Binding !HasDetail}">
+        <TextBlock Classes="muted" TextWrapping="Wrap"
+                   Text="Click a page in any list to show only it and see it close up here: how it is reached and how it answers."/>
+      </Border>
+      <Border Classes="panel" IsVisible="{Binding HasDetail}">
+        <StackPanel Spacing="10">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" Text="Loading..." IsVisible="{Binding DetailLoading}"/>
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <TextBlock Classes="h" Margin="0" Text="Page close up"/>
+              <TextBlock Classes="td mono" FontWeight="SemiBold" Text="{Binding DetailTitle}" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </DockPanel>
+          <Grid ColumnDefinitions="*,12,*,12,*">
+            <StackPanel Spacing="2">
+              <TextBlock Classes="muted" Text="Page views"/>
+              <TextBlock Classes="kpi" Text="{Binding DetailViews}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="2">
+              <TextBlock Classes="muted" Text="Requests (errors too)"/>
+              <TextBlock Classes="kpi" Text="{Binding DetailRequests}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="4" Spacing="2">
+              <TextBlock Classes="muted" Text="Visitors"/>
+              <TextBlock Classes="kpi" Text="{Binding DetailVisitors}"/>
+            </StackPanel>
+          </Grid>
+          <Grid ColumnDefinitions="2*,12,*">
+            <ContentControl Content="{Binding DetailReferrers}"/>
+            <ContentControl Grid.Column="2" Content="{Binding DetailStatuses}"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Grid ColumnDefinitions="*,12,*,12,*" RowDefinitions="Auto,12,Auto">
+        <ContentControl Grid.Column="0" Grid.RowSpan="3" Content="{Binding TopPages}"/>
+        <ContentControl Grid.Column="2" Content="{Binding ReferringSites}"/>
+        <ContentControl Grid.Column="4" Content="{Binding ReferrerUrls}"/>
+        <ContentControl Grid.Column="2" Grid.Row="2" Content="{Binding LandingPages}"/>
+        <StackPanel Grid.Column="4" Grid.Row="2" Spacing="12">
+          <ContentControl Content="{Binding ExitPages}"/>
+          <ContentControl Content="{Binding SearchTerms}"/>
+        </StackPanel>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
