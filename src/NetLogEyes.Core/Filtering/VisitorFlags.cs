@@ -99,6 +99,17 @@ public sealed class FlagFile
     /// </summary>
     public IReadOnlyList<VisitorFlag> Load() => Exists ? Read(Path) : Array.Empty<VisitorFlag>();
 
+    /// <summary>
+    /// The user's flags, to show, change or export. A file that has gone
+    /// missing (moved, deleted) isn't "no flags": the database's copy
+    /// stands in, or the next change would wipe every other flag.
+    /// </summary>
+    public IReadOnlyList<VisitorFlag> LoadOr(Storage.LogStore store)
+    {
+        var flags = Load();
+        return Exists ? flags : store.Flags();
+    }
+
     /// <summary>Replaces the file in one step, so a crash can't leave half of it.</summary>
     public void Save(IReadOnlyList<VisitorFlag> flags) => Write(Path, flags);
 

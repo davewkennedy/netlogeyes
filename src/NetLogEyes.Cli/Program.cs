@@ -21,7 +21,8 @@ static class Cli
         netlogeyes recheck [--force] [--db path]
             Re-apply the current bot and page rules to imported data.
         netlogeyes signatures <nuclei-templates.zip> <out.json.gz> [--date yyyy-mm-dd]
-            Make the CVE signature file from a download of the Nuclei templates.
+            Make the CVE signature file from a download of the Nuclei templates,
+            or from an earlier signature file (.json.gz), by today's rules.
         """;
 
     public static int Run(string[] args)
@@ -64,6 +65,16 @@ static class Cli
         if (pos.Count < 2) return Fail("signatures needs the zip and the file to write.");
         var taken = Get(o, "date") is { } d
             ? DateOnly.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture) : DateOnly.FromDateTime(DateTime.UtcNow);
+        if (pos[0].EndsWith(".json.gz", StringComparison.OrdinalIgnoreCase))
+        {
+            SignatureSet old;
+            using (var f = File.OpenRead(pos[0])) old = CveSignatures.Read(f);
+            var kept = NucleiDistiller.Sift(old);
+            using (var f = File.Create(pos[1])) CveSignatures.Write(kept, f);
+            Console.WriteLine($"Signatures: {old.Signatures.Count:N0}, kept: {kept.Signatures.Count:N0}, "
+                + $"for {kept.Signatures.SelectMany(s => s.Cves).Distinct().Count():N0} CVEs");
+            return 0;
+        }
         using var zip = File.OpenRead(pos[0]);
         var (signatures, counts) = NucleiDistiller.Distill(zip);
         using (var f = File.Create(pos[1])) CveSignatures.Write(new SignatureSet(taken, signatures), f);

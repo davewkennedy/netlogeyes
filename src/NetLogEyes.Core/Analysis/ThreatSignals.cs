@@ -33,7 +33,7 @@ public static class ThreatSignals
     /// again for every stored URL and query string. Tracked in meta
     /// "threat_rules".
     /// </summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>What the column's heading and the query help say about it.</summary>
     public const string Explanation =
@@ -77,8 +77,11 @@ public static class ThreatSignals
         (PathTraversal, Rx("\u0000")),
 
         // ---- Command injection --------------------------------------------
-        // A shell metacharacter immediately followed by a known command.
-        (CommandInjection, Rx(@"[;|&`$]\s*\(?\s*(cat|ls|id|whoami|wget|curl|nc|netcat|bash|sh|zsh|cmd|powershell|pwsh|ping|nslookup|uname|rm|chmod|busybox|certutil|nslookup)\b")),
+        // A shell metacharacter immediately followed by a known command. Not
+        // a parameter with that name: "?page=2&id=7" is an ordinary link.
+        (CommandInjection, Rx(@"[;|&`$]\s*\(?\s*(cat|ls|id|whoami|wget|curl|nc|netcat|bash|sh|zsh|cmd|powershell|pwsh|ping|nslookup|uname|rm|chmod|busybox|certutil)\b(?!\s*=)")),
+        // A command given to a web shell: ?cmd=whoami.
+        (CommandInjection, Rx(@"(^|[?&])(cmd|command|exec|execute)=\s*(cat|ls|id|whoami|wget|curl|nc|netcat|bash|sh|zsh|cmd|powershell|pwsh|ping|nslookup|uname|rm|chmod|busybox|certutil|ipconfig|ifconfig|dir|net|echo|type)(\s|&|;|\||$)")),
         // $(...) or `...` command substitution with content.
         (CommandInjection, Rx(@"\$\(\s*\w|`[^`]*\w[^`]*`")),
         // Windows living-off-the-land invocations.

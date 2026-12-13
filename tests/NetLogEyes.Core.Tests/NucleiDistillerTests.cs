@@ -39,25 +39,25 @@ public class NucleiDistillerTests
     [Fact]
     public void A_path_template_gives_its_path_and_query()
     {
-        var s = Assert.Single(Distill(Template("CVE-2020-0001", Path("{{BaseURL}}/Made/Up/Export.php?file=secret-report"), "critical")));
-        Assert.Equal(("CVE-2020-0001", "Made-up Product - Made-up Flaw", "Critical", "", "/made/up/export.php", "file=secret-report"),
+        var s = Assert.Single(Distill(Template("CVE-2020-0001", Path("{{BaseURL}}/Made/Up/Export.php?file=../secret-report"), "critical")));
+        Assert.Equal(("CVE-2020-0001", "Made-up Product - Made-up Flaw", "Critical", "", "/made/up/export.php", "file=../secret-report"),
             (s.TemplateId, s.Name, s.Severity, s.Method, s.Path, s.Query));
         Assert.Equal(new[] { "CVE-2020-0001" }, s.Cves);
     }
 
     [Fact]
-    public void A_raw_template_gives_its_request_line_and_keeps_POST()
+    public void A_raw_template_gives_its_request_line()
     {
-        var raw = "  - raw:\n      - |\n        @timeout: 20s\n        POST /made/up/save.cgi HTTP/1.1\n        Host: {{Hostname}}\n\n        a=GET /other HTTP/1.1\n";
+        var raw = "  - raw:\n      - |\n        @timeout: 20s\n        POST /made/up/save.cgi?to=../up.php HTTP/1.1\n        Host: {{Hostname}}\n\n        a=GET /other HTTP/1.1\n";
         var s = Assert.Single(Distill(Template("CVE-2020-0001", raw)));
-        Assert.Equal(("POST", "/made/up/save.cgi", (string?)null), (s.Method, s.Path, s.Query));
+        Assert.Equal(("", "/made/up/save.cgi", "to=../up.php"), (s.Method, s.Path, s.Query!));
     }
 
     [Fact]
     public void Values_in_the_template_are_filled_in_and_the_rest_is_any_text()
     {
-        var http = Path("{{BaseURL}}/made/{{part}}/export.php?id={{randstr}}&do=run-command") + "    payloads:\n      part:\n        - upper\n        - lower\n";
-        Assert.Equal(new[] { ("/made/lower/export.php", "id=*&do=run-command"), ("/made/upper/export.php", "id=*&do=run-command") },
+        var http = Path("{{BaseURL}}/made/{{part}}/export.php?id={{randstr}}&do=|run-command") + "    payloads:\n      part:\n        - upper\n        - lower\n";
+        Assert.Equal(new[] { ("/made/lower/export.php", "id=*&do=|run-command"), ("/made/upper/export.php", "id=*&do=|run-command") },
             Distill(Template("CVE-2020-0001", http)).Select(s => (s.Path, s.Query!)));
     }
 
@@ -75,6 +75,11 @@ public class NucleiDistillerTests
     [InlineData("/wp-content/plugins/made-up/readme.txt")]
     [InlineData("/wp-content/plugins/made-up/assets/script.js")]
     [InlineData("/index.php?id=12345678901")]
+    // Some product's own page, which its users ask for too
+    [InlineData("/made/up/export.php")]
+    [InlineData("/made/up/export.php?report=GetCapabilities")]
+    [InlineData("/index.php?rest_route=/wp/v2/pages&per_page=100")]
+    [InlineData("/made-up-home-page.php")]
     // Nearly anything would match
     [InlineData("/{{randstr}}")]
     [InlineData("/wp-content/themes/{{theme}}/{{file}}.php")]
@@ -87,13 +92,18 @@ public class NucleiDistillerTests
     [InlineData("/?x=../../../../etc/passwd")]
     [InlineData("/wp-admin/admin-ajax.php?action=show&img=../../../../etc/passwd")]
     [InlineData("/icons/.%2e/%2e%2e/%2e%2e/etc/passwd")]
+    [InlineData("/made/up/list.php?id=4%27")]
+    [InlineData("/made/up/export.php?name=%22%3e%3csvg")]
+    [InlineData("/vendor/made-up/eval-stdin.php")]
+    [InlineData("/wp-content/made-up/debug.log")]
+    [InlineData("/made-up/WEB-INF/classes/app.xml")]
     public void An_attack_in_the_address_is_kept_whatever_the_page(string target) =>
         Assert.Equal("", Assert.Single(Distill(Template("CVE-2020-0001", Path("{{BaseURL}}" + target)))).Method);
 
     [Fact]
     public void A_request_many_CVEs_share_is_left_out()
     {
-        string T(int i) => Template($"CVE-2020-000{i}", Path("{{BaseURL}}/shared/made/up.php"));
+        string T(int i) => Template($"CVE-2020-000{i}", Path("{{BaseURL}}/shared/made/up.php?x=../../a"));
         Assert.Equal(4, Distill(T(1), T(2), T(3), T(4)).Count);
         Assert.Empty(Distill(T(1), T(2), T(3), T(4), T(5)));
     }
@@ -101,7 +111,7 @@ public class NucleiDistillerTests
     [Fact]
     public void Only_readable_http_templates_with_a_CVE_count()
     {
-        var good = Template("CVE-2020-0001", Path("{{BaseURL}}/made/up/export.php"));
+        var good = Template("CVE-2020-0001", Path("{{BaseURL}}/made/up/export.log"));
         var (signatures, counts) = NucleiDistiller.Distill(Zip(
             ("main/http/cves/a.yaml", good),
             ("main/network/b.yaml", good),
@@ -121,7 +131,8 @@ public class NucleiDistillerTests
         using var f = typeof(CveSignatures).Assembly.GetManifestResourceStream("cve-signatures.json.gz")!;
         Assert.InRange(f.Length, 50_000, 1_000_000);
         var set = CveSignatures.Read(f);
-        Assert.True(set.Signatures.Count > 2500);
+        Assert.True(set.Signatures.Count > 1500);
+        Assert.Equal(set.Signatures.Count, NucleiDistiller.Sift(set).Signatures.Count);   // made by today's rules
         var m = new CveMatcher(set.Signatures, "t");
         string Of(string method, string path, string? query = null) => CveMatcher.CveText(m.Match(method, path, query));
         Assert.Contains("CVE-2017-9841", Of("POST", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php"));
@@ -132,6 +143,91 @@ public class NucleiDistillerTests
             Assert.Equal("", Of("GET", page));
             Assert.Equal("", Of("POST", page, "page=2&q=garden+chairs"));
         }
+    }
+
+    // Requests that ordinary use of some product makes (Peggy's list).
+    private const string Ordinary = """
+        POST /autodiscover/autodiscover.xml   Outlook finding its Exchange mailbox
+        POST /contactus.php   contact form
+        POST /customer/account/createpost   Magento: sign up
+        POST /customer/account/createpost/   Magento: sign up, trailing slash
+        POST /customer/account/editpost   Magento: edit account
+        GET /_api/web/siteusers   SharePoint REST: site users
+        GET /ReportServer/Pages/ReportViewer.aspx   SSRS: opening a report
+        GET /ReportServer/Pages/ReportViewer.aspx?%2fSales%2fMonthly&rs:Command=Render   SSRS: opening a report
+        GET /index.php?rest_route=/wp/v2/pages&per_page=100   WordPress plain permalinks, page list
+        POST /index.php?option=com_users&task=user.register   Joomla: sign up
+        GET /tiki-index.php   Tiki home page
+        GET /tiki-index.php?page=HomePage   Tiki page
+        GET /userlogin.asp   ASP login page
+        GET /category_view.php   shop category page
+        GET /geoserver/ows?service=WFS&version=1.0.0&request=GetCapabilities   map client
+        POST /geoserver/wms   map client
+        GET /secure/ViewUserHover.jspa?username=sam   Jira: pointing at a name
+        GET /pages/createpage.action   Confluence: create page
+        GET /emby/users/public   Emby: login screen
+        POST /lib/ajax/service.php?sesskey=AbC123&info=core_course_get_enrolled_courses_by_timeline_classification   Moodle: dashboard
+        POST /api/v1/chart/data   Superset: each chart
+        POST /api/stripe/webhook   Stripe calling a site
+        POST /api/auth/sign-in/email   Better Auth: login
+        POST /api/query   generic API
+        POST /api/json   generic API
+        POST /api/echo   generic API
+        GET /   home
+        GET /index.php   home
+        GET /wp-login.php   WordPress
+        POST /xmlrpc.php   WordPress
+        GET /about.aspx   page
+        GET /blog/post-1   page
+        """;
+
+    [Fact]
+    public void No_signature_matches_ordinary_use_of_a_product()
+    {
+        var m = CveSignatures.Current;
+        var wrong = new List<string>();
+        foreach (var line in Ordinary.Split('\n').Select(l => l.TrimEnd('\r')))
+        {
+            var request = line.Split("   ")[0].Split(' ');
+            var target = request[1].Split('?', 2);
+            var found = CveMatcher.CveText(m.Match(request[0], target[0], target.Length > 1 ? target[1] : null));
+            if (found != "") wrong.Add(line + ": " + found);
+        }
+        Assert.Empty(wrong);
+    }
+
+    private sealed class Stalled : Stream
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return 0;
+        }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class StalledAnswer : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new Stalled()) });
+    }
+
+    [Fact]
+    public async Task A_download_that_stalls_gives_up()
+    {
+        using var http = new HttpClient(new StalledAnswer());
+        var refresh = CveSignatures.Refresh(http, TimeSpan.FromMilliseconds(200));
+        Assert.Same(refresh, await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromSeconds(20))));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => refresh);
     }
 
     [Fact]
@@ -162,7 +258,7 @@ public class NucleiDistillerTests
     public async Task A_download_that_is_no_use_leaves_the_signatures_alone()
     {
         var before = CveSignatures.Current;
-        var small = Zip(("main/http/a.yaml", Template("CVE-2020-0001", Path("{{BaseURL}}/made/up/export.php")))).ToArray();
+        var small = Zip(("main/http/a.yaml", Template("CVE-2020-0001", Path("{{BaseURL}}/made/up/export.log")))).ToArray();
         foreach (var (status, body, error) in new[]
                  {
                      (HttpStatusCode.NotFound, Array.Empty<byte>(), typeof(HttpRequestException)),

@@ -14,8 +14,9 @@ public sealed record DistillCounts(int CveTemplates, int Unreadable, int Kept, i
 /// Turns the Nuclei templates (github.com/projectdiscovery/nuclei-templates,
 /// MIT) into the few thousand signatures that can be matched from a log:
 /// the CVE templates' method, path and query string. What the templates
-/// check in the server's answer can't be seen in a log, so a request that
-/// ordinary traffic makes too is left out (REQUIREMENTS 10.13.3).
+/// check in the server's answer can't be seen in a log, nor can a request's
+/// body, so only an address that holds an attack itself, or names a file
+/// nobody asks for by accident, is kept (REQUIREMENTS 10.13.3).
 /// Nothing in the templates is run or unpacked to disk.
 /// </summary>
 public static class NucleiDistiller
@@ -176,59 +177,54 @@ public static class NucleiDistiller
 
         // An attack in the URL itself: telling whatever the page is.
         var plain = CveMatcher.Normalize(path);
-        bool payload = ThreatSignals.Of(target[..path.Length], query) is not null || plain.Contains("/../");
+        bool payload = ThreatSignals.Of(target[..path.Length], query) is not null || Attack(path) || query is not null && Attack(query);
         if (payload) return Letters(plain) + Letters(query ?? "") >= 10 ? ("", path, query) : null;
 
         if (prelude && method is "GET" or "HEAD") return null;
-        if (!Telling(plain, query, method)) return null;
-        // The address alone is telling, so any method is; a POST may be to
-        // a page that is ordinary to look at.
-        return (method is "GET" or "HEAD" ? "" : method, path, query);
+        // Or a file nobody asks for by accident, whatever the method.
+        return Artefact.IsMatch(plain) ? ("", path, query) : null;
     }
+
+    /// <summary>
+    /// Whether today's rules would keep the signature: a set made by older
+    /// rules is sifted with it (REQUIREMENTS 10.13.3).
+    /// </summary>
+    public static CveSignature? Sift(CveSignature s) =>
+        Signature(s.Method.Length == 0 ? "GET" : s.Method, s.Query is null ? s.Path : s.Path + "?" + s.Query, prelude: false) is { } kept
+            ? s with { Method = kept.Method, Path = kept.Path, Query = kept.Query } : null;
+
+    /// <summary>The signatures of a set that today's rules keep.</summary>
+    public static SignatureSet Sift(SignatureSet set) =>
+        set with { Signatures = set.Signatures.Select(Sift).OfType<CveSignature>().DistinctBy(s => (s.TemplateId, s.Method, s.Path, s.Query)).ToList() };
 
     private static int Letters(string s) => s.Count(char.IsLetterOrDigit);
 
-    // Pages every site, or every WordPress site, gets asked for. WordPress
-    // plugins' own pages, ajax actions and REST calls are how those plugins
-    // work, so without an attack in the URL they say nothing.
-    private static readonly Regex Common = new(
-        @"^/(wp-login\.php|xmlrpc\.php|wp-cron\.php|wp-comments-post\.php|wp-admin(/.*)?|wp-json(/.*)?|wp-content/uploads/.*"
-        + @"|administrator(/index\.php)?/?|user/(login|register)|users/(sign_in|login)|api/(v\d+/)?(login|auth|users?|version|status|health)/?)$",
+    // A working page of some product is never telling by itself, however
+    // rare the product: its own users ask for it too, and the attack was in
+    // the body or the headers, which a log doesn't hold. (Peggy, 12-12:
+    // Outlook's autodiscover, SharePoint's and SSRS's own pages.)
+    //
+    // Attack syntax that ThreatSignals leaves alone, because one such mark
+    // can turn up in an ordinary address. A signature is a whole published
+    // probe with the mark in it, so there it is enough.
+    private static readonly Regex AttackMark = new(
+        @"[<>`|]|\.\.[\\/]|[\\/]\.\.|\.\.;|[\u0000\r\n]|\$[({]|/etc/(passwd|shadow|hosts)|win\.ini"
+        + @"|\b(alert|prompt|confirm|print|md5|user|version|sleep|exec|execute|system|phpinfo|concat|char|eval)\s*\("
+        + @"|\bunion\b.*\bselect\b|\bonerror\s*=|\bonload\s*=|169\.254\.169\.254|\b(interact\.sh|oast\.(me|pro|fun|live|site|online))\b",
         RegexOptions.CultureInvariant);
 
-    // Last parts of a path that are ordinary on many products.
-    private static readonly Regex CommonEnd = new(
-        @"^(index|default|home|main|login|logon|signin|sign_in|logout|register|signup|auth|authenticate|session|sessions|token|dashboard|admin"
-        + @"|readme|changelog|license|version|status|info|about|help|search|upload|uploads|download|user|users|account|profile|settings"
-        + @"|config|api|graphql|favicon|robots|sitemap|security|health|ping|test)(\.[a-z0-9]{1,5})?$",
-        RegexOptions.CultureInvariant);
-
-    private static bool Telling(string path, string? query, string method)
+    private static bool Attack(string value)
     {
-        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        // Named parts: those with enough text of their own.
-        int named = parts.Count(p => Letters(p) >= 3);
-        if (named == 0) return false;
-        // What pages load by themselves (and so any visitor asks for).
-        if (UriTypes.Of(path) is UriTypes.Image or UriTypes.Style or UriTypes.Script or UriTypes.Font or UriTypes.Media) return false;
-
-        // A query that names the weak spot: admin-ajax.php?action=some_plugin_call.
-        bool tellingQuery = query is not null && query.Split('&').Any(p =>
-        {
-            int eq = p.IndexOf('=');
-            var value = eq < 0 ? "" : p[(eq + 1)..];
-            return Letters(value.Replace("*", "")) >= 8 && !Regex.IsMatch(value, @"^\d+$");
-        });
-        if (Common.IsMatch(path)) return false;
-        if (tellingQuery) return true;
-        var last = parts[^1];
-        // "*.php": any file of the folder, so the rest has to be named.
-        var name = Regex.Replace(last, @"\.[a-z0-9]{1,6}$", "");
-        if (name.Contains('*') && Letters(name) < 4 || Letters(last) < 3) return false;
-        if (CommonEnd.IsMatch(last) || last.Contains("sitemap")) return false;
-        bool file = Regex.IsMatch(last, @"\.[a-z0-9]{2,6}$");
-        return named >= 3 || named >= 2 && (file || method is not "GET") || file && Letters(last) >= 12;
+        var v = CveMatcher.Normalize(value);
+        return AttackMark.IsMatch(v) || v.Count(c => c == '\'') % 2 == 1 || v.Count(c => c == '"') % 2 == 1;
     }
+
+    // Files a server should never hand out, or that an attack leaves there.
+    private static readonly Regex Artefact = new(
+        @"/eval-stdin\.php$|/phpinfo\.php$|/\.(git|svn|env|aws|ssh|ht(access|passwd))(/|$)|/(web|meta)-inf/|/proc/self/"
+        + @"|/[^/]*[a-z0-9_-]{3}[^/]*\.(sql|log|bak|old|swp|ini|conf|cfg|properties|config|sqlite3?|pem|key|dump|backup)$"
+        + @"|/[^/]*(backup|passwd|dump)[^/]*\.(zip|gz|tgz|tar|7z|rar|txt|csv|json)$",
+        RegexOptions.CultureInvariant);
 
     // ---------- YAML ----------
 

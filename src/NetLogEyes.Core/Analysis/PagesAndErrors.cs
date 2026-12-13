@@ -22,7 +22,7 @@ public sealed record PageStats(
 /// <summary>Requests with one status code. Class is "2xx", "4xx"...; FromBots counts Likely and Known bots.</summary>
 public sealed record StatusCount(int Status, string Class, long Requests, long FromBots);
 
-/// <summary>Error requests on one local day, split by people (Person, Unsure) and bots.</summary>
+/// <summary>Error requests on one local day, split by people (Person) and bots (the other labels).</summary>
 public sealed record ErrorDay(DateOnly Day, long People4xx, long Bots4xx, long People5xx, long Bots5xx);
 
 /// <summary>A link on the site to a page that isn't there: the missing page and the page linking to it.</summary>

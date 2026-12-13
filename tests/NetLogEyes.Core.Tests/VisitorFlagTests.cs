@@ -161,6 +161,27 @@ public class VisitorFlagTests
     }
 
     [Fact]
+    public void A_missing_file_is_not_an_empty_one()
+    {
+        using var fx = StoredLabelTests.Make();
+        var file = new FlagFile(Path.Combine(Path.GetTempPath(), "nle-flags-" + Guid.NewGuid().ToString("N") + ".csv"));
+        var flags = new[]
+        {
+            new VisitorFlag("198.51.100.1", null, VisitorLabel.KnownBot), new VisitorFlag("198.51.100.2", "made up", VisitorLabel.Person),
+        };
+        fx.Store.SetFlags(flags);
+        Assert.Equal(2, file.LoadOr(fx.Store).Count);   // gone: the database's copy
+        try
+        {
+            file.Save(flags.Take(1).ToList());
+            Assert.Single(file.LoadOr(fx.Store));       // there: what it says
+            file.Save(Array.Empty<VisitorFlag>());
+            Assert.Empty(file.LoadOr(fx.Store));
+        }
+        finally { File.Delete(file.Path); }
+    }
+
+    [Fact]
     public void The_file_round_trips_every_agent()
     {
         var agents = new[]

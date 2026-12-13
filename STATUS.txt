@@ -4,6 +4,28 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Review fixes: flags, CVE, Threat (Hank, from Peggy's reviews) DONE 2026-12-13
+-----------------------------------------------------------------------------
+
+[fix]  Flags: with visitor-flags.csv missing while the app ran, the next
+       change lost every other flag. The database's copy now stands in, for
+       changes, import and export (FlagFile.LoadOr).
+[fix]  Flags: a busy database is reported; the problem shows at the top of
+       every screen; masking keeps the choices of an import and clears a
+       message that names an address; labels from an older version that the
+       file overrules are counted in a message.
+[fix]  CVE: ordinary pages of some products were labelled as CVE probes
+       (Outlook, SharePoint, SSRS...). Now the address itself has to hold
+       an attack or name a leaked file: 2,172 signatures, 1,775 CVEs.
+[fix]  CVE: a stalled download gives up after 5 minutes; a busy database is
+       reported; a set downloaded on the bundled one's date is kept.
+[fix]  Threat: "&id=7" counted as the command "id". Rules version 2, so
+       stored lines are worked out again at the next start.
+[open] Whether "Get the latest signatures" should go on downloading the
+       Nuclei zip, which Windows Defender has flagged: David's call.
+Judgement call: unticking Whole IP still removes the label from the rest of
+the address; the tooltip now says so.
+
 Resizable columns, back and forward (Hank)                   DONE 2026-12-12
 -----------------------------------------------------------------------------
 
@@ -25,9 +47,9 @@ CVE columns in the raw log (Hank)                            DONE 2026-12-12
        (cve, severity), CSV, expanded line (10.13). Schema 6 (cve_targets).
 [done] "netlogeyes signatures" makes the bundled file from a download of
        the templates; "Get the latest signatures" in Settings does the
-       same in the app. Of 4,707 CVE templates, 3,009 can be told from a
-       log (3,830 signatures); the others need the server's answer or a
-       request body, or ask for something ordinary traffic asks for too.
+       same in the app. Most CVE templates can't be told from a log: they
+       need the server's answer or a request body, or ask for something
+       ordinary traffic asks for too. Fewer are kept since 12-13, above.
 [fix]  The Threat column was empty in CSV exports.
 Judgement calls: WordPress admin, ajax and REST calls are left out unless
 the address itself holds an attack, or every WordPress site would be full

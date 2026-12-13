@@ -284,7 +284,10 @@ the merge-on-import review.)
 10.13.2 A match shall use only what a log holds: method, page and query
         string. The column shall say that a match shows what was tried,
         not that it worked.
-10.13.3 A signature that ordinary traffic would match shall be left out.
+10.13.3 A signature that ordinary traffic would match shall be left out,
+        and so shall one that is only a working page of some product: the
+        address shall hold an attack, or name a file that is not asked for
+        by accident (a leaked log, a backup).
 10.13.4 Both columns shall work as the other columns do: sort, value
         list, Show only / Hide, query, saved filters and CSV export.
         Severity shall sort by how bad it is.

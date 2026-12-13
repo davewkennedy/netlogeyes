@@ -1866,6 +1866,12 @@ void FlagChecks()
     Check(Saved().Count == 2 && Saved()[0].Label == VisitorLabel.LikelyBot && !vm.Flags.HasConflicts, "mine is kept, the new one added: " + vm.Flags.Message);
     Pump(vm.Flags.ImportCommand.ExecuteAsync(null), 400);
     vm.Flags.UseAllImportedCommand.Execute(null);
+    vm.MaskIps = true;
+    Pump(ms: 300);
+    Check(vm.Flags.Conflicts.Count == 1 && vm.Flags.Conflicts[0] is { UseImported: true } masked && masked.Ip.EndsWith("x"),
+        "masking in the middle of an import keeps the choices made");
+    vm.MaskIps = false;
+    Pump(ms: 300);
     Pump(vm.Flags.ApplyImportCommand.ExecuteAsync(null), 400);
     Settle();
     Check(Saved()[0].Label == VisitorLabel.Person, "the file's label is used when chosen: " + vm.Flags.Message);
@@ -1883,12 +1889,25 @@ void FlagChecks()
     panel.BringIntoView();
     Shot("07c-bots-flags");
 
+    // The file goes missing while the app runs: the other flags aren't lost.
+    var two = Saved();
+    File.Delete(path);
+    Pump(vm.Flags.ExportCommand.ExecuteAsync(null), 300);
+    Check(FlagFile.Read(outgoing).SequenceEqual(two), "with the file missing, export still has every flag: " + vm.Flags.Message);
+    var third = new VisitorFlag("198.51.100.241", null, VisitorLabel.KnownBot);
+    Pump(vm.Flags.ChangeAsync(l => VisitorFlags.Set(l, third)), 400);
+    Settle();
+    Check(Saved().Count == 3 && two.All(Saved().Contains) && vm.Flags.Items.Count == 3, $"and a change keeps the others: {Saved().Count} flags");
+    Pump(vm.Flags.ChangeAsync(l => VisitorFlags.Remove(l, third)), 400);
+    Settle();
+
     // A file broken by hand is reported and left alone.
     File.WriteAllText(path, "ip,covers,user_agent,label\nnot-an-address,ip,,Person\n");
     var before = File.ReadAllText(path);
     Now().Override = Now().Options[0];
     Settle();
     Check(vm.Flags.Problem?.Contains("Line 2") == true && File.ReadAllText(path) == before, "a broken file is reported and not overwritten: " + vm.Flags.Problem);
+    Check(win.GetVisualDescendants().OfType<Border>().Any(b => b.Name == "FlagsBanner" && b.IsEffectivelyVisible), "the problem is at the top of the screen too");
     File.Copy(outgoing, path, overwrite: true);
     foreach (var _ in Enumerable.Range(0, 2))
     {
@@ -3450,7 +3469,9 @@ if (vm.RawLog.Rows.Count > 2)
     Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[1]), 300);
     vm.AddFilter(FilterField.Method, "GET", FilterAction.ShowOnly, FilterScope.RawLogOnly);
     Pump(vm.RefreshNowAsync(), 300);
-    Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[1]), 300);
+    // A refresh keeps the line open if it is still listed; a second click would close it.
+    if (!vm.RawLog.Rows[1].IsExpanded) Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[1]), 300);
+    Check(vm.RawLog.Rows[1] is { IsExpanded: true, Detail: not null }, "the expanded line is open for its screenshot");
 }
 Shot("09-raw-log-expanded");
 foreach (var (column, name, search) in new[] { (RawColumn.Status, "10-raw-log-autofilter-list", ""),

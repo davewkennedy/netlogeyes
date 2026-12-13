@@ -110,6 +110,12 @@
         </DockPanel>
       </Border>
 
+      <!-- Visitor flags problem (7.8) -->
+      <Border DockPanel.Dock="Top" x:Name="FlagsBanner" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
+              Margin="0,0,0,8" IsVisible="{Binding Flags.Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <TextBlock Text="{Binding Flags.Problem}" Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap"/>
+      </Border>
+
       <!-- Recheck after a rules change (Core LogStore.Recheck): the numbers below may still be the old ones. -->
       <Border DockPanel.Dock="Top" Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,6"
               Margin="0,0,0,8" IsVisible="{Binding RecheckText, Converter={x:Static ObjectConverters.IsNotNull}}">

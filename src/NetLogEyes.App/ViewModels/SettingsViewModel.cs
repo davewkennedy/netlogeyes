@@ -205,10 +205,14 @@ public sealed partial class SettingsViewModel : ObservableObject
             await _main.MatchCvesAsync();
             CveStatus = "Up to date.";
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            CveStatus = "The new signatures are saved, but the database was busy, so the lines aren't matched yet. They will be when you next use the CVE column or start NetLogEyes.";
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
             CveStatus = "Couldn't update; the signatures you have are kept. "
-                + (e is TaskCanceledException ? "The download took too long." : e.Message);
+                + (e is OperationCanceledException ? "The download took too long." : e.Message);
         }
     }
 

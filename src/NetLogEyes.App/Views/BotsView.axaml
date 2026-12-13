@@ -153,7 +153,7 @@
                           </ComboBox.ItemTemplate>
                         </ComboBox>
                         <CheckBox Content="Whole IP" FontSize="11" Margin="0,-2,0,-5" IsChecked="{Binding WholeIp}"
-                                  ToolTip.Tip="Ticked: your label covers this address whatever its user agent. Unticked: only this exact visitor (address and user agent)."/>
+                                  ToolTip.Tip="Ticked: your label covers this address whatever its user agent. Unticked: only this exact visitor (address and user agent). Unticking removes the label from the rest of the address."/>
                         </StackPanel>
                       </Grid>
                     </Border>

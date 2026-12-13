@@ -87,7 +87,10 @@ public sealed partial class FlagsViewModel : ObservableObject
     /// <summary>The outcome of the last change, import or export.</summary>
     [ObservableProperty] private string? _message;
 
-    /// <summary>Why the file can't be read (it is left alone until it can be), or null.</summary>
+    /// <summary>
+    /// What went wrong with the file or the database, or null. Shown at the
+    /// top of every screen: the Override box is far from the flags list.
+    /// </summary>
     [ObservableProperty] private string? _problem;
 
     [ObservableProperty]
@@ -104,16 +107,21 @@ public sealed partial class FlagsViewModel : ObservableObject
     /// </summary>
     public async Task StartAsync()
     {
+        int dropped = 0;
         await RunAsync(d =>
         {
             var flags = _file.Load();
             var old = _file.Exists ? d.Store.OverridesBeforeFlags()
                 : d.Store.OverridesBeforeFlags() is { Count: > 0 } before ? before : d.Store.Flags();
-            var merged = VisitorFlags.Merge(flags, VisitorFlags.Compare(flags, old), Array.Empty<FlagConflict>());
+            var compared = VisitorFlags.Compare(flags, old);
+            dropped = compared.Conflicts.Count;
+            var merged = VisitorFlags.Merge(flags, compared, Array.Empty<FlagConflict>());
             if (merged.Count != flags.Count) _file.Save(merged);
             d.Store.SetFlags(merged);
             return merged;
         });
+        if (dropped > 0)
+            Message = (dropped == 1 ? "1 label" : $"{dropped:N0} labels") + " from an older version disagreed with your flags file; the file's were kept.";
     }
 
     /// <summary>Saves a change to the list, applies it to every site and recalculates every screen.</summary>
@@ -122,7 +130,7 @@ public sealed partial class FlagsViewModel : ObservableObject
         bool ok = await RunAsync(d =>
         {
             // The file first: if it can't be written, nothing changes.
-            var flags = change(_file.Load());
+            var flags = change(_file.LoadOr(d.Store));
             _file.Save(flags);
             d.Store.SetFlags(flags);
             return flags;
@@ -145,6 +153,11 @@ public sealed partial class FlagsViewModel : ObservableObject
         {
             problem = "Your flags file couldn't be read or saved, so nothing was changed: " + e.Message;
         }
+        catch (Microsoft.Data.Sqlite.SqliteException e)
+        {
+            // The file is written first, so it may hold a change the database doesn't have yet.
+            problem = "The database was busy, so your flags aren't applied to the screens yet. They will be at your next flag, or when NetLogEyes next starts. " + e.Message;
+        }
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Problem = problem;
@@ -157,7 +170,8 @@ public sealed partial class FlagsViewModel : ObservableObject
     private void Show()
     {
         Items = _flags.Take(MaxShown).Select(f => new FlagItem(f, _main, new AsyncRelayCommand(() => RemoveAsync(f)))).ToList();
-        CountText = _flags.Count == 0 ? "You haven't flagged anyone yet. Use the Override box on a visitor above."
+        CountText = _flags.Count == 0 && Problem is not null ? "Your flags can't be listed right now."
+            : _flags.Count == 0 ? "You haven't flagged anyone yet. Use the Override box on a visitor above."
             : (_flags.Count == 1 ? "1 flag" : $"{_flags.Count:N0} flags") + ", used on every site."
               + (_flags.Count > MaxShown ? $" The first {MaxShown} are listed; Export has them all." : "");
     }
@@ -166,7 +180,11 @@ public sealed partial class FlagsViewModel : ObservableObject
     public void MaskChanged()
     {
         Show();
-        if (_pending is { } p) Conflicts = p.Conflicts.Select(c => new FlagConflictItem(c, _main)).ToList();
+        Message = null;   // it can name an address
+        if (_pending is null) return;
+        // The choices made so far stay made.
+        var chosen = Conflicts.Where(c => c.UseImported).Select(c => c.Conflict).ToHashSet();
+        Conflicts = _pending.Conflicts.Select(c => new FlagConflictItem(c, _main) { UseImported = chosen.Contains(c) }).ToList();
     }
 
     private async Task RemoveAsync(VisitorFlag flag)
@@ -187,16 +205,16 @@ public sealed partial class FlagsViewModel : ObservableObject
         FlagImport import;
         try
         {
-            import = await _data.RunAsync(_ =>
+            import = await _data.RunAsync(d =>
             {
                 var theirs = FlagFile.Read(path);
                 IReadOnlyList<VisitorFlag> mine;
-                try { mine = _file.Load(); }
+                try { mine = _file.LoadOr(d.Store); }
                 catch (InvalidDataException e) { throw new IOException("your own flags file can't be read. " + e.Message); }
                 return VisitorFlags.Compare(mine, theirs);
             });
         }
-        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             Message = "Couldn't import it: " + e.Message + " Nothing was changed.";
             return;
@@ -246,15 +264,15 @@ public sealed partial class FlagsViewModel : ObservableObject
         if (path is null) return;
         try
         {
-            int n = await _data.RunAsync(_ =>
+            int n = await _data.RunAsync(d =>
             {
-                var flags = _file.Load();
+                var flags = _file.LoadOr(d.Store);
                 FlagFile.Write(path, flags);
                 return flags.Count;
             });
             Message = $"Exported {(n == 1 ? "1 flag" : $"{n:N0} flags")} to {Path.GetFileName(path)}.";
         }
-        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             Message = "Couldn't export it: " + e.Message;
         }

@@ -80,7 +80,7 @@ never leave your computer.
   address are tinted and named (SQL injection, path traversal...), and
   lines that look like the published probe for a known vulnerability
   show its CVE, with the severity and title on a click. It shows what
-  was tried, not that it worked. About 3,000 CVEs come with the app,
+  was tried, not that it worked. About 1,800 CVEs come with the app,
   from the
   [Nuclei templates](https://github.com/projectdiscovery/nuclei-templates)
   (MIT); **Get the latest signatures** in Settings fetches newer ones.

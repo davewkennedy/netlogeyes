@@ -52,7 +52,9 @@ public static class CveSignatures
             {
                 using var f = File.OpenRead(AppPaths.CveSignatureFile);
                 // A later version of the application may come with newer ones.
-                if (Read(f) is var own && own.Taken > set.Taken) set = own;
+                // The same day counts: the user asked for these. An older
+                // version may have made them, by looser rules.
+                if (NucleiDistiller.Sift(Read(f)) is var own && own.Taken >= set.Taken && own.Signatures.Count > 0) set = own;
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
@@ -74,10 +76,16 @@ public static class CveSignatures
     /// <summary>
     /// Downloads the templates, keeps the signatures found in them and uses
     /// them from now on. Sends nothing but the request for the file. On any
-    /// failure the installed signatures stay as they are.
+    /// failure the installed signatures stay as they are. Gives up
+    /// (OperationCanceledException) after <paramref name="limit"/>, 5 minutes
+    /// if left out: HttpClient's own timeout ends once the answer starts, so
+    /// a download that stalls halfway would wait for ever.
     /// </summary>
-    public static async Task<(SignatureSet Set, DistillCounts Counts)> Refresh(HttpClient http, CancellationToken ct = default)
+    public static async Task<(SignatureSet Set, DistillCounts Counts)> Refresh(HttpClient http, TimeSpan? limit = null, CancellationToken stop = default)
     {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        cts.CancelAfter(limit ?? TimeSpan.FromMinutes(5));
+        var ct = cts.Token;
         using var zip = new MemoryStream();
         using (var answer = await http.GetAsync(ZipUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false))
         {
