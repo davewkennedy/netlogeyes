@@ -108,33 +108,37 @@
             <TextBlock Classes="h" Text="Browser versions"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding VersionsEmptyText}" IsVisible="{Binding VersionsEmpty}"/>
-          <Grid ColumnDefinitions="2*,*,2*,90" Margin="8,0" IsVisible="{Binding !VersionsEmpty}">
-            <TextBlock Classes="th" Text="Browser"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Version"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Share"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="Visits" HorizontalAlignment="Right"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Versions}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:VersionItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,6">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="2*,*,2*,90">
-                    <TextBlock Classes="td" Text="{Binding Browser}"/>
-                    <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding Version}"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                      <Border Width="{Binding BarWidth}" Height="6" CornerRadius="3" VerticalAlignment="Center"
-                              Background="{DynamicResource Acc2Brush}"/>
-                      <TextBlock Classes="muted" Text="{Binding Share}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding VisitsText}" HorizontalAlignment="Right"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <c:ResizableTable TableKey="audience.versions" IsVisible="{Binding !VersionsEmpty}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="2*,*,2*,90" Margin="8,0">
+                <TextBlock Classes="th" Text="Browser"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Version"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Share"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Visits" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Versions}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:VersionItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,6">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="2*,*,2*,90">
+                        <TextBlock Classes="td" Text="{Binding Browser}"/>
+                        <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding Version}"/>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                          <Border Width="{Binding BarWidth}" Height="6" CornerRadius="3" VerticalAlignment="Center"
+                                  Background="{DynamicResource Acc2Brush}"/>
+                          <TextBlock Classes="muted" Text="{Binding Share}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding VisitsText}" HorizontalAlignment="Right"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
 
@@ -146,31 +150,35 @@
             <TextBlock Classes="h" Text="Errors"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding ErrorsEmptyText}" IsVisible="{Binding ErrorsEmpty}"/>
-          <Grid ColumnDefinitions="*,70,90,110" Margin="8,0" IsVisible="{Binding !ErrorsEmpty}">
-            <TextBlock Classes="th" Text="Page"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="From bots" HorizontalAlignment="Right"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Errors}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:ErrorItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="*,70,90,110">
-                    <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}"/>
-                    <TextBlock Grid.Column="1" Classes="td mono" Classes.s4="{Binding Is4xx}" Classes.s5="{Binding Is5xx}"
-                               Text="{Binding StatusText}"/>
-                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="3" Classes="muted" Text="{Binding BotsText}" HorizontalAlignment="Right"
-                               VerticalAlignment="Center"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <c:ResizableTable TableKey="audience.errors" IsVisible="{Binding !ErrorsEmpty}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,70,90,110" Margin="8,0">
+                <TextBlock Classes="th" Text="Page"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="From bots" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Errors}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:ErrorItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,70,90,110">
+                        <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}"/>
+                        <TextBlock Grid.Column="1" Classes="td mono" Classes.s4="{Binding Is4xx}" Classes.s5="{Binding Is5xx}"
+                                   Text="{Binding StatusText}"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="muted" Text="{Binding BotsText}" HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
 

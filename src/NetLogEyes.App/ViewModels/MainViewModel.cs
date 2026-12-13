@@ -1070,6 +1070,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>"Updating bot detection for existing data..." while a recheck runs.</summary>
     [ObservableProperty] private string? _recheckText;
 
+    /// <summary>The widths the user gave the tables' columns, saved with the settings.</summary>
+    public Dictionary<string, List<double>> TableColumns => _settings.TableColumns ??= new();
+
     /// <summary>Matches every imported line with the CVE signatures now installed, then shows the result.</summary>
     public async Task MatchCvesAsync()
     {

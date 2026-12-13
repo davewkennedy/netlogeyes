@@ -141,6 +141,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the table column checks alone
+{
+    TableColumnChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_CVE") is not null)   // the CVE checks alone
 {
     CveChecks();
@@ -932,8 +938,101 @@ Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.
 
 TypeColumnChecks();
 CveChecks();
+TableColumnChecks();
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- table columns
+// Every table's columns resize by dragging, with the mouse (11.9): the
+// heading and the rows stay in line, the widths are saved, a table too
+// wide scrolls, and Reset goes back to filling the width.
+void TableColumnChecks()
+{
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    // A flag and a listed range, so those two tables have rows.
+    void WithFlag()
+    {
+        vm.ShowBotsCommand.Execute(null);
+        Pump(vm.RefreshNowAsync(), 500);
+        if (vm.Flags.Items.Count == 0 && vm.Bots.Visitors.FirstOrDefault() is { } v) v.Override = v.Options.First(o => o.Label == VisitorLabel.LikelyBot);
+        Pump(ms: 500);
+    }
+    void WithRange()
+    {
+        vm.ShowIpAddressesCommand.Execute(null);
+        Pump(vm.RefreshNowAsync(), 500);
+        var ips = vm.IpAddresses;
+        if (!ips.Rows.Any(r => r.AddressShown == "203.0.113.0/24"))
+        {
+            ips.AddCommand.Execute(null);
+            ips.DraftAddress = "203.0.113.0/24";
+            ips.SaveEditCommand.Execute(null);
+            Pump(ms: 500);
+        }
+        ips.Selected = ips.Rows.FirstOrDefault(r => r.AddressShown == "203.0.113.0/24");
+        WaitFor(() => ips.Detail is { IsRange: true });
+        ips.Detail?.ListMembersCommand.Execute(null);
+        WaitFor(() => ips.Detail?.Members.Count > 0);
+    }
+    var seen = new HashSet<string>();
+    foreach (var (name, show) in new (string, Action)[]
+             {
+                 ("bots", WithFlag), ("audience", () => vm.ShowAudienceCommand.Execute(null)),
+                 ("errors", () => vm.ShowErrorsCommand.Execute(null)), ("ip-addresses", WithRange),
+             })
+    {
+        Page(show);
+        Pump(vm.RefreshNowAsync(), 500);
+        foreach (var t in win.GetVisualDescendants().OfType<NetLogEyes.App.Controls.ResizableTable>().Where(t => t.IsEffectivelyVisible).ToList())
+        {
+            string key = t.TableKey;
+            List<Grid> Grids(string part) => t.GetVisualDescendants().OfType<Grid>()
+                .Where(g => NetLogEyes.App.Controls.ResizableTable.GetPart(g) == part && g.IsEffectivelyVisible).ToList();
+            var head = Grids("Head").FirstOrDefault();
+            var rows = Grids("Row");
+            if (head is null) { Check(false, $"{key}: the table has a heading"); continue; }
+            if (!seen.Add(key)) continue;
+            vm.DismissJobCommand.Execute(null);
+            head.BringIntoView(new Rect(0, -60, 10, head.Bounds.Height + 180));   // clear of the window's edges
+            Pump(ms: 300);
+            var grips = head.Children.OfType<Avalonia.Controls.Primitives.Thumb>().ToList();
+            double[] Now(Grid g) => g.ColumnDefinitions.Select(c => c.ActualWidth).ToArray();
+            bool InLine() => Grids("Row").All(g => Now(g).Zip(Now(head)).All(p => Math.Abs(p.First - p.Second) < 1.01));
+            var before = Now(head);
+            bool filled = t.Extent.Width <= t.Viewport.Width + 0.5 || w < 1200 && before.Min() >= 24;
+            void Drag(int column, double by)
+            {
+                var g = grips[column];
+                var at = g.TranslatePoint(new Point(g.Bounds.Width / 2, g.Bounds.Height / 2), win)!.Value;
+                win.MouseMove(at); win.MouseDown(at, MouseButton.Left);
+                for (int i = 1; i <= 5; i++) { win.MouseMove(at + new Vector(by * i / 5, 0)); Pump(ms: 30); }
+                win.MouseUp(at + new Vector(by, 0), MouseButton.Left);
+                Pump(ms: 200);
+            }
+            int col = before.Length > 4 ? 1 : 0;
+            Drag(col, 37);
+            var after = Now(head);
+            bool only = after.Where((_, i) => i != col).Zip(before.Where((_, i) => i != col)).All(p => Math.Abs(p.First - p.Second) <= 1.01);
+            Check(grips.Count == before.Length && filled && Math.Abs(after[col] - before[col] - 37) <= 1.5 && only && InLine()
+                  && settings.TableColumns?.ContainsKey(key) == true && vm.Filters.All(f => !f.IsSession),
+                $"{key}: dragging column {col + 1}'s edge widens it and no other, {rows.Count} rows in line, saved: "
+                + string.Join(",", before.Select(x => x.ToString("0"))) + " -> " + string.Join(",", after.Select(x => x.ToString("0"))));
+
+            Drag(col, 400);
+            Check(t.Extent.Width > t.Viewport.Width + 100 && InLine(), $"{key}: made wider than the screen, it scrolls sideways ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
+            if (key is "bots.visitors" or "ips.entries") Shot("70-columns-" + key.Replace('.', '-'));
+            t.Fit(col);
+            Pump(ms: 200);
+            Check(Now(head)[col] is >= 24 and <= 712 && InLine(), $"{key}: fitted to its text: {Now(head)[col]:0}");
+            t.Reset();
+            Pump(ms: 200);
+            Check(Now(head).Zip(before).All(p => Math.Abs(p.First - p.Second) < 1.01) && InLine() && (t.Extent.Width <= t.Viewport.Width + 0.5 || w < 1200)
+                  && !settings.TableColumns!.ContainsKey(key), $"{key}: Reset goes back to filling the width: " + string.Join(",", Now(head).Select(x => x.ToString("0"))) + $" ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
+        }
+    }
+    Check(seen.Count == 10, $"all ten tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
+}
 
 // ------------------------------------------------------- CVE columns
 // Two well-known probes are added to a generated log, as a scanner would

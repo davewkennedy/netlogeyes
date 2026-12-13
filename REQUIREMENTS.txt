@@ -311,6 +311,14 @@ the merge-on-import review.)
 11.7  Time zone offsets shall follow daylight saving per timestamp.
 11.8  The user shall be able to mask the last part of IP addresses on
       screen.
+11.9  Every table's columns shall be resizable by dragging a heading's
+      edge (added 2026-12-12 by David).
+11.9.1 A table shall fill the width it has until a column is resized;
+       after that it shall keep the user's widths and scroll sideways
+       when they don't fit.
+11.9.2 A double-click on an edge shall fit the column to its text.
+11.9.3 The widths shall be saved between sessions, and the headings'
+       right-click menu shall offer to reset them.
 
 12. Export
 ----------

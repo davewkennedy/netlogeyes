@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
+            Controls.ResizableTable.Saved = vm.TableColumns;
             ProvideServices(vm);
             // A menu item that changes the page (Add to IP Addresses) leaves no flyout behind.
             vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Page)) RecentButton.Flyout?.Hide(); };

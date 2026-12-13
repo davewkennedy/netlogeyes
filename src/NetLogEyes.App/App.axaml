@@ -180,6 +180,11 @@
     <Style Selector="TextBlock.s5"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
 
     <!-- An attack signal in the URL or query string (ThreatSignals): the Threat cell in the error colour. -->
+    <!-- Column grips of the tables: seen while the pointer is on the headings -->
+    <Style Selector="Thumb.tablegrip"><Setter Property="Opacity" Value="0"/></Style>
+    <Style Selector="Grid:pointerover > Thumb.tablegrip"><Setter Property="Opacity" Value="1"/></Style>
+    <Style Selector="Thumb.tablegrip /template/ Border.gripline"><Setter Property="Background" Value="{DynamicResource MutedBrush}"/></Style>
+    <Style Selector="Thumb.tablegrip:pointerover /template/ Border.gripline"><Setter Property="Background" Value="{DynamicResource AccBrush}"/><Setter Property="Width" Value="2"/></Style>
     <Style Selector="TextBlock.cve"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
     <Style Selector="TextBlock.threat"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
 
