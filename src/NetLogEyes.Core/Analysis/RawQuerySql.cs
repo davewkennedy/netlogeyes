@@ -187,6 +187,13 @@ internal sealed partial class FilterSql
     private string Leaf(RawQueryCondition c, List<(string, object?)> args)
     {
         var column = c.Column;
+        // Threat spans two dictionary tables, so it can't use the single-table
+        // Lookup path; its effective value is a correlated expression instead.
+        if (column.Column == RawColumn.Threat)
+        {
+            _store.EnsureThreat();
+            return RowTextSql(c, ThreatExprSql, args);
+        }
         if (Lookup(column.Column) is { } lookup)
         {
             if (column.Column == RawColumn.Type) _store.EnsureUriTypes();

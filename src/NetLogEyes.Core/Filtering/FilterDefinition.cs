@@ -27,6 +27,8 @@ public enum FilterField
     RawQuery,
     /// <summary>The raw log's Type column (Page, Image...), guessed from the path's extension: see UriTypes.</summary>
     Type,
+    /// <summary>The raw log's Threat column: an exploit attempt in the URL or query string (see ThreatSignals).</summary>
+    Threat,
 }
 
 /// <summary>Show only matching requests, or hide them.</summary>

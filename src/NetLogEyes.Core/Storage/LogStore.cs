@@ -78,9 +78,13 @@ public sealed partial class LogStore : IDisposable
         bool hasLabel = Columns("requests").Contains("label");
         bool hasExit = Columns("visits").Contains("exit_uri_id");
         bool hasType = Columns("uris").Contains("type");
-        if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit && hasType)
+        bool hasUriThreat = Columns("uris").Contains("threat");
+        bool hasQueryThreat = Columns("queries").Contains("threat");
+        if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit && hasType
+            && hasUriThreat && hasQueryThreat)
         {
             EnsureUriTypes();
+            EnsureThreat();
             return;
         }
         using var tx = _db.BeginTransaction();
@@ -97,11 +101,16 @@ public sealed partial class LogStore : IDisposable
         if (!hasExit) Exec("ALTER TABLE visits ADD COLUMN exit_uri_id INTEGER", tx);
         // Version 4: the dictionary of paths only, filled just below.
         if (!hasType) Exec("ALTER TABLE uris ADD COLUMN type TEXT", tx);
+        // Version 5: the threat signal on the path and query dictionaries,
+        // filled by EnsureThreat below. NULL means not worked out yet.
+        if (!hasUriThreat) Exec("ALTER TABLE uris ADD COLUMN threat TEXT", tx);
+        if (!hasQueryThreat) Exec("ALTER TABLE queries ADD COLUMN threat TEXT", tx);
         if (!hasLabel || !hasExit)
             Exec($"INSERT OR REPLACE INTO meta(key, value) VALUES ('{RebuildKey}', '1')", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
         tx.Commit();
         EnsureUriTypes();
+        EnsureThreat();
     }
 
     // The Type column (UriTypes) is worked out per distinct path, not per
@@ -153,6 +162,69 @@ public sealed partial class LogStore : IDisposable
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('uri_types', @v)", tx,
             ("@v", UriTypes.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         tx.Commit();
+    }
+
+    // The Threat signal (ThreatSignals) is worked out per distinct URL and
+    // query string, like the Type column. Unlike Type, nearly every value is
+    // benign, so '' means "worked out, clean" and NULL means "not worked out
+    // yet": that keeps the partial index on the un-worked rows tiny. Values
+    // added by an import get theirs as they are added (Dictionaries). This
+    // fills the ones an older version added, and every one again when the
+    // rules change (meta "threat_rules" is behind ThreatSignals.Version).
+    internal void EnsureThreat()
+    {
+        FillThreat();
+        if (_unthreatIndex) return;
+        Exec("CREATE INDEX IF NOT EXISTS ix_uris_unthreat ON uris(id) WHERE threat IS NULL");
+        Exec("CREATE INDEX IF NOT EXISTS ix_queries_unthreat ON queries(id) WHERE threat IS NULL");
+        _unthreatIndex = true;
+    }
+
+    private bool _unthreatIndex;
+
+    private void FillThreat()
+    {
+        using var check = Cmd("SELECT value FROM meta WHERE key = 'threat_rules'");
+        bool current = check.ExecuteScalar() as string ==
+            ThreatSignals.Version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (current)
+        {
+            using var any = Cmd(
+                "SELECT EXISTS (SELECT 1 FROM uris WHERE threat IS NULL) OR EXISTS (SELECT 1 FROM queries WHERE threat IS NULL)");
+            if ((long)any.ExecuteScalar()! == 0) return;
+        }
+        var uris = ReadThreatRows("uris", current);
+        var queries = ReadThreatRows("queries", current);
+        using var tx = _db.BeginTransaction();
+        WriteThreat("uris", uris, tx);
+        WriteThreat("queries", queries, tx);
+        Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('threat_rules', @v)", tx,
+            ("@v", ThreatSignals.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        tx.Commit();
+    }
+
+    private List<(long Id, string Text)> ReadThreatRows(string table, bool current)
+    {
+        var rows = new List<(long, string)>();
+        using var cmd = Cmd(current
+            ? $"SELECT id, text FROM {table} WHERE threat IS NULL"
+            : $"SELECT id, text FROM {table}");
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) rows.Add((r.GetInt64(0), r.GetString(1)));
+        return rows;
+    }
+
+    private void WriteThreat(string table, List<(long Id, string Text)> rows, SqliteTransaction tx)
+    {
+        using var set = Cmd($"UPDATE {table} SET threat = @t WHERE id = @id AND threat IS NOT @t",
+            tx, ("@t", ""), ("@id", 0L));
+        set.Prepare();
+        foreach (var (id, text) in rows)
+        {
+            set.Parameters["@t"].Value = ThreatSignals.Detect(text) ?? "";
+            set.Parameters["@id"].Value = id;
+            set.ExecuteNonQuery();
+        }
     }
 
     private HashSet<string> Columns(string table)
@@ -675,13 +747,21 @@ public sealed partial class LogStore : IDisposable
         public long Uri(string t, SqliteTransaction tx)
         {
             if (_uris.TryGetValue(t, out var id)) return id;
-            using var cmd = _s.Cmd("INSERT INTO uris(text, type) VALUES (@t, @y) RETURNING id", tx,
-                ("@t", t), ("@y", UriTypes.Of(t)));
+            using var cmd = _s.Cmd("INSERT INTO uris(text, type, threat) VALUES (@t, @y, @z) RETURNING id", tx,
+                ("@t", t), ("@y", UriTypes.Of(t)), ("@z", ThreatSignals.Detect(t) ?? ""));
             id = (long)cmd.ExecuteScalar()!;
             _uris[t] = id;
             return id;
         }
-        public long Query(string t, SqliteTransaction tx) => Get(_queries, "queries", t, tx);
+        public long Query(string t, SqliteTransaction tx)
+        {
+            if (_queries.TryGetValue(t, out var id)) return id;
+            using var cmd = _s.Cmd("INSERT INTO queries(text, threat) VALUES (@t, @z) RETURNING id", tx,
+                ("@t", t), ("@z", ThreatSignals.Detect(t) ?? ""));
+            id = (long)cmd.ExecuteScalar()!;
+            _queries[t] = id;
+            return id;
+        }
 
         public long Agent(string t, SqliteTransaction tx)
         {

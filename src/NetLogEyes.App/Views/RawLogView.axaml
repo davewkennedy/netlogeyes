@@ -23,6 +23,10 @@
     <Style Selector="Border.rawrow.open">
       <Setter Property="Background" Value="{DynamicResource RowBrush}"/>
     </Style>
+    <!-- A line that looks like an attack: a faint red wash, under both themes. -->
+    <Style Selector="Border.rawrow.threat">
+      <Setter Property="Background" Value="#1FD32F2F"/>
+    </Style>
     <Style Selector="Border.rawrow:pointerover">
       <Setter Property="Background" Value="{DynamicResource HoverBrush}"/>
     </Style>
@@ -434,7 +438,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="vm:RawRowVM">
-                    <Border Classes="rawrow" Classes.open="{Binding IsExpanded}">
+                    <Border Classes="rawrow" Classes.open="{Binding IsExpanded}" Classes.threat="{Binding IsThreat}">
                       <StackPanel>
                         <ItemsControl ItemsSource="{Binding Cells}" Background="Transparent" Cursor="Hand"
                                       TextElement.Foreground="{DynamicResource TextBrush}"
@@ -448,6 +452,7 @@
                                          Classes.mono="{Binding Mono}" Background="Transparent"
                                          Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
                                          Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
+                                         Classes.threat="{Binding Threat}"
                                          Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
                                          Classes.lknown="{Binding LKnown}"
                                          TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
@@ -483,6 +488,10 @@
                                 <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
                                   <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
                                   <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>
+                                </TextBlock>
+                                <TextBlock Margin="0,0,28,4" IsVisible="{Binding Detail.HasThreat}" ToolTip.Tip="{Binding Detail.ThreatTip}">
+                                  <Run Text="Threat " Foreground="{DynamicResource MutedBrush}"/>
+                                  <Run Text="{Binding Detail.ThreatText}" Foreground="{DynamicResource ErrBrush}" FontWeight="Bold"/>
                                 </TextBlock>
                               </WrapPanel>
                               <TextBlock TextWrapping="Wrap">

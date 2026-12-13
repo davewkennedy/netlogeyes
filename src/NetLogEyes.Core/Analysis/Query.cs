@@ -132,6 +132,16 @@ internal sealed partial class FilterSql
             case FilterField.Type:
                 _store.EnsureUriTypes();
                 return $"r.uri_id IN (SELECT id FROM {IdTable("uris", match, "type")})";
+            case FilterField.Threat:
+            {
+                _store.EnsureThreat();
+                // Match the effective threat (the path's, or the query's if the
+                // path is clean) against the picked categories; '' is included,
+                // so a filter can pick the clean lines too.
+                var cats = ThreatSignals.All.Append("").Where(match).Select(P).ToList();
+                return cats.Count == 0 ? "0"
+                    : $"{ThreatExprSql} COLLATE NOCASE IN ({string.Join(", ", cats)})";
+            }
             case FilterField.Query:
                 return Nullable("r.query_id", "queries", match);
             case FilterField.Referrer:
@@ -189,6 +199,13 @@ internal sealed partial class FilterSql
     /// <summary>Adds joins to a clause from <see cref="Where"/>, before its WHERE.</summary>
     /// <summary>For InsertJoins: the visitor of each request, as v.</summary>
     internal const string VisitorJoin = "JOIN visitors v ON v.id = r.visitor_id";
+
+    // A request's effective threat (ThreatSignals): its path's category, or
+    // its query's if the path is clean, '' if neither. Correlated subqueries,
+    // so it needs no join and can drop into any clause over requests r.
+    internal const string ThreatExprSql =
+        "COALESCE(NULLIF((SELECT threat FROM uris WHERE id = r.uri_id), ''), " +
+        "NULLIF((SELECT threat FROM queries WHERE id = r.query_id), ''), '')";
 
     internal static string InsertJoins(string where, string joins)
     {

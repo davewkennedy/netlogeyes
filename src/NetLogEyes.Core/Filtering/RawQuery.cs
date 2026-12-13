@@ -132,6 +132,12 @@ public static class RawQuery
             new[] { "type = Image", "type in (Page, Document)", "not type in (Image, Script, Style, Font)" },
             "By extension: a guess from the URL, not the server's Content-Type. "
             + string.Join(", ", UriTypes.All) + "."),
+        // An exploit attempt in the URL or query string (not plain scanning).
+        // "threat != ''" shows every attack; empty means clean.
+        new("threat", RawColumn.Threat, RawQueryType.Text, new[] { "attack", "exploit" },
+            new[] { "threat != ''", "threat = 'SQL injection'", "threat in ('XSS', 'Path traversal')" },
+            "An exploit attempt in the URL or query string, empty if none. "
+            + string.Join(", ", ThreatSignals.All) + "."),
     };
 
     /// <summary>The words of the language, for autocomplete.</summary>

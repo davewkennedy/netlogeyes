@@ -17,6 +17,8 @@ public enum RawColumn
     ServerIp, Port, UserName, Host, BytesSent, BytesReceived,
     /// <summary>Page, Image, Script... guessed from the path's extension (UriTypes), not a logged field.</summary>
     Type,
+    /// <summary>An exploit attempt in the URL or query string (ThreatSignals); empty if none.</summary>
+    Threat,
 }
 
 /// <summary>One log line as the raw log shows it.</summary>
@@ -39,6 +41,13 @@ public sealed record RawRow(
     /// page's extension: see <see cref="UriTypes"/>. Not a logged field.
     /// </summary>
     public string Type { get; init; } = UriTypes.Page;
+
+    /// <summary>
+    /// The exploit category the URL or query string looks like (see
+    /// <see cref="ThreatSignals"/>): the path's, or the query's if the path
+    /// is clean. Empty when neither looks like an attack. Not a logged field.
+    /// </summary>
+    public string Threat { get; init; } = "";
 }
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
@@ -141,6 +150,7 @@ public sealed class RawLog
     {
         var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
         if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
+        if (q.SortBy == RawColumn.Threat) _store.EnsureThreat();
         var (sortExpr, sortJoin) = SortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         var dir = q.Descending ? "DESC" : "ASC";
@@ -287,6 +297,7 @@ public sealed class RawLog
 
         var ids = new List<long>();
         if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
+        if (q.SortBy == RawColumn.Threat) _store.EnsureThreat();
         var (sortExpr, sortJoin) = ExportSortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         using (var cmd = _store.Cmd($"SELECT r.id {where} ORDER BY {sortExpr} {dir}, r.id {dir}"))
@@ -395,9 +406,10 @@ public sealed class RawLog
         r.id, r.ts, i.text, r.method, u.text, q.text, r.status, r.substatus, r.win32, r.time_taken, rf.text,
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
-        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type
+        r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type,
+        u.threat, q.threat
         """;
-    private const int RowColumnCount = 28;
+    private const int RowColumnCount = 30;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -421,6 +433,8 @@ public sealed class RawLog
         {
             Extra = ExtraOf(S(26)),
             Type = S(27) ?? UriTypes.Of(r.GetString(4)),
+            // The path's threat, or the query's if the path is clean ('').
+            Threat = S(28) is { Length: > 0 } pt ? pt : (S(29) ?? ""),
         };
     }
 
@@ -455,6 +469,9 @@ public sealed class RawLog
         RawColumn.BytesSent => ("r.bytes_sent", null),
         RawColumn.BytesReceived => ("r.bytes_received", null),
         RawColumn.Type => ("su.type", "JOIN uris su ON su.id = r.uri_id"),
+        // The effective threat (path's, else query's): needs both tables.
+        RawColumn.Threat => ("COALESCE(NULLIF(tu.threat, ''), NULLIF(tq.threat, ''), '')",
+            "JOIN uris tu ON tu.id = r.uri_id LEFT JOIN queries tq ON tq.id = r.query_id"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -489,6 +506,9 @@ public sealed class RawLog
         RawColumn.BytesReceived => ("r.bytes_received", "g.k", null),
         // Grouped by path first, so the type is looked up once per path.
         RawColumn.Type => ("r.uri_id", "x.type", "JOIN uris x ON x.id = g.k"),
+        // Grouped by the effective threat itself (the joins are added to the
+        // inner query by Values); there are only a handful of distinct values.
+        RawColumn.Threat => ("COALESCE(NULLIF(tu.threat, ''), NULLIF(tq.threat, ''), '')", "g.k", null),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -500,7 +520,13 @@ public sealed class RawLog
         var filters = field is null ? scope.Filters : scope.Filters.Where(f => f.Field != field).ToList();
         var (where, args) = new FilterSql(_store).Where(scope.With(forRawLog: true, filters: filters));
         if (column == RawColumn.Type) _store.EnsureUriTypes();
+        if (column == RawColumn.Threat) _store.EnsureThreat();
         var (key, value, join) = ValueKey(column);
+        // The threat key reads both dictionary tables, so join them into the
+        // inner grouping query (grouped by the resolved threat, not an id).
+        if (column == RawColumn.Threat)
+            where = FilterSql.InsertJoins(where,
+                "JOIN uris tu ON tu.id = r.uri_id LEFT JOIN queries tq ON tq.id = r.query_id");
         using var cmd = _store.Cmd($"""
             SELECT {value} AS val, SUM(g.n) AS n FROM (
                 SELECT {key} AS k, COUNT(*) AS n {where} GROUP BY k
@@ -702,6 +728,7 @@ public sealed class RawLog
         RawColumn.Device => FilterField.Device,
         RawColumn.Label => FilterField.Label,
         RawColumn.Type => FilterField.Type,
+        RawColumn.Threat => FilterField.Threat,
         _ => null,
     };
 }

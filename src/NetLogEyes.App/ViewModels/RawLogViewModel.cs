@@ -121,6 +121,8 @@ public sealed class RawCellVM
     public bool S3 => Column.Column == RawColumn.Status && Status is >= 300 and < 400;
     public bool S4 => Column.Column == RawColumn.Status && Status is >= 400 and < 500;
     public bool S5 => Column.Column == RawColumn.Status && Status >= 500;
+    /// <summary>The Threat cell of a flagged line: shown in the error colour.</summary>
+    public bool Threat => Column.Column == RawColumn.Threat && Row.Row.Threat.Length > 0;
     private bool IsLabel => Column.Column == RawColumn.Label;
     public bool LUnsure => IsLabel && Row.Row.Label == VisitorLabel.Unsure;
     public bool LLikely => IsLabel && Row.Row.Label == VisitorLabel.LikelyBot;
@@ -134,6 +136,8 @@ public sealed partial class RawRowVM : ObservableObject
     public RawRowVM(RawRow row) => Row = row;
 
     public RawRow Row { get; }
+    /// <summary>The line looks like an attack (ThreatSignals): the row is tinted.</summary>
+    public bool IsThreat => Row.Threat.Length > 0;
     [ObservableProperty] private IReadOnlyList<RawCellVM> _cells = Array.Empty<RawCellVM>();
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private RawDetailVM? _detail;
@@ -164,6 +168,7 @@ public sealed class RawDetailVM
         Reason = d.Row.Reason;
         AgentText = Masked(d.Row.Agent);
         TypeText = d.Row.Type + " (by extension)";
+        ThreatText = d.Row.Threat;
     }
 
     public IReadOnlyList<RawFieldItem> Fields { get; }
@@ -178,6 +183,10 @@ public sealed class RawDetailVM
     /// <summary>The Type column's guess, said to be one: "Image (by extension)".</summary>
     public string TypeText { get; }
     public string TypeTip => UriTypes.Explanation;
+    /// <summary>The attack signal, if any; empty when the line looks clean.</summary>
+    public string ThreatText { get; }
+    public bool HasThreat => ThreatText.Length > 0;
+    public string ThreatTip => ThreatSignals.Explanation;
 }
 
 /// <summary>Column names, headings, widths and the defaults (REQUIREMENTS 10.5).</summary>
@@ -189,6 +198,9 @@ public static class RawColumns
         RawColumn.TimeTaken, RawColumn.Referrer, RawColumn.Agent, RawColumn.Label,
         // On by default (David, 2026-12-11), at the right-hand end.
         RawColumn.Type,
+        // The attack signal: on by default, so a threat is seen without
+        // asking (David, 2026-12-12). The row is tinted too.
+        RawColumn.Threat,
     };
 
     /// <summary>
@@ -196,7 +208,7 @@ public static class RawColumns
     /// layout gets each one on its right-hand end once, the first time it
     /// is opened by a version that has it.
     /// </summary>
-    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type };
+    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat };
 
     public static string Header(RawColumn c) => c switch
     {
@@ -231,6 +243,7 @@ public static class RawColumns
         RawColumn.BytesSent => "Bytes sent",
         RawColumn.BytesReceived => "Bytes received",
         RawColumn.Type => "Type (by extension)",
+        RawColumn.Threat => "Threat (attack signals)",
         _ => c.ToString(),
     };
 
@@ -238,6 +251,7 @@ public static class RawColumns
     public static string? Explanation(RawColumn c) => c switch
     {
         RawColumn.Type => UriTypes.Explanation,
+        RawColumn.Threat => ThreatSignals.Explanation,
         _ => null,
     };
 
@@ -263,6 +277,7 @@ public static class RawColumns
         RawColumn.ServerIp => 118,
         RawColumn.Host => 140,
         RawColumn.Type => 80,
+        RawColumn.Threat => 150,   // room for "Cross-site scripting"
         _ => 90,
     };
 
@@ -296,6 +311,7 @@ public static class RawColumns
         RawColumn.BytesSent => r.BytesSent?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         RawColumn.BytesReceived => r.BytesReceived?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         RawColumn.Type => r.Type,
+        RawColumn.Threat => r.Threat,
         _ => "",
     };
 
@@ -317,6 +333,7 @@ public static class RawColumns
         RawColumn.Device => r.Device,
         RawColumn.Label => VisitorLabels.Display(r.Label),
         RawColumn.Type => r.Type,
+        RawColumn.Threat => string.IsNullOrEmpty(r.Threat) ? null : r.Threat,
         _ => null,
     };
 
@@ -335,7 +352,9 @@ public static class RawColumns
 /// </summary>
 public sealed partial class RawLogViewModel : ObservableObject
 {
-    public const int PageSize = 200;
+    // The first page shows the newest 1,000 lines (David, 2026-12-12); the
+    // toolbar's Older/Newer step by this, and PageText reports the count shown.
+    public const int PageSize = 1000;
 
     private readonly MainViewModel _main;
     private readonly DataService _data;

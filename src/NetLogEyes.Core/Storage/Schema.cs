@@ -8,7 +8,11 @@ internal static class Schema
     //    RulesVersion 3 makes every older site need one.
     // 4: uris.type (UriTypes.Of, the raw log's Type column), worked out
     //    once per distinct path; meta "uri_types" holds UriTypes.Version.
-    public const int Version = 4;
+    // 5: uris.threat and queries.threat (ThreatSignals.Detect, the raw log's
+    //    Threat signal), worked out once per distinct URL and query string;
+    //    '' means computed-and-clean, NULL means not computed yet; meta
+    //    "threat_rules" holds ThreatSignals.Version.
+    public const int Version = 5;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -43,8 +47,8 @@ internal static class Schema
         );
 
         CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, sort_key BLOB);
-        CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, type TEXT);
-        CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, type TEXT, threat TEXT);
+        CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, threat TEXT);
         CREATE TABLE IF NOT EXISTS agents (
             id INTEGER PRIMARY KEY,
             text TEXT NOT NULL UNIQUE,
