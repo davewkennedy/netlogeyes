@@ -20,10 +20,11 @@
     <Border Background="{DynamicResource NavBrush}">
       <DockPanel Margin="10,14">
         <StackPanel DockPanel.Dock="Top" Spacing="4">
-          <StackPanel Orientation="Horizontal" Spacing="8" Margin="4,0,0,14" VerticalAlignment="Center">
-            <Image Source="/Assets/logo.png" Width="26" Height="26"/>
+          <StackPanel Orientation="Vertical" Spacing="6" Margin="4,2,0,16" HorizontalAlignment="Left">
+            <Image Source="/Assets/logo.png" Width="72" Height="72"
+                   RenderOptions.BitmapInterpolationMode="HighQuality"/>
             <TextBlock Text="NetLogEyes" FontSize="18" FontWeight="Bold"
-                       VerticalAlignment="Center" Foreground="{DynamicResource AccBrush}"/>
+                       Foreground="{DynamicResource AccBrush}"/>
           </StackPanel>
           <Button Classes="nav" Classes.on="{Binding IsOverview}" Content="Overview"
                   Command="{Binding ShowOverviewCommand}"/>
