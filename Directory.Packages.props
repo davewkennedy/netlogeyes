@@ -10,6 +10,8 @@
     <PackageVersion Include="PDFsharp-MigraDoc" Version="[6.2.4]" />
     <!-- PDFsharp asks for 8.0.1, which has known vulnerabilities. -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
+    <!-- Reads the Nuclei templates (MIT). -->
+    <PackageVersion Include="YamlDotNet" Version="18.1.1" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Avalonia" Version="11.3.23" />
     <PackageVersion Include="Avalonia.Desktop" Version="11.3.23" />

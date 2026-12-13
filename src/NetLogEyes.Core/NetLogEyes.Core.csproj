@@ -3,6 +3,7 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="PDFsharp-MigraDoc" />
     <PackageReference Include="System.Security.Cryptography.Pkcs" />
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
   <ItemGroup>
     <!-- Inter 3.19 (SIL OFL 1.1, see Fonts/LICENSE-Inter.txt), the same
@@ -10,6 +11,11 @@
          none) and look like the app. -->
     <EmbeddedResource Include="Export\Fonts\Inter-Regular.ttf" LogicalName="NetLogEyes.Fonts.Inter-Regular.ttf" />
     <EmbeddedResource Include="Export\Fonts\Inter-Bold.ttf" LogicalName="NetLogEyes.Fonts.Inter-Bold.ttf" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- CVE signatures taken from the Nuclei templates (MIT, see
+         Signatures/NUCLEI-LICENSE.txt); "netlogeyes signatures" makes it. -->
+    <EmbeddedResource Include="Signatures\cve-signatures.json.gz" LogicalName="cve-signatures.json.gz" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NetLogEyes.Core.Tests" />

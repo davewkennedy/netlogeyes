@@ -1,9 +1,12 @@
+using System.Globalization;
+using System.Net.Http;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Signatures;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -177,6 +180,38 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
     }
 
+    // ------------------------------------------------------- CVE signatures
+
+    public string CveText =>
+        $"{CveSignatures.Current.Signatures.SelectMany(s => s.Cves).Distinct().Count():N0} known vulnerabilities, "
+        + $"from the Nuclei templates of {CveSignatures.Taken.ToString("d MMMM yyyy", CultureInfo.CurrentCulture)}.";
+
+    [ObservableProperty] private string? _cveStatus;
+
+    /// <summary>How the download is made; the screen checks use one that stays on this computer.</summary>
+    public Func<HttpClient> MakeHttp { get; set; } = () => new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+
+    // Only ever on a click: the app makes no other network request (10.13.7).
+    [RelayCommand]
+    private async Task RefreshCves()
+    {
+        try
+        {
+            CveStatus = "Downloading the Nuclei templates from GitHub (about 20 MB)...";
+            using var http = MakeHttp();
+            await Task.Run(() => CveSignatures.Refresh(http));
+            OnPropertyChanged(nameof(CveText));
+            CveStatus = "Matching the imported lines...";
+            await _main.MatchCvesAsync();
+            CveStatus = "Up to date.";
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            CveStatus = "Couldn't update; the signatures you have are kept. "
+                + (e is TaskCanceledException ? "The download took too long." : e.Message);
+        }
+    }
+
     // ---------------------------------------------------------------- about
 
     public string Version { get; } = ReadVersion();
@@ -198,6 +233,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         new("Microsoft.Data.Sqlite", "database access", "MIT"),
         new("SQLite", "database", "public domain"),
         new("PDFsharp and MigraDoc", "PDF export", "MIT"),
+        new("Nuclei templates", "CVE signatures", "MIT"),
+        new("YamlDotNet", "reading the templates", "MIT"),
         new("Inter", "typeface", "SIL Open Font License 1.1"),
         new(".NET", "runtime", "MIT"),
     };

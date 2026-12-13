@@ -273,6 +273,31 @@ the merge-on-import review.)
         fast on a large database; a database from an earlier version
         shall get its types when first opened.
 
+10.12  Threat column (added 2026-12-12 by David)
+10.12.1 The raw log shall offer a Threat column, on by default, naming
+        the kind of attack the page or query string looks like.
+
+10.13  CVE columns (added 2026-12-12 by David)
+10.13.1 The raw log shall offer a CVE column, on by default, naming the
+        known vulnerabilities whose published probe the request looks
+        like, and a CVE severity column, off by default.
+10.13.2 A match shall use only what a log holds: method, page and query
+        string. The column shall say that a match shows what was tried,
+        not that it worked.
+10.13.3 A signature that ordinary traffic would match shall be left out.
+10.13.4 Both columns shall work as the other columns do: sort, value
+        list, Show only / Hide, query, saved filters and CSV export.
+        Severity shall sort by how bad it is.
+10.13.5 The expanded line shall name each vulnerability that matched,
+        with its severity and title, and a line that matches shall be
+        tinted as a threat is.
+10.13.6 The signatures shall come with the application, so matching
+        works with no network connection.
+10.13.7 The application shall download newer signatures only when the
+        user asks for it in Settings, and shall send no log data.
+10.13.8 When the signatures change, lines already imported shall be
+        matched again.
+
 11. Display
 -----------
 11.1  The application shall have a dark theme and a light theme.

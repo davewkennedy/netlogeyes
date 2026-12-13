@@ -29,7 +29,7 @@ public sealed class CveMatcher
         Stamp = stamp;
         foreach (var s in signatures)
         {
-            var path = Normalize(s.Path, query: false);
+            var path = Normalize(s.Path);
             // The longest piece without a '*': a quick test that rules out
             // nearly every path before the pattern itself is tried.
             var anchor = path.Split('*').MaxBy(x => x.Length)!;
@@ -48,7 +48,7 @@ public sealed class CveMatcher
     /// <summary>The signatures for one path, before the method and query are looked at. Null = none.</summary>
     internal Candidates? For(string path)
     {
-        var p = Normalize(path, query: false);
+        var p = Normalize(path);
         List<Entry>? found = _exact.TryGetValue(p, out var exact) ? new(exact) : null;
         foreach (var e in _wild)
             if (p.Contains(e.Anchor, StringComparison.Ordinal) && Like(p, e.Path)) (found ??= new()).Add(e);
@@ -110,16 +110,17 @@ public sealed class CveMatcher
     /// Lower case, with percent-encoding undone twice (scanners double it up
     /// to get past filters). Signatures and requests go through the same.
     /// </summary>
-    internal static string Normalize(string s, bool query)
+    internal static string Normalize(string s)
     {
-        if (query) s = s.Replace('+', ' ');
         for (int i = 0; i < 2 && s.Contains('%'); i++)
         {
             var d = Uri.UnescapeDataString(s);
             if (d == s) break;
             s = d;
         }
-        return s.ToLowerInvariant();
+        // A space is '+' in a query string, and IIS writes one as '+' in a
+        // path too, so the two count as the same.
+        return s.Replace('+', ' ').ToLowerInvariant();
     }
 
     // Split first, then decode: an encoded & or = belongs to its value.
@@ -127,7 +128,7 @@ public sealed class CveMatcher
         query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p =>
         {
             int eq = p.IndexOf('=');
-            return eq < 0 ? (Normalize(p, true), "") : (Normalize(p[..eq], true), Normalize(p[(eq + 1)..], true));
+            return eq < 0 ? (Normalize(p), "") : (Normalize(p[..eq]), Normalize(p[(eq + 1)..]));
         }).ToArray();
 
     /// <summary>'*' = any text. Linear in practice: one backtrack point.</summary>

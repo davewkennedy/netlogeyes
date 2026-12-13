@@ -139,8 +139,8 @@ public sealed partial class RawRowVM : ObservableObject
     public RawRowVM(RawRow row) => Row = row;
 
     public RawRow Row { get; }
-    /// <summary>The line looks like an attack (ThreatSignals): the row is tinted.</summary>
-    public bool IsThreat => Row.Threat.Length > 0;
+    /// <summary>The line looks like an attack (ThreatSignals) or a CVE's probe: the row is tinted.</summary>
+    public bool IsThreat => Row.Threat.Length > 0 || Row.Cve.Length > 0;
     [ObservableProperty] private IReadOnlyList<RawCellVM> _cells = Array.Empty<RawCellVM>();
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private RawDetailVM? _detail;

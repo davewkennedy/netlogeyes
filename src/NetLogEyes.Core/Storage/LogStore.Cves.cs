@@ -10,6 +10,9 @@ namespace NetLogEyes.Core.Storage;
 public sealed partial class LogStore
 {
     private const string CveKey = "cve_signatures";
+    // The newest request matched. An older build importing into the same
+    // database adds lines without matching them; this shows it did.
+    private const string CveUptoKey = "cve_upto";
     private CveMatcher? _ownCves;
 
     /// <summary>
@@ -23,18 +26,17 @@ public sealed partial class LogStore
         set => _ownCves = value;
     }
 
-    // The stamp the stored matches are known to have.
-    private string? _cvesStamp;
-
     /// <summary>True if the stored matches are from other signatures (or none): EnsureCves will take a moment.</summary>
     public bool NeedsCves
     {
         get
         {
-            if (_cvesStamp == Cves.Stamp) return false;
-            using var cmd = Cmd("SELECT value FROM meta WHERE key = @k", ("@k", CveKey));
-            _cvesStamp = cmd.ExecuteScalar() as string;
-            return _cvesStamp != Cves.Stamp;
+            using var cmd = Cmd("""
+                SELECT EXISTS (SELECT 1 FROM meta WHERE key = @k AND value = @v)
+                    AND COALESCE((SELECT MAX(id) FROM requests), 0)
+                        <= COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = @u), 0)
+                """, ("@k", CveKey), ("@v", Cves.Stamp), ("@u", CveUptoKey));
+            return (long)cmd.ExecuteScalar()! == 0;
         }
     }
 
@@ -77,9 +79,12 @@ public sealed partial class LogStore
         }
         Exec("DROP TABLE temp.cve_uris", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES (@k, @v)", tx, ("@k", CveKey), ("@v", matcher.Stamp));
+        MarkCvesMatched(tx);
         tx.Commit();
-        _cvesStamp = matcher.Stamp;
     }
+
+    private void MarkCvesMatched(SqliteTransaction tx) =>
+        Exec("INSERT OR REPLACE INTO meta(key, value) SELECT @k, COALESCE(MAX(id), 0) FROM requests", tx, ("@k", CveUptoKey));
 
     private void AddCveTarget(CveMatcher.Candidates c, long uri, long? query, string method, string? text, SqliteTransaction tx)
     {
@@ -93,10 +98,14 @@ public sealed partial class LogStore
     private sealed class CveImport
     {
         private readonly LogStore _s;
+        private readonly bool _current;
         private readonly Dictionary<long, CveMatcher.Candidates?> _byUri = new();
         private readonly HashSet<(long, long?, string)> _done = new();
 
-        public CveImport(LogStore s) => _s = s;
+        public CveImport(LogStore s) { _s = s; _current = !s.NeedsCves; }
+
+        /// <summary>A file is in. If lines from before were still to be matched, they all are, later.</summary>
+        public void FileDone(SqliteTransaction tx) { if (_current) _s.MarkCvesMatched(tx); }
 
         public void Add(long uri, string path, long? query, string? text, string method, SqliteTransaction tx)
         {

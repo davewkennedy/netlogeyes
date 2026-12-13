@@ -1070,6 +1070,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>"Updating bot detection for existing data..." while a recheck runs.</summary>
     [ObservableProperty] private string? _recheckText;
 
+    /// <summary>Matches every imported line with the CVE signatures now installed, then shows the result.</summary>
+    public async Task MatchCvesAsync()
+    {
+        await _data.RunAsync(d => { d.Store.EnsureCves(); return true; });
+        Refresh();
+    }
+
     /// <summary>Rechecks every site whose data was classified under older rules. True if any was.</summary>
     public async Task<bool> RecheckAsync()
     {

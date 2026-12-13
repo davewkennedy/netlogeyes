@@ -76,6 +76,16 @@ never leave your computer.
 - **Raw log**: every line, Excel-style column filters, a from/to time
   range, sorting, and the full original line on a click. Fields the app
   doesn't know (`cs(Cookie)`, say) show as extra columns.
+- **Threats and CVEs** in the raw log: lines that carry an attack in the
+  address are tinted and named (SQL injection, path traversal...), and
+  lines that look like the published probe for a known vulnerability
+  show its CVE, with the severity and title on a click. It shows what
+  was tried, not that it worked. About 3,000 CVEs come with the app,
+  from the
+  [Nuclei templates](https://github.com/projectdiscovery/nuclei-templates)
+  (MIT); **Get the latest signatures** in Settings fetches newer ones.
+  That button is the only thing in the app that uses the network, and
+  it sends no log data.
 - **Queries** in the raw log: type a condition such as
   `status >= 400 and page like '/blog/%' and not agent contains 'bot'`.
   Mistakes are underlined and explained as you type; column names and
@@ -132,7 +142,8 @@ are in the app's time zone: `time >= '2026-12-01 08:00'`.
 Columns: `time`, `ip`, `method`, `page`, `query`, `status`,
 `substatus`, `win32`, `ms` (time taken), `referrer`, `agent`,
 `browser`, `version`, `os`, `device`, `label`, `server ip`, `port`,
-`user`, `host`, `bytes sent`, `bytes received`. Most also answer to
+`user`, `host`, `bytes sent`, `bytes received`, `type`, `threat`, `cve`,
+`severity`. Most also answer to
 their IIS name (`cs-uri-stem`, `sc-status`, ...); "?" next to the box
 lists them all with examples.
 

@@ -531,6 +531,7 @@ public sealed partial class LogStore : IDisposable
                 UPDATE files SET offset = @o, line_no = @l, state = @s, fields = @fl WHERE id = @id
                 """, tx, ("@o", position.Offset), ("@l", position.LineNumber), ("@s", (object?)position.State ?? DBNull.Value),
                 ("@fl", string.Join(' ', reader.FieldNames(position))), ("@id", fileId));
+            cves.FileDone(tx);
             tx.Commit();
             newLines += fileLines;
             read++;

@@ -141,6 +141,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_CVE") is not null)   // the CVE checks alone
+{
+    CveChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_TYPE") is not null)   // the Type column checks alone
 {
     TypeColumnChecks();
@@ -925,8 +931,69 @@ Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.
     "back on Default: the banner goes and the filters are Default's again");
 
 TypeColumnChecks();
+CveChecks();
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- CVE columns
+// Two well-known probes are added to a generated log, as a scanner would
+// leave them: the raw log names their CVEs, and the column, the expanded
+// line, a query and the Settings refresh work.
+void CveChecks()
+{
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    var source = data.RunAsync(d => d.Store.Sites().SelectMany(s => d.Store.Sources(s.Id)).First()).GetAwaiter().GetResult();
+    var log = Directory.GetFiles(source.Path, "*.log").OrderBy(f => f).Last();
+    var old = File.ReadAllLines(log);
+    var names = old.Last(l => l.StartsWith("#Fields:")).Split(' ')[1..];
+    string Probe(string method, string page)
+    {
+        var f = old.Last(l => !l.StartsWith('#')).Split(' ');
+        foreach (var (name, value) in new[] { ("cs-method", method), ("cs-uri-stem", page), ("cs-uri-query", "-"), ("sc-status", "404"),
+                     ("c-ip", "198.51.100.77"), ("cs(User-Agent)", "Mozilla/5.0+zgrab/0.x") })
+            if (Array.IndexOf(names, name) is var i and >= 0) f[i] = value;
+        return string.Join(' ', f);
+    }
+    File.AppendAllLines(log, new[]
+    {
+        Probe("POST", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php"),
+        Probe("GET", "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd"),
+    });
+    data.RunAsync(d => d.Store.Import(source.Id)).GetAwaiter().GetResult();
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    vm.AddFilter(NetLogEyes.Core.Filtering.FilterField.RawQuery, "cve != ''", NetLogEyes.Core.Filtering.FilterAction.ShowOnly);
+    Pump(vm.RefreshNowAsync(), 400);
+    var rows = vm.RawLog.Rows.ToList();
+    Check(rows.Count >= 2 && rows.Any(r => r.Row.Cve.Contains("CVE-2017-9841")) && rows.Any(r => r.Row.Cve.Contains("CVE-2021-41773")),
+        "cve != '' shows the probes, each with its CVE: " + string.Join(" | ", rows.Take(4).Select(r => r.Row.Cve)));
+    var cell = rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Column.Column == RawColumn.Cve);
+    Check(cell is { Cve: true, Text.Length: > 0 } && cell.Column.HeaderTip.Contains("not that it worked"),
+        $"the CVE column is on by default, in the error colour, and says what it doesn't mean: {cell?.Text} / {cell?.Column.HeaderTip}");
+    if (cell is null) return;
+    var text = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.DataContext is RawCellVM c && c.Row == cell.Row && c.Column.Column == RawColumn.Page);
+    if (text is not null) ClickOn(text);
+    WaitFor(() => cell.Row.Detail is not null);
+    Check(cell.Row.Detail is { HasCves: true } d1 && d1.Cves.All(c => c.Name.Length > 0 && c.Severity.Length > 0),
+        "the expanded line names what matched: " + string.Join(" | ", cell.Row.Detail?.Cves.Select(c => $"{c.Cve} {c.Severity} {c.Name}") ?? Array.Empty<string>()));
+    Shot("68-raw-log-cve");
+    vm.ClearAllFilters();
+
+    // Settings: a failed download says so and keeps what there is. The
+    // checks never use the network.
+    Page(() => vm.ShowSettingsCommand.Execute(null));
+    var realHttp = vm.Settings.MakeHttp;
+    vm.Settings.MakeHttp = () => new HttpClient(new NoNetwork());
+    var was = vm.Settings.CveText;
+    var button = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Get the latest signatures");
+    if (button is not null) { button.BringIntoView(); Pump(ms: 300); ClickOn(button); }
+    WaitFor(() => vm.Settings.CveStatus?.StartsWith("Couldn't") == true);
+    Check(button is not null && vm.Settings.CveStatus?.Contains("are kept") == true && vm.Settings.CveText == was,
+        $"Settings: a failed signature download says so and keeps the old ones: {vm.Settings.CveText} / {vm.Settings.CveStatus}");
+    Shot("69-settings-cve");
+    vm.Settings.MakeHttp = realHttp;
+    vm.Settings.CveStatus = null;
+}
 
 // ------------------------------------------------------- type column
 // The raw log's Type column (David, 2026-12-11): a guess from the path's
@@ -944,9 +1011,9 @@ void TypeColumnChecks()
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 300);
     var typeCol = vm.RawLog.AllColumns.FirstOrDefault(c => c.Column == RawColumn.Type);
-    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^2] == typeCol && vm.RawLog.Columns[^1].Column == RawColumn.Threat && typeCol.Name == "Type (by extension)"
+    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^3] == typeCol && vm.RawLog.Columns[^2].Column == RawColumn.Threat && vm.RawLog.Columns[^1].Column == RawColumn.Cve && typeCol.Name == "Type (by extension)"
           && typeCol.HeaderTip.Contains("not the Content-Type"),
-        $"the Type column is on by default, at the right-hand end but for Threat, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
+        $"the Type column is on by default, at the right-hand end but for Threat and CVE, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
     if (typeCol is null) return;
 
     // A layout saved by an older version gets it on the end once; hidden
@@ -956,10 +1023,10 @@ void TypeColumnChecks()
     settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
     settings.RawColumnsOffered = null;
     var upgraded = new RawLogViewModel(vm, data, settings);
-    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat" })
-          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat" })
+    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat", "Cve" })
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
           && settings.RawColumnsOffered?.Contains("Type") == true,
-        $"an older saved layout gets Type and Threat on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+        $"an older saved layout gets Type, Threat and CVE on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
     settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
     var later = new RawLogViewModel(vm, data, settings);
     Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
@@ -3238,3 +3305,9 @@ Check(closed && ms < 5000 && closing.Result is null && !File.Exists(lastCsv) && 
     $"closing during a CSV export: database let go after {ms} ms, no file left ({vm.RawLog.CsvText})");
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED (with shutdown)" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
+
+sealed class NoNetwork : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        throw new HttpRequestException("No connection.");
+}

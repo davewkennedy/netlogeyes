@@ -2,6 +2,7 @@ using System.Globalization;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Signatures;
 using NetLogEyes.Core.Storage;
 using NetLogEyes.Core.Testing;
 
@@ -19,6 +20,8 @@ static class Cli
             Print headline numbers, top pages and sources.
         netlogeyes recheck [--force] [--db path]
             Re-apply the current bot and page rules to imported data.
+        netlogeyes signatures <nuclei-templates.zip> <out.json.gz> [--date yyyy-mm-dd]
+            Make the CVE signature file from a download of the Nuclei templates.
         """;
 
     public static int Run(string[] args)
@@ -33,6 +36,7 @@ static class Cli
                 "import" => Import(positional, opts),
                 "stats" => Stats(opts),
                 "recheck" => Recheck(opts),
+                "signatures" => Signatures(positional, opts),
                 _ => Fail($"Unknown command '{args[0]}'.\n{Usage}"),
             };
         }
@@ -52,6 +56,19 @@ static class Cli
             : DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-days + 1);
         var files = FakeLogGenerator.Generate(pos[0], start, days, seed);
         Console.WriteLine($"Wrote {files.Count} files to {Path.GetFullPath(pos[0])}");
+        return 0;
+    }
+
+    static int Signatures(List<string> pos, Dictionary<string, List<string>> o)
+    {
+        if (pos.Count < 2) return Fail("signatures needs the zip and the file to write.");
+        var taken = Get(o, "date") is { } d
+            ? DateOnly.ParseExact(d, "yyyy-MM-dd", CultureInfo.InvariantCulture) : DateOnly.FromDateTime(DateTime.UtcNow);
+        using var zip = File.OpenRead(pos[0]);
+        var (signatures, counts) = NucleiDistiller.Distill(zip);
+        using (var f = File.Create(pos[1])) CveSignatures.Write(new SignatureSet(taken, signatures), f);
+        Console.WriteLine($"CVE templates: {counts.CveTemplates:N0}, unreadable: {counts.Unreadable:N0}");
+        Console.WriteLine($"Templates kept: {counts.Kept:N0}, signatures: {counts.Signatures:N0}");
         return 0;
     }
 

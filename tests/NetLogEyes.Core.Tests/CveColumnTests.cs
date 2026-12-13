@@ -132,6 +132,20 @@ public class CveColumnTests
     }
 
     [Fact]
+    public void Lines_an_older_version_added_are_matched_too()
+    {
+        using var fx = WithProbes();
+        fx.Store.EnsureCves();
+        Assert.False(fx.Store.NeedsCves);
+        // An older build knows nothing of cve_targets or the marker.
+        fx.Store.Exec("DELETE FROM cve_targets");
+        fx.Store.Exec("UPDATE meta SET value = CAST(value AS INTEGER) - 1 WHERE key = 'cve_upto'");
+        Assert.True(fx.Store.NeedsCves);
+        Assert.Equal(3, Count(fx, FilterField.Cve, "", FilterAction.Hide));
+        Assert.False(fx.Store.NeedsCves);
+    }
+
+    [Fact]
     public void Filters_pick_whole_cells()
     {
         using var fx = WithProbes();
@@ -182,6 +196,18 @@ public class CveColumnTests
         var top = raw.Rows(new RawLogQuery { Scope = fx.Scope(), SortBy = RawColumn.CveSeverity, Limit = 4 });
         Assert.Equal(new[] { "Critical", "High", "Medium", "" }, top.Select(r => r.CveSeverity));
         Assert.Equal("CVE-2022-0030", raw.Rows(new RawLogQuery { Scope = fx.Scope(), SortBy = RawColumn.Cve, Limit = 1 })[0].Cve);
+    }
+
+    [Fact]
+    public void A_CSV_export_has_the_threat_and_CVE_columns()
+    {
+        using var fx = WithProbes();
+        var csv = new StringWriter();
+        Export.CsvExport.WriteRawLog(new RawLog(fx.Store), new RawLogQuery { Scope = fx.Scope() },
+            new[] { RawColumn.Page, RawColumn.Threat, RawColumn.Cve, RawColumn.CveSeverity }, TimeZoneInfo.Utc, false, csv);
+        var lines = csv.ToString().TrimStart((char)0xFEFF).Split("\r\n");
+        Assert.Equal("Page,Threat,CVE,CVE severity", lines[0]);
+        Assert.Contains("/cgi-bin/.%2e/etc/passwd,Path traversal,\"CVE-2021-0010, CVE-2021-0011\",Critical", lines);
     }
 
     [Fact]
