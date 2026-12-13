@@ -43,6 +43,9 @@ public sealed class AppSettings
     /// </summary>
     public List<string>? RawColumnsOffered { get; set; }
 
+    /// <summary>Column widths set by the user in the other tables, by table (REQUIREMENTS 11.9).</summary>
+    public Dictionary<string, List<double>>? TableColumns { get; set; }
+
     /// <summary>Raw log agent column shows the agent text as written instead of "Browser · OS" (10.6).</summary>
     public bool RawAgentText { get; set; }
 

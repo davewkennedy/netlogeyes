@@ -81,34 +81,38 @@
                 <TextBlock DockPanel.Dock="Right" Classes="muted" Text="{Binding MembersText}" VerticalAlignment="Center"/>
                 <TextBlock Classes="h" Text="Addresses in this range"/>
               </DockPanel>
-              <Grid ColumnDefinitions="*,130,130,80,90,Auto" Margin="8,0" IsVisible="{Binding MembersWanted}">
-                <TextBlock Classes="th" Text="Address"/>
-                <TextBlock Grid.Column="1" Classes="th" Text="First seen"/>
-                <TextBlock Grid.Column="2" Classes="th" Text="Last seen"/>
-                <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-                <TextBlock Grid.Column="4" Classes="th" Text="Label" Margin="12,0,0,0"/>
-              </Grid>
-              <ItemsControl ItemsSource="{Binding Members}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:IpMemberItem">
-                    <Border Classes="row line" Padding="8,3">
-                      <Grid ColumnDefinitions="*,130,130,80,90,Auto">
-                        <TextBlock Classes="td mono" Text="{Binding Shown}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="1" Classes="muted" Text="{Binding FirstSeen}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="2" Classes="muted" Text="{Binding LastSeen}" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding Requests}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                        <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
-                          <Button Classes="memberopen" Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding IsListed}" Padding="8,1"
-                                  ToolTip.Tip="It is an entry of its own: open it"/>
-                          <Button Classes="memberadd" Content="Add" Command="{Binding AddCommand}" IsVisible="{Binding CanAdd}" Padding="8,1"
-                                  ToolTip.Tip="Add this address to IP Addresses as an entry of its own"/>
-                        </StackPanel>
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
+              <c:ResizableTable TableKey="ips.members" IsVisible="{Binding MembersWanted}">
+                <StackPanel Spacing="4">
+                  <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,130,130,80,90,56" Margin="8,0">
+                    <TextBlock Classes="th" Text="Address"/>
+                    <TextBlock Grid.Column="1" Classes="th" Text="First seen"/>
+                    <TextBlock Grid.Column="2" Classes="th" Text="Last seen"/>
+                    <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                    <TextBlock Grid.Column="4" Classes="th" Text="Label" Margin="12,0,0,0"/>
+                  </Grid>
+                  <ItemsControl ItemsSource="{Binding Members}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate DataType="vm:IpMemberItem">
+                        <Border Classes="row line" Padding="8,3">
+                          <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,130,130,80,90,56">
+                            <TextBlock Classes="td mono" Text="{Binding Shown}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Classes="muted" Text="{Binding FirstSeen}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Classes="muted" Text="{Binding LastSeen}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Classes="td" Text="{Binding Requests}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Label}" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
+                              <Button Classes="memberopen" Content="Open" Command="{Binding OpenCommand}" IsVisible="{Binding IsListed}" Padding="8,1"
+                                      ToolTip.Tip="It is an entry of its own: open it"/>
+                              <Button Classes="memberadd" Content="Add" Command="{Binding AddCommand}" IsVisible="{Binding CanAdd}" Padding="8,1"
+                                      ToolTip.Tip="Add this address to IP Addresses as an entry of its own"/>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </c:ResizableTable>
             </StackPanel>
           </Border>
 
@@ -208,9 +212,12 @@
                        IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
             <TextBlock Classes="muted" Text="Last seen, requests and labels are not available yet." TextWrapping="Wrap"
                        IsVisible="{Binding SummariesUnavailable}"/>
+          </StackPanel>
 
+          <c:ResizableTable TableKey="ips.entries">
+            <DockPanel>
             <!-- Sortable column heads (14.9) -->
-            <Grid ColumnDefinitions="26,*,80,70,80" Margin="6,4,6,0">
+            <Grid DockPanel.Dock="Top" c:ResizableTable.Part="Head" ColumnDefinitions="26,*,80,70,80" Margin="6,4,6,0">
               <Button Grid.Column="1" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:IpSort.Name}">
                 <TextBlock Classes="th"><Run Text="Name / address"/><Run Text="{Binding NameGlyph}"/></TextBlock>
               </Button>
@@ -226,14 +233,12 @@
                 <TextBlock Classes="th"><Run Text="Label"/><Run Text="{Binding LabelGlyph}"/></TextBlock>
               </Button>
             </Grid>
-          </StackPanel>
-
           <Panel>
             <TextBlock Classes="muted" Text="{Binding EmptyText}" TextWrapping="Wrap" Margin="6,8" IsVisible="{Binding IsEmpty}"/>
             <ListBox x:Name="EntryList" Classes="ips" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}" Background="Transparent">
               <ListBox.ItemTemplate>
                 <DataTemplate DataType="vm:IpEntryRow">
-                  <Grid ColumnDefinitions="26,*,80,70,80">
+                  <Grid c:ResizableTable.Part="Row" ColumnDefinitions="26,*,80,70,80">
                     <CheckBox IsChecked="{Binding IsChecked}" MinWidth="0" VerticalAlignment="Center"
                               ToolTip.Tip="Tick two to compare"/>
                     <StackPanel Grid.Column="1" Spacing="0">
@@ -258,6 +263,8 @@
               </ListBox.ItemTemplate>
             </ListBox>
           </Panel>
+            </DockPanel>
+          </c:ResizableTable>
         </DockPanel>
       </Border>
 

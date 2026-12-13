@@ -146,6 +146,10 @@ internal sealed partial class FilterSql
                 return cats.Count == 0 ? "0"
                     : $"{ThreatExprSql} COLLATE NOCASE IN ({string.Join(", ", cats)})";
             }
+            case FilterField.Cve:
+                return CveSql("cves", match, P);
+            case FilterField.CveSeverity:
+                return CveSql("severity", match, P);
             case FilterField.Query:
                 return Nullable("r.query_id", "queries", match);
             case FilterField.Referrer:
@@ -210,6 +214,22 @@ internal sealed partial class FilterSql
     internal const string ThreatExprSql =
         "COALESCE(NULLIF((SELECT threat FROM uris WHERE id = r.uri_id), ''), " +
         "NULLIF((SELECT threat FROM queries WHERE id = r.query_id), ''), '')";
+
+    /// <summary>A column of the request's cve_targets row, '' if it matches no CVE.</summary>
+    internal static string CveExprSql(string column) =>
+        $"COALESCE((SELECT {column} FROM cve_targets WHERE uri_id = r.uri_id AND query_id = COALESCE(r.query_id, 0) AND method = r.method), '')";
+
+    // Tested in C# over the distinct values stored (a few hundred at most).
+    private string CveSql(string column, Func<string, bool> test, Func<string, string> param)
+    {
+        _store.EnsureCves();
+        var values = new List<string> { "" };
+        using (var cmd = _store.Cmd($"SELECT DISTINCT {column} FROM cve_targets"))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) values.Add(r.GetString(0));
+        var picked = values.Where(test).Select(param).ToList();
+        return picked.Count == 0 ? "0" : $"{CveExprSql(column)} IN ({string.Join(", ", picked)})";
+    }
 
     internal static string InsertJoins(string where, string joins)
     {

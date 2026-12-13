@@ -42,12 +42,15 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
+            Controls.ResizableTable.Saved = vm.TableColumns;
             ProvideServices(vm);
             // A menu item that changes the page (Add to IP Addresses) leaves no flyout behind.
             vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.Page)) RecentButton.Flyout?.Hide(); };
         };
         // Esc and Ctrl+F first, before the focused control sees them.
         AddHandler(KeyDownEvent, Window_KeyDown, RoutingStrategies.Tunnel);
+        // The mouse's back and forward buttons, wherever the pointer is (11.10).
+        AddHandler(PointerPressedEvent, Window_SideButton, RoutingStrategies.Tunnel);
         // A dialog that opens takes the keyboard focus (and Tab cycles in it).
         foreach (var overlay in this.GetLogicalDescendants().OfType<Border>().Where(b => b.Classes.Contains("overlay")))
             overlay.PropertyChanged += (_, e) =>
@@ -169,6 +172,17 @@ public partial class MainWindow : Window
             vm.PickRecent(item);
             RecentButton.Flyout?.Hide();
         }
+    }
+
+    /// <summary>Back and Forward; not while a dialog is open.</summary>
+    private void Window_SideButton(object? sender, PointerPressedEventArgs e)
+    {
+        var kind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (kind is not (PointerUpdateKind.XButton1Pressed or PointerUpdateKind.XButton2Pressed)) return;
+        e.Handled = true;
+        if (DataContext is not MainViewModel vm || vm.Confirm is not null || vm.RawLog.CsvOpen || vm.Pdf.IsOpen) return;
+        if (kind == PointerUpdateKind.XButton1Pressed) vm.GoBack();
+        else vm.GoForward();
     }
 
     /// <summary>A left click on empty space clears the session filters (with Undo).</summary>

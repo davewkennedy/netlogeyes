@@ -273,6 +273,31 @@ the merge-on-import review.)
         fast on a large database; a database from an earlier version
         shall get its types when first opened.
 
+10.12  Threat column (added 2026-12-12 by David)
+10.12.1 The raw log shall offer a Threat column, on by default, naming
+        the kind of attack the page or query string looks like.
+
+10.13  CVE columns (added 2026-12-12 by David)
+10.13.1 The raw log shall offer a CVE column, on by default, naming the
+        known vulnerabilities whose published probe the request looks
+        like, and a CVE severity column, off by default.
+10.13.2 A match shall use only what a log holds: method, page and query
+        string. The column shall say that a match shows what was tried,
+        not that it worked.
+10.13.3 A signature that ordinary traffic would match shall be left out.
+10.13.4 Both columns shall work as the other columns do: sort, value
+        list, Show only / Hide, query, saved filters and CSV export.
+        Severity shall sort by how bad it is.
+10.13.5 The expanded line shall name each vulnerability that matched,
+        with its severity and title, and a line that matches shall be
+        tinted as a threat is.
+10.13.6 The signatures shall come with the application, so matching
+        works with no network connection.
+10.13.7 The application shall download newer signatures only when the
+        user asks for it in Settings, and shall send no log data.
+10.13.8 When the signatures change, lines already imported shall be
+        matched again.
+
 11. Display
 -----------
 11.1  The application shall have a dark theme and a light theme.
@@ -286,6 +311,23 @@ the merge-on-import review.)
 11.7  Time zone offsets shall follow daylight saving per timestamp.
 11.8  The user shall be able to mask the last part of IP addresses on
       screen.
+11.9  Every table's columns shall be resizable by dragging a heading's
+      edge (added 2026-12-12 by David).
+11.9.1 A table shall fill the width it has until a column is resized;
+       after that it shall keep the user's widths and scroll sideways
+       when they don't fit.
+11.9.2 A double-click on an edge shall fit the column to its text.
+11.9.3 The widths shall be saved between sessions, and the headings'
+       right-click menu shall offer to reset them.
+11.10 The mouse's back and forward buttons shall go back and forward
+      through the session's screens and views (added 2026-12-12 by David).
+11.10.1 A view is the screen, site, profile, date range, time range, the
+        All / People only / Bots only choice, and which filters are on.
+11.10.2 One click shall be one step, even if it changes both the filters
+        and the screen.
+11.10.3 Going back or forward shall never edit, delete or bring back a
+        saved filter or profile. An On Demand filter saved since then
+        shall be off; an Always On one shall stay on.
 
 12. Export
 ----------

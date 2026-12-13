@@ -86,6 +86,19 @@
 
       <Border Classes="panel">
         <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="CVE signatures"/>
+          <TextBlock Text="{Binding CveText}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+          <Button Content="Get the latest signatures" Command="{Binding RefreshCvesCommand}" HorizontalAlignment="Left"
+                  ToolTip.Tip="Downloads the public Nuclei templates from GitHub. No log data is sent."/>
+          <TextBlock Text="{Binding CveStatus}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding CveStatus, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="They name the CVE column in the raw log. This button is the only thing in the app that uses the network, and it sends no log data."/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
           <TextBlock Classes="h" Text="Where things are kept"/>
           <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,6,Auto,6,Auto">
             <TextBlock Classes="muted" Text="Database" VerticalAlignment="Center" Margin="0,0,14,0"/>

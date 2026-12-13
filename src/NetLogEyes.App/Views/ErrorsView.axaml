@@ -78,36 +78,40 @@
             <TextBlock Classes="h" Text="Broken links"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding BrokenLinks.EmptyText}" IsVisible="{Binding BrokenLinks.IsEmpty}"/>
-          <Grid ColumnDefinitions="*,*,90,120" Margin="8,0" IsVisible="{Binding BrokenLinks.HasItems}">
-            <TextBlock Classes="th" Text="Missing page"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Linked from"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding BrokenLinks.Items}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:BrokenLinkItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="*,*,90,120">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                      <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
-                      <Border IsVisible="{Binding Flaky}" Padding="5,1" CornerRadius="3" VerticalAlignment="Center"
-                              Background="{DynamicResource UnsureBgBrush}"
-                              ToolTip.Tip="This page also worked in this range: a one-off 404, not a broken link">
-                        <TextBlock Text="one-off" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
-                      </Border>
-                    </StackPanel>
-                    <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding FromPage}" ToolTip.Tip="{Binding FromPage}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="3" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <c:ResizableTable TableKey="errors.broken" IsVisible="{Binding BrokenLinks.HasItems}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,*,90,120" Margin="8,0">
+                <TextBlock Classes="th" Text="Missing page"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Linked from"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding BrokenLinks.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:BrokenLinkItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,*,90,120">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                          <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                          <Border IsVisible="{Binding Flaky}" Padding="5,1" CornerRadius="3" VerticalAlignment="Center"
+                                  Background="{DynamicResource UnsureBgBrush}"
+                                  ToolTip.Tip="This page also worked in this range: a one-off 404, not a broken link">
+                            <TextBlock Text="one-off" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>
+                          </Border>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Classes="td mono" Text="{Binding FromPage}" ToolTip.Tip="{Binding FromPage}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
 
@@ -119,34 +123,38 @@
             <TextBlock Classes="h" Text="Server errors"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding ServerErrors.EmptyText}" IsVisible="{Binding ServerErrors.IsEmpty}"/>
-          <Grid ColumnDefinitions="*,60,90,*,100,120" Margin="8,0" IsVisible="{Binding ServerErrors.HasItems}">
-            <TextBlock Classes="th" Text="Page"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="Mostly from" Margin="16,0,0,0"/>
-            <TextBlock Grid.Column="4" Classes="th" Text="Label"/>
-            <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding ServerErrors.Items}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:ServerErrorItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="*,60,90,*,100,120">
-                    <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="1" Classes="td mono s5" Text="{Binding StatusText}"/>
-                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopAgent}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding TopAgent}"/>
-                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding TopLabel}" VerticalAlignment="Center"/>
-                    <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <c:ResizableTable TableKey="errors.server" IsVisible="{Binding ServerErrors.HasItems}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,60,90,*,100,120" Margin="8,0">
+                <TextBlock Classes="th" Text="Page"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Status"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Mostly from" Margin="16,0,0,0"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Label"/>
+                <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding ServerErrors.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:ServerErrorItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,60,90,*,100,120">
+                        <TextBlock Classes="td mono" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="1" Classes="td mono s5" Text="{Binding StatusText}"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding CountText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopAgent}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding TopAgent}"/>
+                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding TopLabel}" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
 
@@ -158,32 +166,36 @@
             <TextBlock Classes="h" Text="Missing pages people asked for"/>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding NotFound.EmptyText}" IsVisible="{Binding NotFound.IsEmpty}"/>
-          <Grid ColumnDefinitions="*,80,80,*,120" Margin="8,0" IsVisible="{Binding NotFound.HasItems}">
-            <TextBlock Classes="th" Text="Page"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="Mostly came from" Margin="16,0,0,0"/>
-            <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding NotFound.Items}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:NotFoundItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="*,80,80,*,120">
-                    <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Grid.Column="1" Classes="td" Text="{Binding HitsText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopReferrer}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
-                               ToolTip.Tip="{Binding TopReferrer}"/>
-                    <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <c:ResizableTable TableKey="errors.missing" IsVisible="{Binding NotFound.HasItems}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,80,80,*,120" Margin="8,0">
+                <TextBlock Classes="th" Text="Page"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Mostly came from" Margin="16,0,0,0"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding NotFound.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:NotFoundItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,80,80,*,120">
+                        <TextBlock Classes="td mono s4" Text="{Binding Page}" ToolTip.Tip="{Binding Page}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding HitsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding TopReferrer}" Margin="16,0,0,0" TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding TopReferrer}"/>
+                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
     </StackPanel>

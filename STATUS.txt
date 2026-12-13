@@ -4,6 +4,36 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Resizable columns, back and forward (Hank)                   DONE 2026-12-12
+-----------------------------------------------------------------------------
+
+[done] All ten tables resize like the raw log (11.9): one shared control,
+       Controls/ResizableTable. Name-and-count lists are left as they are.
+[done] The mouse's back and forward buttons go through screens and views
+       (11.10); nothing on screen for it. MainViewModel.History.cs.
+[fix]  Linux: a deleted log folder was noticed only at the next poll, which
+       had failed CI since e401254.
+Judgement calls: scroll position and open rows aren't part of a view. An
+On Demand filter saved after a view is off when you go back to it; an
+Always On one stays on.
+
+CVE columns in the raw log (Hank)                            DONE 2026-12-12
+-----------------------------------------------------------------------------
+
+[done] CVE column (on by default) and CVE severity (off), from signatures
+       taken from the Nuclei templates: sort, value list, filter, query
+       (cve, severity), CSV, expanded line (10.13). Schema 6 (cve_targets).
+[done] "netlogeyes signatures" makes the bundled file from a download of
+       the templates; "Get the latest signatures" in Settings does the
+       same in the app. Of 4,707 CVE templates, 3,009 can be told from a
+       log (3,830 signatures); the others need the server's answer or a
+       request body, or ask for something ordinary traffic asks for too.
+[fix]  The Threat column was empty in CSV exports.
+Judgement calls: WordPress admin, ajax and REST calls are left out unless
+the address itself holds an attack, or every WordPress site would be full
+of false CVEs. The signature file is compressed, so virus scanners don't
+take a file of attack strings for malware.
+
 Visitor groups and app-wide flags (Hank)                     DONE 2026-12-12
 -----------------------------------------------------------------------------
 

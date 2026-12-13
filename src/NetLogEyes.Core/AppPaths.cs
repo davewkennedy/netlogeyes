@@ -17,5 +17,7 @@ public static class AppPaths
     /// <summary>The labels the user gave visitors, for every site (REQUIREMENTS 7.8).</summary>
     public static string FlagFile => Path.Combine(ConfigFolder, "visitor-flags.csv");
     public static string SettingsFile => Path.Combine(ConfigFolder, "settings.json");
+    /// <summary>CVE signatures downloaded from Settings (REQUIREMENTS 10.13.7).</summary>
+    public static string CveSignatureFile => Path.Combine(DataFolder, "cve-signatures.json.gz");
     public static string Database => Path.Combine(DataFolder, "netlogeyes.db");
 }

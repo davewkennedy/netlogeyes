@@ -19,6 +19,10 @@ public enum RawColumn
     Type,
     /// <summary>An exploit attempt in the URL or query string (ThreatSignals); empty if none.</summary>
     Threat,
+    /// <summary>The CVEs whose published probe the request looks like (CveMatcher); empty if none.</summary>
+    Cve,
+    /// <summary>The worst severity of those CVEs; empty if none.</summary>
+    CveSeverity,
 }
 
 /// <summary>One log line as the raw log shows it.</summary>
@@ -48,6 +52,16 @@ public sealed record RawRow(
     /// is clean. Empty when neither looks like an attack. Not a logged field.
     /// </summary>
     public string Threat { get; init; } = "";
+
+    /// <summary>
+    /// The CVEs whose published probe the request looks like, as
+    /// "CVE-2021-41773, CVE-2021-42013", worst first (see
+    /// <see cref="Signatures.CveMatcher"/>). Empty if none. Not a logged field.
+    /// </summary>
+    public string Cve { get; init; } = "";
+
+    /// <summary>The worst severity of those CVEs, or empty.</summary>
+    public string CveSeverity { get; init; } = "";
 }
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
@@ -57,7 +71,11 @@ public sealed record RawDetail(
     IReadOnlyList<KeyValuePair<string, string>> Fields,
     /// <summary>The original line exactly as written, or null if the file is gone or changed.</summary>
     string? OriginalLine,
-    string FilePath, long LineNumber);
+    string FilePath, long LineNumber)
+{
+    /// <summary>The signatures behind the line's CVE column, worst first.</summary>
+    public IReadOnlyList<Signatures.CveSignature> Cves { get; init; } = Array.Empty<Signatures.CveSignature>();
+}
 
 /// <summary>A distinct value of a column and how many lines have it.</summary>
 public sealed record ValueCount(string Value, long Count);
@@ -151,6 +169,7 @@ public sealed class RawLog
         var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
         if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
         if (q.SortBy == RawColumn.Threat) _store.EnsureThreat();
+        if (q.SortBy is RawColumn.Cve or RawColumn.CveSeverity) _store.EnsureCves();
         var (sortExpr, sortJoin) = SortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         var dir = q.Descending ? "DESC" : "ASC";
@@ -219,9 +238,12 @@ public sealed class RawLog
         // line there, the fields come from what was stored at import.
         if (format == "iis-w3c" && ReadOriginal(path, offset, length) is { } original
             && Split(original.Line, original.Header, row) is { } fields)
-            return new RawDetail(row, fields, original.Line, path, lineNo);
-        return new RawDetail(row, FromStored(row, storedFields, extra), null, path, lineNo);
+            return new RawDetail(row, fields, original.Line, path, lineNo) { Cves = CvesOf(row) };
+        return new RawDetail(row, FromStored(row, storedFields, extra), null, path, lineNo) { Cves = CvesOf(row) };
     }
+
+    private IReadOnlyList<Signatures.CveSignature> CvesOf(RawRow row) =>
+        row.Cve.Length == 0 ? Array.Empty<Signatures.CveSignature>() : _store.Cves.Match(row.Method, row.Page, row.Query);
 
     /// <summary>
     /// The column's distinct values with counts, most common first, at most
@@ -298,6 +320,7 @@ public sealed class RawLog
         var ids = new List<long>();
         if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
         if (q.SortBy == RawColumn.Threat) _store.EnsureThreat();
+        if (q.SortBy is RawColumn.Cve or RawColumn.CveSeverity) _store.EnsureCves();
         var (sortExpr, sortJoin) = ExportSortKey(q.SortBy);
         if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
         using (var cmd = _store.Cmd($"SELECT r.id {where} ORDER BY {sortExpr} {dir}, r.id {dir}"))
@@ -407,9 +430,9 @@ public sealed class RawLog
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
         r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type,
-        u.threat, q.threat
+        u.threat, q.threat, ct.cves, ct.severity
         """;
-    private const int RowColumnCount = 30;
+    private const int RowColumnCount = 32;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -417,6 +440,7 @@ public sealed class RawLog
         JOIN ips i ON i.id = r.ip_id JOIN uris u ON u.id = r.uri_id
         JOIN agents a ON a.id = r.agent_id LEFT JOIN queries q ON q.id = r.query_id
         LEFT JOIN referers rf ON rf.id = r.referer_id
+        LEFT JOIN cve_targets ct ON ct.uri_id = r.uri_id AND ct.query_id = COALESCE(r.query_id, 0) AND ct.method = r.method
         """;
 
     private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r)
@@ -435,6 +459,8 @@ public sealed class RawLog
             Type = S(27) ?? UriTypes.Of(r.GetString(4)),
             // The path's threat, or the query's if the path is clean ('').
             Threat = S(28) is { Length: > 0 } pt ? pt : (S(29) ?? ""),
+            Cve = S(30) ?? "",
+            CveSeverity = S(31) ?? "",
         };
     }
 
@@ -472,6 +498,11 @@ public sealed class RawLog
         // The effective threat (path's, else query's): needs both tables.
         RawColumn.Threat => ("COALESCE(NULLIF(tu.threat, ''), NULLIF(tq.threat, ''), '')",
             "JOIN uris tu ON tu.id = r.uri_id LEFT JOIN queries tq ON tq.id = r.query_id"),
+        RawColumn.Cve => (FilterSql.CveExprSql("cves"), null),
+        // By how bad, not by name; lines without a CVE are the least.
+        RawColumn.CveSeverity => ($"CASE {FilterSql.CveExprSql("severity")} WHEN '' THEN -1 "
+            + string.Concat(Signatures.CveMatcher.Severities.Select((s, i) => $"WHEN '{s}' THEN {Signatures.CveMatcher.Severities.Count - i} "))
+            + "ELSE 0 END", null),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -509,6 +540,8 @@ public sealed class RawLog
         // Grouped by the effective threat itself (the joins are added to the
         // inner query by Values); there are only a handful of distinct values.
         RawColumn.Threat => ("COALESCE(NULLIF(tu.threat, ''), NULLIF(tq.threat, ''), '')", "g.k", null),
+        RawColumn.Cve => (FilterSql.CveExprSql("cves"), "g.k", null),
+        RawColumn.CveSeverity => (FilterSql.CveExprSql("severity"), "g.k", null),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -521,6 +554,7 @@ public sealed class RawLog
         var (where, args) = new FilterSql(_store).Where(scope.With(forRawLog: true, filters: filters));
         if (column == RawColumn.Type) _store.EnsureUriTypes();
         if (column == RawColumn.Threat) _store.EnsureThreat();
+        if (column is RawColumn.Cve or RawColumn.CveSeverity) _store.EnsureCves();
         var (key, value, join) = ValueKey(column);
         // The threat key reads both dictionary tables, so join them into the
         // inner grouping query (grouped by the resolved threat, not an id).
@@ -729,6 +763,8 @@ public sealed class RawLog
         RawColumn.Label => FilterField.Label,
         RawColumn.Type => FilterField.Type,
         RawColumn.Threat => FilterField.Threat,
+        RawColumn.Cve => FilterField.Cve,
+        RawColumn.CveSeverity => FilterField.CveSeverity,
         _ => null,
     };
 }

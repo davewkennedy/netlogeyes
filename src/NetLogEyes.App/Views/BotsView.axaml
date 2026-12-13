@@ -50,35 +50,39 @@
               <TextBlock Classes="h" Text="Top bots"/>
             </DockPanel>
             <TextBlock Classes="muted" Text="{Binding TopBotsEmptyText}" IsVisible="{Binding TopBotsEmpty}" TextWrapping="Wrap"/>
-            <Grid ColumnDefinitions="*,96,70,80,96" Margin="6,0" IsVisible="{Binding !TopBotsEmpty}">
-              <TextBlock Classes="th" Text="Name"/>
-              <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
-              <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
-              <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-              <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-            </Grid>
-            <ItemsControl ItemsSource="{Binding TopBots}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="vm:BotItem">
-                  <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,5">
-                    <Border.ContextMenu>
-                      <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                    </Border.ContextMenu>
-                    <Grid ColumnDefinitions="*,96,70,80,96">
-                      <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
-                      <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
-                              Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
-                        <TextBlock Text="{Binding LabelText}"/>
+            <c:ResizableTable TableKey="bots.top" IsVisible="{Binding !TopBotsEmpty}">
+              <StackPanel Spacing="4">
+                <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,96,70,80,96" Margin="6,0">
+                  <TextBlock Classes="th" Text="Name"/>
+                  <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
+                  <TextBlock Grid.Column="2" Classes="th" Text="Visitors" HorizontalAlignment="Right"/>
+                  <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                  <TextBlock Grid.Column="4" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+                </Grid>
+                <ItemsControl ItemsSource="{Binding TopBots}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:BotItem">
+                      <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,5">
+                        <Border.ContextMenu>
+                          <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                        </Border.ContextMenu>
+                        <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,96,70,80,96">
+                          <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
+                          <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
+                                  Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                            <TextBlock Text="{Binding LabelText}"/>
+                          </Border>
+                          <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
+                          <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                          <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
+                                     VerticalAlignment="Center"/>
+                        </Grid>
                       </Border>
-                      <TextBlock Grid.Column="2" Classes="td" Text="{Binding VisitorsText}" HorizontalAlignment="Right"/>
-                      <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
-                      <TextBlock Grid.Column="4" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
-                                 VerticalAlignment="Center"/>
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </c:ResizableTable>
           </StackPanel>
         </Border>
         <ContentControl Grid.Column="2" Content="{Binding Reasons}" VerticalAlignment="Top"/>
@@ -106,54 +110,58 @@
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0" TextWrapping="Wrap"/>
           <TextBlock Classes="muted" Text="{Binding VisitorsEmptyText}" IsVisible="{Binding VisitorsEmpty}" Margin="0,6" TextWrapping="Wrap"/>
-          <Grid ColumnDefinitions="2*,100,3*,76,60,96,124" Margin="6,6,6,0" IsVisible="{Binding !VisitorsEmpty}">
-            <TextBlock Classes="th" Text="Visitor"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Why"/>
-            <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="4" Classes="th" Text="Pages" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-            <TextBlock Grid.Column="6" Classes="th" Text="Override" Margin="14,0,0,0"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Visitors}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:VisitorItem">
-                <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,6">
-                  <Border.ContextMenu>
-                    <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
-                  </Border.ContextMenu>
-                  <Grid ColumnDefinitions="2*,100,3*,76,60,96,124">
-                    <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding AgentToolTip}">
-                      <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
-                      <TextBlock Classes="mono" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="{Binding Ip}"/>
-                    </StackPanel>
-                    <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
-                            Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
-                      <TextBlock Text="{Binding LabelText}"/>
+          <c:ResizableTable TableKey="bots.visitors" IsVisible="{Binding !VisitorsEmpty}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="2*,100,3*,76,60,96,124" Margin="6,6,6,0">
+                <TextBlock Classes="th" Text="Visitor"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Why"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Pages" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="6" Classes="th" Text="Override" Margin="14,0,0,0"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Visitors}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:VisitorItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line" Background="Transparent" Padding="6,6">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="2*,100,3*,76,60,96,124">
+                        <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding AgentToolTip}">
+                          <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
+                          <TextBlock Classes="mono" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="{Binding Ip}"/>
+                        </StackPanel>
+                        <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
+                                Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                          <TextBlock Text="{Binding LabelText}"/>
+                        </Border>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding Reason}" TextWrapping="Wrap"
+                                   TextTrimming="None" Margin="0,0,10,0"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="4" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
+                                   VerticalAlignment="Center"/>
+                        <StackPanel Grid.Column="6" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <ComboBox MinWidth="108" ItemsSource="{Binding Options}" SelectedItem="{Binding Override}"
+                                  ToolTip.Tip="Auto = NetLogEyes decides. Any other choice is saved and overrides it.">
+                          <ComboBox.ItemTemplate>
+                            <DataTemplate DataType="vm:OverrideOption">
+                              <TextBlock Text="{Binding Text}"/>
+                            </DataTemplate>
+                          </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <CheckBox Content="Whole IP" FontSize="11" Margin="0,-2,0,-5" IsChecked="{Binding WholeIp}"
+                                  ToolTip.Tip="Ticked: your label covers this address whatever its user agent. Unticked: only this exact visitor (address and user agent)."/>
+                        </StackPanel>
+                      </Grid>
                     </Border>
-                    <TextBlock Grid.Column="2" Classes="td" Text="{Binding Reason}" TextWrapping="Wrap"
-                               TextTrimming="None" Margin="0,0,10,0"/>
-                    <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="4" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
-                    <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
-                               VerticalAlignment="Center"/>
-                    <StackPanel Grid.Column="6" Margin="14,0,0,0" VerticalAlignment="Center">
-                    <ComboBox MinWidth="108" ItemsSource="{Binding Options}" SelectedItem="{Binding Override}"
-                              ToolTip.Tip="Auto = NetLogEyes decides. Any other choice is saved and overrides it.">
-                      <ComboBox.ItemTemplate>
-                        <DataTemplate DataType="vm:OverrideOption">
-                          <TextBlock Text="{Binding Text}"/>
-                        </DataTemplate>
-                      </ComboBox.ItemTemplate>
-                    </ComboBox>
-                    <CheckBox Content="Whole IP" FontSize="11" Margin="0,-2,0,-5" IsChecked="{Binding WholeIp}"
-                              ToolTip.Tip="Ticked: your label covers this address whatever its user agent. Unticked: only this exact visitor (address and user agent)."/>
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
           <Button Content="More visitors" Command="{Binding LoadMoreCommand}" IsVisible="{Binding CanLoadMore}"
                   HorizontalAlignment="Right" Margin="0,8,0,0"/>
         </StackPanel>
@@ -207,29 +215,33 @@
             </StackPanel>
           </Border>
 
-          <Grid ColumnDefinitions="180,*,110,90" Margin="6,6,6,0" IsVisible="{Binding !IsEmpty}">
-            <TextBlock Classes="th" Text="IP address"/>
-            <TextBlock Grid.Column="1" Classes="th" Text="Covers"/>
-            <TextBlock Grid.Column="2" Classes="th" Text="Your label"/>
-          </Grid>
-          <ItemsControl ItemsSource="{Binding Items}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:FlagItem">
-                <Border Classes="row line" Padding="6,4">
-                  <Grid ColumnDefinitions="180,*,110,90">
-                    <TextBlock Classes="mono" FontSize="11" VerticalAlignment="Center" Text="{Binding Ip}"/>
-                    <TextBlock Grid.Column="1" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
-                    <Border Grid.Column="2" Classes="pill" Classes.known="{Binding IsKnown}"
-                            Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
-                      <TextBlock Text="{Binding LabelText}"/>
+          <c:ResizableTable TableKey="bots.flags" IsVisible="{Binding !IsEmpty}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="180,*,110,90" Margin="6,6,6,0">
+                <TextBlock Classes="th" Text="IP address"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Covers"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Your label"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:FlagItem">
+                    <Border Classes="row line" Padding="6,4">
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="180,*,110,90">
+                        <TextBlock Classes="mono" FontSize="11" VerticalAlignment="Center" Text="{Binding Ip}"/>
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
+                        <Border Grid.Column="2" Classes="pill" Classes.known="{Binding IsKnown}"
+                                Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                          <TextBlock Text="{Binding LabelText}"/>
+                        </Border>
+                        <Button Grid.Column="3" Content="Remove" Padding="8,2" HorizontalAlignment="Right" Command="{Binding RemoveCommand}"
+                                ToolTip.Tip="Back to the automatic label, on every site"/>
+                      </Grid>
                     </Border>
-                    <Button Grid.Column="3" Content="Remove" Padding="8,2" HorizontalAlignment="Right" Command="{Binding RemoveCommand}"
-                            ToolTip.Tip="Back to the automatic label, on every site"/>
-                  </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
         </StackPanel>
       </Border>
     </StackPanel>

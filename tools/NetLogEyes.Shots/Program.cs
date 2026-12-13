@@ -141,6 +141,24 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_BACK") is not null)   // the back/forward checks alone
+{
+    BackForwardChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the table column checks alone
+{
+    TableColumnChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_CVE") is not null)   // the CVE checks alone
+{
+    CveChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_TYPE") is not null)   // the Type column checks alone
 {
     TypeColumnChecks();
@@ -925,8 +943,244 @@ Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.
     "back on Default: the banner goes and the filters are Default's again");
 
 TypeColumnChecks();
+CveChecks();
+TableColumnChecks();
+BackForwardChecks();
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- back and forward
+// The mouse's side buttons go through screens and views (11.10).
+void BackForwardChecks()
+{
+    void Side(MouseButton b)
+    {
+        win.MouseMove(new Point(w / 2.0, h / 2.0));
+        win.MouseDown(new Point(w / 2.0, h / 2.0), b);
+        win.MouseUp(new Point(w / 2.0, h / 2.0), b);
+        Pump(ms: 400);
+    }
+    void Back() => Side(MouseButton.XButton1);
+    void Forward() => Side(MouseButton.XButton2);
+    void Do(Action a) { a(); Pump(ms: 300); }
+    string State() => $"{vm.Page} | {vm.SelectedRange.Days} | {vm.Group} | {Chips()} | {vm.RawLog.FromUtc:s}";
+    string File1() { var f = Path.Combine(NetLogEyes.Core.AppPaths.ConfigFolder); return string.Join("\n", Directory.GetFiles(f, "*.json", SearchOption.AllDirectories)
+        .Where(p => !p.EndsWith("settings.json")).Order().Select(p => p + File.ReadAllText(p))); }
+
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    Pump(ms: 300);
+    var states = new List<string> { State() };
+    void Step(Action a) { Do(a); states.Add(State()); }
+    var range = vm.SelectedRange;
+    Step(() => vm.ShowPagesCommand.Execute(null));
+    Step(() => vm.AddFilter(FilterField.Method, "GET", FilterAction.ShowOnly));
+    Step(() => { vm.AddFilter(FilterField.Status, "404", FilterAction.ShowOnly); vm.ShowRawLogCommand.Execute(null); });   // "See the lines"
+    Step(() => vm.RawLog.SetTimeRange(DateTime.UtcNow.Date.AddDays(-3), DateTime.UtcNow.Date));
+    Step(() => vm.Group = VisitorGroup.Bots);
+    Step(() => vm.SelectedRange = vm.Ranges.First(r => r != range));
+    Step(() => vm.ShowBotsCommand.Execute(null));
+    Step(() => vm.ClearAllFilters());
+    bool every = true;
+    for (int i = states.Count - 2; i >= 0; i--) { Back(); if (State() != states[i]) { every = false; Console.WriteLine($"  back to {i}: {State()}\n  wanted: {states[i]}"); } }
+    Check(every && states.Distinct().Count() == states.Count, $"the back button retraces {states.Count - 1} steps, one per click");
+    every = true;
+    for (int i = 1; i < states.Count; i++) { Forward(); if (State() != states[i]) { every = false; Console.WriteLine($"  forward to {i}: {State()}\n  wanted: {states[i]}"); } }
+    Forward();
+    Check(every && State() == states[^1] && !vm.CanGoForward, "the forward button goes through them again, and stops at the last");
+
+    Back(); Back();
+    Do(() => vm.ShowErrorsCommand.Execute(null));
+    Check(vm.CanGoBack && !vm.CanGoForward, "going somewhere new drops the forward steps");
+    Pump(vm.RefreshNowAsync(), 400);
+    Check(!vm.CanGoForward, "a refresh isn't a step");
+
+    // Saved filters: saved, edited and deleted ones stay as they are now.
+    vm.ClearAllFilters();
+    Do(() => vm.ShowPagesCommand.Execute(null));
+    Do(() => vm.AddFilter(FilterField.Status, "404", FilterAction.Hide));
+    Do(() => vm.ShowErrorsCommand.Execute(null));
+    var chip = vm.Filters.First(c => c.IsSession && c.Filter.Value == "404");
+    Do(() => vm.SetLifetime(chip, FilterLifetime.OnDemand));
+    var files = File1();
+    int savedCount = vm.Filters.Count(c => c.IsSaved);
+    Back();
+    Check(vm.IsPages && vm.Filters.Count(c => c.Filter.Value == "404") == 1 && vm.Filters.First(c => c.Filter.Value == "404") is { IsSaved: true, Enabled: true },
+        "back to a view whose filter has been saved since: the saved one, once: " + Chips());
+    Back();
+    Check(vm.IsPages && vm.Filters.Count == savedCount && vm.Filters.First(c => c.Filter.Value == "404") is { IsSaved: true, Enabled: false } && File1() == files,
+        "further back, the saved filter is there but off, and the filter files haven't changed: " + Chips());
+    Do(() => { vm.RemoveFilter(vm.Filters.First(c => c.Filter.Value == "404")); vm.ConfirmYes(); });
+    files = File1();
+    Forward(); Back();
+    Check(vm.Filters.All(c => !(c.IsSaved && c.Filter.Value == "404")) && File1() == files, "a deleted saved filter doesn't come back: " + Chips());
+
+    // A dialog that is open keeps the buttons from doing anything.
+    Do(() => vm.ShowSettingsCommand.Execute(null));
+    vm.Ask("Test?", "Yes", () => { });
+    Back();
+    Check(vm.IsSettings && vm.Confirm is not null, "the side buttons do nothing under a dialog");
+    vm.ConfirmNo();
+    Back();
+    Check(!vm.IsSettings, "Settings is a step like any other screen: " + vm.Page);
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    vm.SelectedRange = range;
+    Pump(ms: 300);
+}
+
+// ------------------------------------------------------- table columns
+// Every table's columns resize by dragging, with the mouse (11.9): the
+// heading and the rows stay in line, the widths are saved, a table too
+// wide scrolls, and Reset goes back to filling the width.
+void TableColumnChecks()
+{
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    // A flag and a listed range, so those two tables have rows.
+    void WithFlag()
+    {
+        vm.ShowBotsCommand.Execute(null);
+        Pump(vm.RefreshNowAsync(), 500);
+        if (vm.Flags.Items.Count == 0 && vm.Bots.Visitors.FirstOrDefault() is { } v) v.Override = v.Options.First(o => o.Label == VisitorLabel.LikelyBot);
+        Pump(ms: 500);
+    }
+    void WithRange()
+    {
+        vm.ShowIpAddressesCommand.Execute(null);
+        Pump(vm.RefreshNowAsync(), 500);
+        var ips = vm.IpAddresses;
+        if (!ips.Rows.Any(r => r.AddressShown == "203.0.113.0/24"))
+        {
+            ips.AddCommand.Execute(null);
+            ips.DraftAddress = "203.0.113.0/24";
+            ips.SaveEditCommand.Execute(null);
+            Pump(ms: 500);
+        }
+        ips.Selected = ips.Rows.FirstOrDefault(r => r.AddressShown == "203.0.113.0/24");
+        WaitFor(() => ips.Detail is { IsRange: true });
+        ips.Detail?.ListMembersCommand.Execute(null);
+        WaitFor(() => ips.Detail?.Members.Count > 0);
+    }
+    var seen = new HashSet<string>();
+    foreach (var (name, show) in new (string, Action)[]
+             {
+                 ("bots", WithFlag), ("audience", () => vm.ShowAudienceCommand.Execute(null)),
+                 ("errors", () => vm.ShowErrorsCommand.Execute(null)), ("ip-addresses", WithRange),
+             })
+    {
+        Page(show);
+        Pump(vm.RefreshNowAsync(), 500);
+        foreach (var t in win.GetVisualDescendants().OfType<NetLogEyes.App.Controls.ResizableTable>().Where(t => t.IsEffectivelyVisible).ToList())
+        {
+            string key = t.TableKey;
+            List<Grid> Grids(string part) => t.GetVisualDescendants().OfType<Grid>()
+                .Where(g => NetLogEyes.App.Controls.ResizableTable.GetPart(g) == part && g.IsEffectivelyVisible).ToList();
+            var head = Grids("Head").FirstOrDefault();
+            var rows = Grids("Row");
+            if (head is null) { Check(false, $"{key}: the table has a heading"); continue; }
+            if (!seen.Add(key)) continue;
+            vm.DismissJobCommand.Execute(null);
+            head.BringIntoView(new Rect(0, -60, 10, head.Bounds.Height + 180));   // clear of the window's edges
+            Pump(ms: 300);
+            var grips = head.Children.OfType<Avalonia.Controls.Primitives.Thumb>().ToList();
+            double[] Now(Grid g) => g.ColumnDefinitions.Select(c => c.ActualWidth).ToArray();
+            bool InLine() => Grids("Row").All(g => Now(g).Zip(Now(head)).All(p => Math.Abs(p.First - p.Second) < 1.01));
+            var before = Now(head);
+            bool filled = t.Extent.Width <= t.Viewport.Width + 0.5 || w < 1200 && before.Min() >= 24;
+            void Drag(int column, double by)
+            {
+                var g = grips[column];
+                var at = g.TranslatePoint(new Point(g.Bounds.Width / 2, g.Bounds.Height / 2), win)!.Value;
+                win.MouseMove(at); win.MouseDown(at, MouseButton.Left);
+                for (int i = 1; i <= 5; i++) { win.MouseMove(at + new Vector(by * i / 5, 0)); Pump(ms: 30); }
+                win.MouseUp(at + new Vector(by, 0), MouseButton.Left);
+                Pump(ms: 200);
+            }
+            int col = before.Length > 4 ? 1 : 0;
+            Drag(col, 37);
+            var after = Now(head);
+            bool only = after.Where((_, i) => i != col).Zip(before.Where((_, i) => i != col)).All(p => Math.Abs(p.First - p.Second) <= 1.01);
+            Check(grips.Count == before.Length && filled && Math.Abs(after[col] - before[col] - 37) <= 1.5 && only && InLine()
+                  && settings.TableColumns?.ContainsKey(key) == true && vm.Filters.All(f => !f.IsSession),
+                $"{key}: dragging column {col + 1}'s edge widens it and no other, {rows.Count} rows in line, saved: "
+                + string.Join(",", before.Select(x => x.ToString("0"))) + " -> " + string.Join(",", after.Select(x => x.ToString("0"))));
+
+            Drag(col, 400);
+            Check(t.Extent.Width > t.Viewport.Width + 100 && InLine(), $"{key}: made wider than the screen, it scrolls sideways ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
+            if (key is "bots.visitors" or "ips.entries") Shot("70-columns-" + key.Replace('.', '-'));
+            t.Fit(col);
+            Pump(ms: 200);
+            Check(Now(head)[col] is >= 24 and <= 712 && InLine(), $"{key}: fitted to its text: {Now(head)[col]:0}");
+            t.Reset();
+            Pump(ms: 200);
+            Check(Now(head).Zip(before).All(p => Math.Abs(p.First - p.Second) < 1.01) && InLine() && (t.Extent.Width <= t.Viewport.Width + 0.5 || w < 1200)
+                  && !settings.TableColumns!.ContainsKey(key), $"{key}: Reset goes back to filling the width: " + string.Join(",", Now(head).Select(x => x.ToString("0"))) + $" ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
+        }
+    }
+    Check(seen.Count == 10, $"all ten tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
+}
+
+// ------------------------------------------------------- CVE columns
+// Two well-known probes are added to a generated log, as a scanner would
+// leave them: the raw log names their CVEs, and the column, the expanded
+// line, a query and the Settings refresh work.
+void CveChecks()
+{
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    var source = data.RunAsync(d => d.Store.Sites().SelectMany(s => d.Store.Sources(s.Id)).First()).GetAwaiter().GetResult();
+    var log = Directory.GetFiles(source.Path, "*.log").OrderBy(f => f).Last();
+    var old = File.ReadAllLines(log);
+    var names = old.Last(l => l.StartsWith("#Fields:")).Split(' ')[1..];
+    string Probe(string method, string page)
+    {
+        var f = old.Last(l => !l.StartsWith('#')).Split(' ');
+        foreach (var (name, value) in new[] { ("cs-method", method), ("cs-uri-stem", page), ("cs-uri-query", "-"), ("sc-status", "404"),
+                     ("c-ip", "198.51.100.77"), ("cs(User-Agent)", "Mozilla/5.0+zgrab/0.x") })
+            if (Array.IndexOf(names, name) is var i and >= 0) f[i] = value;
+        return string.Join(' ', f);
+    }
+    File.AppendAllLines(log, new[]
+    {
+        Probe("POST", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php"),
+        Probe("GET", "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd"),
+    });
+    data.RunAsync(d => d.Store.Import(source.Id)).GetAwaiter().GetResult();
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    vm.AddFilter(NetLogEyes.Core.Filtering.FilterField.RawQuery, "cve != ''", NetLogEyes.Core.Filtering.FilterAction.ShowOnly);
+    Pump(vm.RefreshNowAsync(), 400);
+    var rows = vm.RawLog.Rows.ToList();
+    Check(rows.Count >= 2 && rows.Any(r => r.Row.Cve.Contains("CVE-2017-9841")) && rows.Any(r => r.Row.Cve.Contains("CVE-2021-41773")),
+        "cve != '' shows the probes, each with its CVE: " + string.Join(" | ", rows.Take(4).Select(r => r.Row.Cve)));
+    var cell = rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Column.Column == RawColumn.Cve);
+    Check(cell is { Cve: true, Text.Length: > 0 } && cell.Column.HeaderTip.Contains("not that it worked"),
+        $"the CVE column is on by default, in the error colour, and says what it doesn't mean: {cell?.Text} / {cell?.Column.HeaderTip}");
+    if (cell is null) return;
+    var text = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.DataContext is RawCellVM c && c.Row == cell.Row && c.Column.Column == RawColumn.Page);
+    if (text is not null) ClickOn(text);
+    WaitFor(() => cell.Row.Detail is not null);
+    Check(cell.Row.Detail is { HasCves: true } d1 && d1.Cves.All(c => c.Name.Length > 0 && c.Severity.Length > 0),
+        "the expanded line names what matched: " + string.Join(" | ", cell.Row.Detail?.Cves.Select(c => $"{c.Cve} {c.Severity} {c.Name}") ?? Array.Empty<string>()));
+    Shot("68-raw-log-cve");
+    vm.ClearAllFilters();
+
+    // Settings: a failed download says so and keeps what there is. The
+    // checks never use the network.
+    Page(() => vm.ShowSettingsCommand.Execute(null));
+    var realHttp = vm.Settings.MakeHttp;
+    vm.Settings.MakeHttp = () => new HttpClient(new NoNetwork());
+    var was = vm.Settings.CveText;
+    var button = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Get the latest signatures");
+    if (button is not null) { button.BringIntoView(); Pump(ms: 300); ClickOn(button); }
+    WaitFor(() => vm.Settings.CveStatus?.StartsWith("Couldn't") == true);
+    Check(button is not null && vm.Settings.CveStatus?.Contains("are kept") == true && vm.Settings.CveText == was,
+        $"Settings: a failed signature download says so and keeps the old ones: {vm.Settings.CveText} / {vm.Settings.CveStatus}");
+    Shot("69-settings-cve");
+    vm.Settings.MakeHttp = realHttp;
+    vm.Settings.CveStatus = null;
+}
 
 // ------------------------------------------------------- type column
 // The raw log's Type column (David, 2026-12-11): a guess from the path's
@@ -944,9 +1198,9 @@ void TypeColumnChecks()
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 300);
     var typeCol = vm.RawLog.AllColumns.FirstOrDefault(c => c.Column == RawColumn.Type);
-    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^2] == typeCol && vm.RawLog.Columns[^1].Column == RawColumn.Threat && typeCol.Name == "Type (by extension)"
+    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^3] == typeCol && vm.RawLog.Columns[^2].Column == RawColumn.Threat && vm.RawLog.Columns[^1].Column == RawColumn.Cve && typeCol.Name == "Type (by extension)"
           && typeCol.HeaderTip.Contains("not the Content-Type"),
-        $"the Type column is on by default, at the right-hand end but for Threat, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
+        $"the Type column is on by default, at the right-hand end but for Threat and CVE, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
     if (typeCol is null) return;
 
     // A layout saved by an older version gets it on the end once; hidden
@@ -956,10 +1210,10 @@ void TypeColumnChecks()
     settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
     settings.RawColumnsOffered = null;
     var upgraded = new RawLogViewModel(vm, data, settings);
-    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat" })
-          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat" })
+    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat", "Cve" })
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
           && settings.RawColumnsOffered?.Contains("Type") == true,
-        $"an older saved layout gets Type and Threat on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+        $"an older saved layout gets Type, Threat and CVE on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
     settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
     var later = new RawLogViewModel(vm, data, settings);
     Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
@@ -3238,3 +3492,9 @@ Check(closed && ms < 5000 && closing.Result is null && !File.Exists(lastCsv) && 
     $"closing during a CSV export: database let go after {ms} ms, no file left ({vm.RawLog.CsvText})");
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED (with shutdown)" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
+
+sealed class NoNetwork : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+        throw new HttpRequestException("No connection.");
+}

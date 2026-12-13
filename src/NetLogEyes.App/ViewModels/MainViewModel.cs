@@ -115,6 +115,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion, keepPlace: _keepPlace.Remove(value));
         if (value == SourcesPage) foreach (var r in SourceRows) r.Tick();
         if (value == FiltersPage) FiltersScreen?.Shown();
+        NoteView();
     }
 
     // -------------------------------------------------------------- display
@@ -335,6 +336,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _undo = null;
         CanUndo = false;
+        NoteView();
         OnPropertyChanged(nameof(ShowTimeChip));
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(HasClearable));
@@ -1070,6 +1072,16 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>"Updating bot detection for existing data..." while a recheck runs.</summary>
     [ObservableProperty] private string? _recheckText;
 
+    /// <summary>The widths the user gave the tables' columns, saved with the settings.</summary>
+    public Dictionary<string, List<double>> TableColumns => _settings.TableColumns ??= new();
+
+    /// <summary>Matches every imported line with the CVE signatures now installed, then shows the result.</summary>
+    public async Task MatchCvesAsync()
+    {
+        await _data.RunAsync(d => { d.Store.EnsureCves(); return true; });
+        Refresh();
+    }
+
     /// <summary>Rechecks every site whose data was classified under older rules. True if any was.</summary>
     public async Task<bool> RecheckAsync()
     {
@@ -1154,6 +1166,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Refresh()
     {
         if (_starting) return;
+        NoteView();   // every other change to what is shown ends up here
         OnPropertyChanged(nameof(ZoneText));
         int version = ++_refreshVersion;
         _stale.Clear();
