@@ -96,7 +96,7 @@ public static class CveSignatures
         // A changed layout would leave next to nothing: better the old ones.
         if (signatures.Count < Current.Signatures.Count / 2)
             throw new InvalidDataException($"The download held only {signatures.Count:N0} usable signatures; the ones you have are kept.");
-        var set = new SignatureSet(DateOnly.FromDateTime(DateTime.UtcNow), signatures);
+        var set = new SignatureSet(DateOnly.FromDateTime(DateTime.Now), signatures);
         Directory.CreateDirectory(Path.GetDirectoryName(AppPaths.CveSignatureFile)!);
         var temp = AppPaths.CveSignatureFile + ".tmp";
         using (var f = File.Create(temp)) Write(set, f);
