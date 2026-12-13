@@ -134,6 +134,9 @@ public static class CsvExport
                     RawColumn.BytesSent => N(row.BytesSent),
                     RawColumn.BytesReceived => N(row.BytesReceived),
                     RawColumn.Type => row.Type,
+                    RawColumn.Threat => row.Threat,
+                    RawColumn.Cve => row.Cve,
+                    RawColumn.CveSeverity => row.CveSeverity,
                     _ => null,
                 };
                 AppendField(line, value);
@@ -185,6 +188,8 @@ public static class CsvExport
         RawColumn.BytesReceived => "Bytes received",
         // Said in the heading too: a guess, not the server's Content-Type.
         RawColumn.Type => "Type (by extension)",
+        RawColumn.Cve => "CVE",
+        RawColumn.CveSeverity => "CVE severity",
         _ => c.ToString(),
     };
 

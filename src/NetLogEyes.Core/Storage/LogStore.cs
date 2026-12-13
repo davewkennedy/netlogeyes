@@ -85,6 +85,7 @@ public sealed partial class LogStore : IDisposable
         {
             EnsureUriTypes();
             EnsureThreat();
+            EnsureCves();
             return;
         }
         using var tx = _db.BeginTransaction();
@@ -111,6 +112,7 @@ public sealed partial class LogStore : IDisposable
         tx.Commit();
         EnsureUriTypes();
         EnsureThreat();
+        EnsureCves();
     }
 
     // The Type column (UriTypes) is worked out per distinct path, not per
@@ -408,6 +410,7 @@ public sealed partial class LogStore : IDisposable
         if (!Directory.Exists(folder)) warnings.Add($"Folder not found: {folder}");
 
         var dict = new Dictionaries(this);
+        var cves = new CveImport(this);
         var visitors = LoadVisitors(siteId);
         var touched = new HashSet<long>();
         var emptied = new List<long>();
@@ -497,8 +500,11 @@ public sealed partial class LogStore : IDisposable
                     p["@len"].Value = rec.Length;
                     p["@ts"].Value = new DateTimeOffset(rec.TimestampUtc).ToUnixTimeSeconds();
                     p["@m"].Value = rec.Method;
-                    p["@uri"].Value = dict.Uri(rec.UriStem, tx);
-                    p["@q"].Value = rec.Query is null ? DBNull.Value : dict.Query(rec.Query, tx);
+                    long uri = dict.Uri(rec.UriStem, tx);
+                    long? query = rec.Query is null ? null : dict.Query(rec.Query, tx);
+                    p["@uri"].Value = uri;
+                    p["@q"].Value = (object?)query ?? DBNull.Value;
+                    cves.Add(uri, rec.UriStem, query, rec.Query, rec.Method, tx);
                     p["@ip"].Value = ip;
                     p["@ag"].Value = agent;
                     p["@ref"].Value = rec.Referrer is null ? DBNull.Value : dict.Referer(rec.Referrer, tx);

@@ -138,6 +138,14 @@ public static class RawQuery
             new[] { "threat != ''", "threat = 'SQL injection'", "threat in ('XSS', 'Path traversal')" },
             "An exploit attempt in the URL or query string, empty if none. "
             + string.Join(", ", ThreatSignals.All) + "."),
+        // A line can match more than one CVE: "cve = X" means X is one of them.
+        new("cve", RawColumn.Cve, RawQueryType.Text, new[] { "vulnerability" },
+            new[] { "cve != ''", "cve = 'CVE-2021-41773'", "cve like 'CVE-2021-%'" },
+            Signatures.CveMatcher.Explanation + " Empty if none."),
+        new("severity", RawColumn.CveSeverity, RawQueryType.Text, new[] { "cve severity" },
+            new[] { "severity = Critical", "severity in (Critical, High)" },
+            "The worst severity of the line's CVEs, empty if none: "
+            + string.Join(", ", Signatures.CveMatcher.Severities) + "."),
     };
 
     /// <summary>The words of the language, for autocomplete.</summary>

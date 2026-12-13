@@ -12,7 +12,9 @@ internal static class Schema
     //    Threat signal), worked out once per distinct URL and query string;
     //    '' means computed-and-clean, NULL means not computed yet; meta
     //    "threat_rules" holds ThreatSignals.Version.
-    public const int Version = 5;
+    // 6: cve_targets, the CVEs each distinct request looks like a probe for
+    //    (LogStore.Cves.cs); meta "cve_signatures" names the signatures used.
+    public const int Version = 6;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -93,6 +95,17 @@ internal static class Schema
             label INTEGER NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_flags_ip ON flags(ip_key);
+
+        -- Only the path + query + method combinations that match a CVE
+        -- signature. query_id 0 = no query string.
+        CREATE TABLE IF NOT EXISTS cve_targets (
+            uri_id INTEGER NOT NULL,
+            query_id INTEGER NOT NULL,
+            method TEXT NOT NULL,
+            cves TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            PRIMARY KEY (uri_id, query_id, method)
+        ) WITHOUT ROWID;
 
         """ + VisitsTable + RequestsTable + RequestsIndexes + VisitsIndexes;
 

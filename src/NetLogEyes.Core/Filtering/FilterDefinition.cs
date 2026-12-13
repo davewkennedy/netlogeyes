@@ -29,6 +29,10 @@ public enum FilterField
     Type,
     /// <summary>The raw log's Threat column: an exploit attempt in the URL or query string (see ThreatSignals).</summary>
     Threat,
+    /// <summary>The raw log's CVE column: the known vulnerabilities whose probe the request looks like (see CveMatcher).</summary>
+    Cve,
+    /// <summary>The worst severity of those CVEs.</summary>
+    CveSeverity,
 }
 
 /// <summary>Show only matching requests, or hide them.</summary>

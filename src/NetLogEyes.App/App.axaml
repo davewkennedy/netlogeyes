@@ -180,6 +180,7 @@
     <Style Selector="TextBlock.s5"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
 
     <!-- An attack signal in the URL or query string (ThreatSignals): the Threat cell in the error colour. -->
+    <Style Selector="TextBlock.cve"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
     <Style Selector="TextBlock.threat"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
 
     <!-- Labels as text and as pills. -->

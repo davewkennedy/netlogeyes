@@ -194,6 +194,13 @@ internal sealed partial class FilterSql
             _store.EnsureThreat();
             return RowTextSql(c, ThreatExprSql, args);
         }
+        if (column.Column == RawColumn.CveSeverity) return CveSql("severity", TextTest(c), v => Param(args, v));
+        if (column.Column == RawColumn.Cve)
+        {
+            // Any one of the line's CVEs, or the cell's whole text.
+            var test = TextTest(c);
+            return CveSql("cves", v => test(v) || v.Split(", ").Any(test), v => Param(args, v));
+        }
         if (Lookup(column.Column) is { } lookup)
         {
             if (column.Column == RawColumn.Type) _store.EnsureUriTypes();

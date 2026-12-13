@@ -7,6 +7,7 @@ using NetLogEyes.App.Services;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Signatures;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -123,6 +124,8 @@ public sealed class RawCellVM
     public bool S5 => Column.Column == RawColumn.Status && Status >= 500;
     /// <summary>The Threat cell of a flagged line: shown in the error colour.</summary>
     public bool Threat => Column.Column == RawColumn.Threat && Row.Row.Threat.Length > 0;
+    /// <summary>The CVE and severity cells of a line that matches one: bold, in the error colour when it's Critical or High.</summary>
+    public bool Cve => Column.Column is RawColumn.Cve or RawColumn.CveSeverity && Row.Row.CveSeverity is "Critical" or "High";
     private bool IsLabel => Column.Column == RawColumn.Label;
     public bool LUnsure => IsLabel && Row.Row.Label == VisitorLabel.Unsure;
     public bool LLikely => IsLabel && Row.Row.Label == VisitorLabel.LikelyBot;
@@ -169,6 +172,7 @@ public sealed class RawDetailVM
         AgentText = Masked(d.Row.Agent);
         TypeText = d.Row.Type + " (by extension)";
         ThreatText = d.Row.Threat;
+        Cves = d.Cves.Select(c => new CveItem(string.Join(", ", c.Cves), c.Severity, c.Name)).ToList();
     }
 
     public IReadOnlyList<RawFieldItem> Fields { get; }
@@ -187,7 +191,14 @@ public sealed class RawDetailVM
     public string ThreatText { get; }
     public bool HasThreat => ThreatText.Length > 0;
     public string ThreatTip => ThreatSignals.Explanation;
+    /// <summary>The known vulnerabilities the request looks like a probe for, worst first.</summary>
+    public IReadOnlyList<CveItem> Cves { get; }
+    public bool HasCves => Cves.Count > 0;
+    public string CveTip => CveMatcher.Explanation;
 }
+
+/// <summary>One matched signature in the expanded line: "CVE-2021-41773", "Critical", what it is.</summary>
+public sealed record CveItem(string Cve, string Severity, string Name);
 
 /// <summary>Column names, headings, widths and the defaults (REQUIREMENTS 10.5).</summary>
 public static class RawColumns
@@ -201,6 +212,7 @@ public static class RawColumns
         // The attack signal: on by default, so a threat is seen without
         // asking (David, 2026-12-12). The row is tinted too.
         RawColumn.Threat,
+        RawColumn.Cve,
     };
 
     /// <summary>
@@ -208,7 +220,7 @@ public static class RawColumns
     /// layout gets each one on its right-hand end once, the first time it
     /// is opened by a version that has it.
     /// </summary>
-    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat };
+    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat, RawColumn.Cve };
 
     public static string Header(RawColumn c) => c switch
     {
@@ -223,6 +235,7 @@ public static class RawColumns
         RawColumn.UserName => "USER",
         RawColumn.BytesSent => "SENT",
         RawColumn.BytesReceived => "RECEIVED",
+        RawColumn.CveSeverity => "SEVERITY",
         _ => c.ToString().ToUpperInvariant(),
     };
 
@@ -244,6 +257,8 @@ public static class RawColumns
         RawColumn.BytesReceived => "Bytes received",
         RawColumn.Type => "Type (by extension)",
         RawColumn.Threat => "Threat (attack signals)",
+        RawColumn.Cve => "CVE (known vulnerability)",
+        RawColumn.CveSeverity => "CVE severity",
         _ => c.ToString(),
     };
 
@@ -252,6 +267,8 @@ public static class RawColumns
     {
         RawColumn.Type => UriTypes.Explanation,
         RawColumn.Threat => ThreatSignals.Explanation,
+        RawColumn.Cve => CveMatcher.Explanation,
+        RawColumn.CveSeverity => "The worst severity of the line's CVEs, as the Nuclei templates rate them.",
         _ => null,
     };
 
@@ -277,6 +294,7 @@ public static class RawColumns
         RawColumn.ServerIp => 118,
         RawColumn.Host => 140,
         RawColumn.Type => 80,
+        RawColumn.Cve => 130,
         RawColumn.Threat => 150,   // room for "Cross-site scripting"
         _ => 90,
     };
@@ -312,6 +330,8 @@ public static class RawColumns
         RawColumn.BytesReceived => r.BytesReceived?.ToString("N0", CultureInfo.CurrentCulture) ?? "",
         RawColumn.Type => r.Type,
         RawColumn.Threat => r.Threat,
+        RawColumn.Cve => r.Cve,
+        RawColumn.CveSeverity => r.CveSeverity,
         _ => "",
     };
 
@@ -334,6 +354,8 @@ public static class RawColumns
         RawColumn.Label => VisitorLabels.Display(r.Label),
         RawColumn.Type => r.Type,
         RawColumn.Threat => string.IsNullOrEmpty(r.Threat) ? null : r.Threat,
+        RawColumn.Cve => string.IsNullOrEmpty(r.Cve) ? null : r.Cve,
+        RawColumn.CveSeverity => string.IsNullOrEmpty(r.CveSeverity) ? null : r.CveSeverity,
         _ => null,
     };
 

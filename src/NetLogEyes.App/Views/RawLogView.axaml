@@ -452,7 +452,7 @@
                                          Classes.mono="{Binding Mono}" Background="Transparent"
                                          Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
                                          Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
-                                         Classes.threat="{Binding Threat}"
+                                         Classes.threat="{Binding Threat}" Classes.cve="{Binding Cve}"
                                          Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
                                          Classes.lknown="{Binding LKnown}"
                                          TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
@@ -494,6 +494,19 @@
                                   <Run Text="{Binding Detail.ThreatText}" Foreground="{DynamicResource ErrBrush}" FontWeight="Bold"/>
                                 </TextBlock>
                               </WrapPanel>
+                              <ItemsControl ItemsSource="{Binding Detail.Cves}" IsVisible="{Binding Detail.HasCves}"
+                                            ToolTip.Tip="{Binding Detail.CveTip}">
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate DataType="vm:CveItem">
+                                    <TextBlock TextWrapping="Wrap">
+                                      <Run Text="Looks like a probe for " Foreground="{DynamicResource MutedBrush}"/>
+                                      <Run Text="{Binding Cve}" Foreground="{DynamicResource ErrBrush}" FontWeight="Bold"/>
+                                      <Run Text="{Binding Severity}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
+                                      <Run Text="{Binding Name}" Foreground="{DynamicResource TextBrush}"/>
+                                    </TextBlock>
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
                               <TextBlock TextWrapping="Wrap">
                                 <Run Text="Why this label " Foreground="{DynamicResource MutedBrush}"/>
                                 <Run Text="{Binding Detail.Reason}" Foreground="{DynamicResource TextBrush}"/>
