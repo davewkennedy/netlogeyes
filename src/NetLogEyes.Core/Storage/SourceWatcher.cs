@@ -271,6 +271,11 @@ public sealed class SourceWatcher : IDisposable
     // can block for the SMB timeout (Peggy, post-push e401254).
     private static readonly TimeSpan MissingCheck = TimeSpan.FromSeconds(2);
 
+    // Linux says nothing when the watched folder itself is deleted (Windows
+    // reports an error): there, while events are on, the folder is looked
+    // for this often, so it counts as missing soon and not at the next poll.
+    private static readonly TimeSpan? GoneCheck = OperatingSystem.IsWindows() ? null : TimeSpan.FromSeconds(2);
+
     /// <summary>Something unexpected went wrong in the watching loop; it carries on after a short wait.</summary>
     public event Action<SourceWatcher, Exception>? WatchFailed;
 
@@ -280,6 +285,7 @@ public sealed class SourceWatcher : IDisposable
         bool missing = false;
         var missingBackoff = MissingCheck;
         var nextMissingCheck = DateTime.MaxValue;
+        var nextGoneCheck = GoneCheck is { } first && _options.UseEvents ? DateTime.UtcNow + first : DateTime.MaxValue;
 
         // The folder was found missing (here or by a poll): look again soon.
         void Missing()
@@ -293,6 +299,12 @@ public sealed class SourceWatcher : IDisposable
         {
             try
             {
+                if (GoneCheck is { } every && DateTime.UtcNow >= nextGoneCheck)
+                {
+                    nextGoneCheck = DateTime.UtcNow + every;
+                    // Asks for a new watcher, so the check below finds it missing.
+                    if (!missing && EventsOn && !Directory.Exists(Folder)) Disarm();
+                }
                 bool rearm;
                 lock (_gate) rearm = _rearm && _options.UseEvents;
                 // The folder is looked for only when it matters: a failed
@@ -365,6 +377,7 @@ public sealed class SourceWatcher : IDisposable
                 {
                     var timeout = Min(wait, nextPoll - now);
                     if (missing) timeout = Min(timeout, nextMissingCheck - now);
+                    timeout = Min(timeout, nextGoneCheck - now);
                     if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
                     try { await _wake.WaitAsync(timeout, ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { return; }
