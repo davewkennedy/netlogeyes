@@ -106,6 +106,11 @@ never leave your computer.
 - Settings: dark, light or match the system theme; local time, UTC or
   any time zone; where new filters apply; the scope each run starts
   with. Settings are saved as you change them.
+- **Tables fit your data**: drag a heading's edge to resize a column,
+  double-click it to fit the text, right-click the headings to reset.
+  The app remembers the widths.
+- **Back and forward** with the mouse's side buttons: the last screen,
+  with the filters, dates and site it had.
 - Keyboard: Esc closes a dialog, Ctrl+F opens a column search in the raw
   log (or the time zone search in Settings), Ctrl+Z undoes Clear
   filters.

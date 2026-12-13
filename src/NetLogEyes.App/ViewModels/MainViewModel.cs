@@ -115,6 +115,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion, keepPlace: _keepPlace.Remove(value));
         if (value == SourcesPage) foreach (var r in SourceRows) r.Tick();
         if (value == FiltersPage) FiltersScreen?.Shown();
+        NoteView();
     }
 
     // -------------------------------------------------------------- display
@@ -335,6 +336,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _undo = null;
         CanUndo = false;
+        NoteView();
         OnPropertyChanged(nameof(ShowTimeChip));
         OnPropertyChanged(nameof(HasFilters));
         OnPropertyChanged(nameof(HasClearable));
@@ -1164,6 +1166,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Refresh()
     {
         if (_starting) return;
+        NoteView();   // every other change to what is shown ends up here
         OnPropertyChanged(nameof(ZoneText));
         int version = ++_refreshVersion;
         _stale.Clear();

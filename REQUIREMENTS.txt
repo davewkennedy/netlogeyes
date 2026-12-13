@@ -319,6 +319,15 @@ the merge-on-import review.)
 11.9.2 A double-click on an edge shall fit the column to its text.
 11.9.3 The widths shall be saved between sessions, and the headings'
        right-click menu shall offer to reset them.
+11.10 The mouse's back and forward buttons shall go back and forward
+      through the session's screens and views (added 2026-12-12 by David).
+11.10.1 A view is the screen, site, profile, date range, time range, the
+        All / People only / Bots only choice, and which filters are on.
+11.10.2 One click shall be one step, even if it changes both the filters
+        and the screen.
+11.10.3 Going back or forward shall never edit, delete or bring back a
+        saved filter or profile. An On Demand filter saved since then
+        shall be off; an Always On one shall stay on.
 
 12. Export
 ----------

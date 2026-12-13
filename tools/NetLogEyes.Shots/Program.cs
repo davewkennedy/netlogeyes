@@ -141,6 +141,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REAL") is not null)   // quick 
     Console.WriteLine(failures == 0 ? "REAL INPUT PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_BACK") is not null)   // the back/forward checks alone
+{
+    BackForwardChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the table column checks alone
 {
     TableColumnChecks();
@@ -939,8 +945,90 @@ Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.
 TypeColumnChecks();
 CveChecks();
 TableColumnChecks();
+BackForwardChecks();
 RealInputChecks();
 Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+
+// ------------------------------------------------------- back and forward
+// The mouse's side buttons go through screens and views (11.10).
+void BackForwardChecks()
+{
+    void Side(MouseButton b)
+    {
+        win.MouseMove(new Point(w / 2.0, h / 2.0));
+        win.MouseDown(new Point(w / 2.0, h / 2.0), b);
+        win.MouseUp(new Point(w / 2.0, h / 2.0), b);
+        Pump(ms: 400);
+    }
+    void Back() => Side(MouseButton.XButton1);
+    void Forward() => Side(MouseButton.XButton2);
+    void Do(Action a) { a(); Pump(ms: 300); }
+    string State() => $"{vm.Page} | {vm.SelectedRange.Days} | {vm.Group} | {Chips()} | {vm.RawLog.FromUtc:s}";
+    string File1() { var f = Path.Combine(NetLogEyes.Core.AppPaths.ConfigFolder); return string.Join("\n", Directory.GetFiles(f, "*.json", SearchOption.AllDirectories)
+        .Where(p => !p.EndsWith("settings.json")).Order().Select(p => p + File.ReadAllText(p))); }
+
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    Pump(ms: 300);
+    var states = new List<string> { State() };
+    void Step(Action a) { Do(a); states.Add(State()); }
+    var range = vm.SelectedRange;
+    Step(() => vm.ShowPagesCommand.Execute(null));
+    Step(() => vm.AddFilter(FilterField.Method, "GET", FilterAction.ShowOnly));
+    Step(() => { vm.AddFilter(FilterField.Status, "404", FilterAction.ShowOnly); vm.ShowRawLogCommand.Execute(null); });   // "See the lines"
+    Step(() => vm.RawLog.SetTimeRange(DateTime.UtcNow.Date.AddDays(-3), DateTime.UtcNow.Date));
+    Step(() => vm.Group = VisitorGroup.Bots);
+    Step(() => vm.SelectedRange = vm.Ranges.First(r => r != range));
+    Step(() => vm.ShowBotsCommand.Execute(null));
+    Step(() => vm.ClearAllFilters());
+    bool every = true;
+    for (int i = states.Count - 2; i >= 0; i--) { Back(); if (State() != states[i]) { every = false; Console.WriteLine($"  back to {i}: {State()}\n  wanted: {states[i]}"); } }
+    Check(every && states.Distinct().Count() == states.Count, $"the back button retraces {states.Count - 1} steps, one per click");
+    every = true;
+    for (int i = 1; i < states.Count; i++) { Forward(); if (State() != states[i]) { every = false; Console.WriteLine($"  forward to {i}: {State()}\n  wanted: {states[i]}"); } }
+    Forward();
+    Check(every && State() == states[^1] && !vm.CanGoForward, "the forward button goes through them again, and stops at the last");
+
+    Back(); Back();
+    Do(() => vm.ShowErrorsCommand.Execute(null));
+    Check(vm.CanGoBack && !vm.CanGoForward, "going somewhere new drops the forward steps");
+    Pump(vm.RefreshNowAsync(), 400);
+    Check(!vm.CanGoForward, "a refresh isn't a step");
+
+    // Saved filters: saved, edited and deleted ones stay as they are now.
+    vm.ClearAllFilters();
+    Do(() => vm.ShowPagesCommand.Execute(null));
+    Do(() => vm.AddFilter(FilterField.Status, "404", FilterAction.Hide));
+    Do(() => vm.ShowErrorsCommand.Execute(null));
+    var chip = vm.Filters.First(c => c.IsSession && c.Filter.Value == "404");
+    Do(() => vm.SetLifetime(chip, FilterLifetime.OnDemand));
+    var files = File1();
+    int savedCount = vm.Filters.Count(c => c.IsSaved);
+    Back();
+    Check(vm.IsPages && vm.Filters.Count(c => c.Filter.Value == "404") == 1 && vm.Filters.First(c => c.Filter.Value == "404") is { IsSaved: true, Enabled: true },
+        "back to a view whose filter has been saved since: the saved one, once: " + Chips());
+    Back();
+    Check(vm.IsPages && vm.Filters.Count == savedCount && vm.Filters.First(c => c.Filter.Value == "404") is { IsSaved: true, Enabled: false } && File1() == files,
+        "further back, the saved filter is there but off, and the filter files haven't changed: " + Chips());
+    Do(() => { vm.RemoveFilter(vm.Filters.First(c => c.Filter.Value == "404")); vm.ConfirmYes(); });
+    files = File1();
+    Forward(); Back();
+    Check(vm.Filters.All(c => !(c.IsSaved && c.Filter.Value == "404")) && File1() == files, "a deleted saved filter doesn't come back: " + Chips());
+
+    // A dialog that is open keeps the buttons from doing anything.
+    Do(() => vm.ShowSettingsCommand.Execute(null));
+    vm.Ask("Test?", "Yes", () => { });
+    Back();
+    Check(vm.IsSettings && vm.Confirm is not null, "the side buttons do nothing under a dialog");
+    vm.ConfirmNo();
+    Back();
+    Check(!vm.IsSettings, "Settings is a step like any other screen: " + vm.Page);
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.All;
+    vm.SelectedRange = range;
+    Pump(ms: 300);
+}
 
 // ------------------------------------------------------- table columns
 // Every table's columns resize by dragging, with the mouse (11.9): the

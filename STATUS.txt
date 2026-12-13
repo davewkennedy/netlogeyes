@@ -4,6 +4,19 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Resizable columns, back and forward (Hank)                   DONE 2026-12-12
+-----------------------------------------------------------------------------
+
+[done] All ten tables resize like the raw log (11.9): one shared control,
+       Controls/ResizableTable. Name-and-count lists are left as they are.
+[done] The mouse's back and forward buttons go through screens and views
+       (11.10); nothing on screen for it. MainViewModel.History.cs.
+[fix]  Linux: a deleted log folder was noticed only at the next poll, which
+       had failed CI since e401254.
+Judgement calls: scroll position and open rows aren't part of a view. An
+On Demand filter saved after a view is off when you go back to it; an
+Always On one stays on.
+
 CVE columns in the raw log (Hank)                            DONE 2026-12-12
 -----------------------------------------------------------------------------
 
