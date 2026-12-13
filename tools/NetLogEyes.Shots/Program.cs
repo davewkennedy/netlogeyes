@@ -102,9 +102,9 @@ Pump(ms: 500);
 var site = vm.SelectedSite;
 Console.WriteLine(site is null ? "no site" : "needs recheck after start: " + data.Store.NeedsRecheck(site.Id));
 Shot("01-overview-dark");
-vm.PeopleOnly = false;
+vm.Group = VisitorGroup.All;
 Shot("02-overview-with-bots");
-vm.PeopleOnly = true;
+vm.Group = VisitorGroup.People;
 vm.AddFilter(FilterField.ReferrerGroup, "LinkedIn", FilterAction.ShowOnly);
 Shot("03-overview-filtered");
 vm.IsLight = true;
@@ -322,15 +322,15 @@ Check(vm.Bots.Visitors.Count > 0 && vm.Bots.Visitors.All(v => v.Ip.EndsWith("x")
 Shot("19-bots-masked");
 vm.MaskIps = false;
 
-vm.PeopleOnly = true;
+vm.Group = VisitorGroup.People;
 Page(() => vm.ShowRawLogCommand.Execute(null));
 Check(vm.RawLog.HiddenText is { } hiddenText && hiddenText.EndsWith("hidden by People only"),
     "raw log says how many lines People only hides: " + vm.RawLog.HiddenText);
 Shot("20-raw-log-people-only-hidden");
 vm.RawLog.ShowHiddenCommand.Execute(null);
 Pump(vm.RefreshNowAsync(), 300);
-Check(!vm.PeopleOnly && vm.RawLog.HiddenText is null, "Show them turns People only off");
-vm.PeopleOnly = true;
+Check(!vm.PeopleOnly && vm.RawLog.HiddenText is null, "Show them goes back to all visitors");
+vm.Group = VisitorGroup.People;
 
 var brazilLike = TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromHours(-3), "Test", "Test standard", "Test daylight",
     new[] { TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(new DateTime(2000, 1, 1), new DateTime(2030, 12, 31), TimeSpan.FromHours(1),
@@ -709,8 +709,8 @@ IEnumerable<string?> RowMenus(Visual root) => root.GetVisualDescendants().OfType
     .SelectMany(r => r.Filter.Menu.Select(m => m.Header));
 void MaskWalk(string tag)
 {
-    bool people = vm.PeopleOnly;
-    vm.PeopleOnly = false;   // bots too: their agents and reasons
+    var groupWas = vm.Group;
+    vm.Group = VisitorGroup.All;   // bots too: their agents and reasons
     vm.MaskIps = true;
     foreach (var (name, show) in new (string, Action)[]
     {
@@ -780,7 +780,7 @@ void MaskWalk(string tag)
     vm.DeleteProfile(maskProfile);
     File.Delete(withIps);
     vm.MaskIps = false;
-    vm.PeopleOnly = people;
+    vm.Group = groupWas;
     Pump(vm.RefreshNowAsync(), 300);
 }
 
@@ -795,7 +795,7 @@ File.WriteAllText(Path.Combine(extraDir, $"u_ex{when:yyMMdd}.log"),
     $"{when:yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET / next=203.0.113.5 443 - 203.0.113.9 Mozilla/5.0+(Windows+NT+10.0;+Win64;+x64)+AppleWebKit/537.36+(KHTML,+like+Gecko)+Chrome/120.0.0.0+Safari/537.36 http://198.51.100.77/admin/ 200 0 0 12 theme=dark\n" +
     $"{when.AddMinutes(-1):yyyy-MM-dd HH:mm:ss} 192.0.2.1 GET /admin/ - 443 - 203.0.113.66 Scanner/1.0+(+http://203.0.113.66/bot) - 404 0 0 3 -\n");
 var homeSite = vm.SelectedSite;
-vm.PeopleOnly = false;   // the one line is a script: a bot
+vm.Group = VisitorGroup.All;   // the one line is a script: a bot
 vm.NewSiteName = "extras.example";
 Pump(vm.AddFolderAsync(extraDir), 600);
 Page(() => vm.ShowRawLogCommand.Execute(null));
@@ -821,7 +821,7 @@ foreach (var c in showAll) c.IsVisible = true;
 MaskWalk("extras.example");
 foreach (var c in showAll) c.IsVisible = false;
 vm.SelectedSite = vm.Sites.First(s => s.Name == homeSite!.Name);   // the list was reloaded
-vm.PeopleOnly = true;
+vm.Group = VisitorGroup.People;
 Pump(vm.RefreshNowAsync(), 300);
 Check(vm.SelectedSite?.Name == homeSite!.Name && vm.RawLog.Rows.Count > 0, $"back on the first site with its lines ({vm.SelectedSite?.Name})");
 MaskWalk("demo");
@@ -872,7 +872,7 @@ Check(botRow is not null && see is not null && vm.IsRawLog && !vm.PeopleOnly && 
 var topBot = vm.Bots.TopBots.FirstOrDefault();
 Check(topBot?.Filter.Menu.FirstOrDefault()?.Header.StartsWith("See its lines") == true, "top bots offer it too");
 vm.ClearAllFilters();
-vm.PeopleOnly = true;
+vm.Group = VisitorGroup.People;
 Pump(vm.RefreshNowAsync(), 300);
 
 // The hour that happens twice when daylight saving ends (New York,
@@ -936,16 +936,17 @@ Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FA
 // cell, takes a query and shows in the expanded line.
 void TypeColumnChecks()
 {
-    bool maskWas = vm.MaskIps, peopleWas = vm.PeopleOnly;
+    bool maskWas = vm.MaskIps;
+    var groupWas = vm.Group;
     vm.ClearAllFilters();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     vm.MaskIps = false;
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 300);
     var typeCol = vm.RawLog.AllColumns.FirstOrDefault(c => c.Column == RawColumn.Type);
-    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^1] == typeCol && typeCol.Name == "Type (by extension)"
+    Check(typeCol is { IsVisible: true } && vm.RawLog.Columns[^2] == typeCol && vm.RawLog.Columns[^1].Column == RawColumn.Threat && typeCol.Name == "Type (by extension)"
           && typeCol.HeaderTip.Contains("not the Content-Type"),
-        $"the Type column is on by default, at the right-hand end, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
+        $"the Type column is on by default, at the right-hand end but for Threat, and says it is a guess: {typeCol?.Name} / {typeCol?.HeaderTip}");
     if (typeCol is null) return;
 
     // A layout saved by an older version gets it on the end once; hidden
@@ -955,10 +956,10 @@ void TypeColumnChecks()
     settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
     settings.RawColumnsOffered = null;
     var upgraded = new RawLogViewModel(vm, data, settings);
-    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type" })
-          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type" })
+    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat" })
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat" })
           && settings.RawColumnsOffered?.Contains("Type") == true,
-        $"an older saved layout gets Type on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+        $"an older saved layout gets Type and Threat on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
     settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
     var later = new RawLogViewModel(vm, data, settings);
     Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
@@ -1059,7 +1060,7 @@ void TypeColumnChecks()
     if (row is { IsExpanded: true }) Pump(vm.RawLog.ToggleAsync(row), 100);
     vm.RawLog.ResetColumnsCommand.Execute(null);   // back to the defaults: Type on the end
     vm.MaskIps = maskWas;
-    vm.PeopleOnly = peopleWas;
+    vm.Group = groupWas;
     Pump(ms: 200);
 }
 
@@ -1116,7 +1117,7 @@ bool WaitFor(Func<bool> ok, int ms = 5000)
 void RealInputChecks()
 {
     vm.ClearAllFilters();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(ms: 500);
 
@@ -1291,7 +1292,7 @@ void RealInputChecks()
           && vm.RawLog.Rows.All(r => r.Row.Ip == botIp),
         "right-click a bot, See its lines: the raw log shows only its lines: " + Chips());
     vm.ClearAllFilters();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
     CloseMenus();
 
@@ -1315,8 +1316,12 @@ void RealInputChecks()
           && comboItem?.Override == chosen && vm.Filters.Count == chipsBefore,
         $"Bots: the Override drop-down opens and sets the override, and the row doesn't filter too ({Chips()})");
     if (comboItem is not null) comboItem.Override = comboItem.Options[0];   // back to Auto
+    Pump(ms: 600);
+    Check(NetLogEyes.Core.Filtering.FlagFile.Read(NetLogEyes.Core.AppPaths.FlagFile).Count == 0 && vm.Flags.IsEmpty,
+        "Auto takes the flag out of the file again, even before the list is read again");
+    FlagChecks();
     vm.ClearAllFilters();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
     CloseMenus();
 
@@ -1494,7 +1499,7 @@ void ControlsSweep()
     Check(problems.Count == 0 && tried >= 15,
         $"every drop-down, tick box, switch and text box on every screen does only its own job ({tried} clicked, {skipped} not on screen, {problems.Count} problem(s))");
     vm.ClearAllFilters();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
 }
 
@@ -1565,6 +1570,104 @@ void PagesChecks()
     vm.Pdf.IsOpen = false;
     vm.DismissJobCommand.Execute(null);   // the "Saved ..." note, out of the next screenshot
     ErrorsChecks();
+}
+
+// The user's flags (7.8): the Whole IP tick, the list, import with a
+// conflict, export, and a file that can't be read; then the three-way
+// visitor choice in the top bar, by real clicks.
+void FlagChecks()
+{
+    var path = NetLogEyes.Core.AppPaths.FlagFile;
+    IReadOnlyList<VisitorFlag> Saved() => FlagFile.Read(path);
+    void Settle() { Pump(ms: 500); Pump(vm.RefreshNowAsync(), 400); }
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    vm.Bots.ListFilter = vm.Bots.ListOptions[1];   // Everyone: the visitor is labelled Person on the way
+    Pump(ms: 400);
+    var first = vm.Bots.Visitors.First(v => v.IsKnown);
+    var (ip, agent) = (first.Row.Ip, first.Row.Agent);
+    VisitorItem Now() => vm.Bots.Visitors.First(v => v.Row.Ip == ip && v.Row.Agent == agent);
+    first.Override = first.Options.First(o => o.Label == VisitorLabel.LikelyBot);
+    Settle();
+    Check(Saved().SequenceEqual(new[] { new VisitorFlag(ip, agent, VisitorLabel.LikelyBot) }) && Now().LabelText == "Likely bot (yours)"
+          && !Now().WholeIp && vm.Flags.Items.Count == 1, "an override is one flag in the file, and listed: " + vm.Flags.CountText);
+    var tick = win.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault(c => c.DataContext == (object)Now() && c.Content as string == "Whole IP");
+    if (tick is not null) ClickOn(tick);
+    Settle();
+    Check(tick is not null && Saved().SequenceEqual(new[] { new VisitorFlag(ip, null, VisitorLabel.LikelyBot) }) && Now().WholeIp
+          && Now().LabelText == "Likely bot (yours, IP)", "Whole IP turns it into a flag on the address: " + Now().LabelText);
+
+    // A file with one disagreement and one new flag: nothing changes until Import.
+    var incoming = Path.Combine(args[1], "incoming-flags.csv");
+    File.WriteAllText(incoming, $"ip,covers,user_agent,label\n{ip},ip,,Person\n198.51.100.240,ip,,Known bot\n");
+    var openWas = vm.PickOpenPath;
+    var saveWas = vm.PickSavePath;
+    vm.PickOpenPath = (_, _) => Task.FromResult<string?>(incoming);
+    Pump(vm.Flags.ImportCommand.ExecuteAsync(null), 400);
+    Check(vm.Flags.Conflicts.Count == 1 && vm.Flags.Conflicts[0].UseMine && Saved().Count == 1, "an import that disagrees asks first: " + vm.Flags.ConflictsText);
+    var panel = win.GetVisualDescendants().OfType<Border>().First(b => b.Name == "FlagsPanel");
+    panel.BringIntoView();
+    Shot("07b-bots-flags-conflict");
+    Pump(vm.Flags.ApplyImportCommand.ExecuteAsync(null), 400);
+    Settle();
+    Check(Saved().Count == 2 && Saved()[0].Label == VisitorLabel.LikelyBot && !vm.Flags.HasConflicts, "mine is kept, the new one added: " + vm.Flags.Message);
+    Pump(vm.Flags.ImportCommand.ExecuteAsync(null), 400);
+    vm.Flags.UseAllImportedCommand.Execute(null);
+    Pump(vm.Flags.ApplyImportCommand.ExecuteAsync(null), 400);
+    Settle();
+    Check(Saved()[0].Label == VisitorLabel.Person, "the file's label is used when chosen: " + vm.Flags.Message);
+
+    vm.MaskIps = true;
+    Pump(ms: 300);
+    Check(vm.Flags.Items.All(i => i.Ip.EndsWith("x")), "the flags list is masked too");
+    vm.MaskIps = false;
+
+    var outgoing = Path.Combine(args[1], "outgoing-flags.csv");
+    vm.PickSavePath = (_, _, _) => Task.FromResult<string?>(outgoing);
+    Pump(vm.Flags.ExportCommand.ExecuteAsync(null), 300);
+    Check(File.ReadAllBytes(outgoing).SequenceEqual(File.ReadAllBytes(path)), "export writes the same file: " + vm.Flags.Message);
+    panel = win.GetVisualDescendants().OfType<Border>().First(b => b.Name == "FlagsPanel");
+    panel.BringIntoView();
+    Shot("07c-bots-flags");
+
+    // A file broken by hand is reported and left alone.
+    File.WriteAllText(path, "ip,covers,user_agent,label\nnot-an-address,ip,,Person\n");
+    var before = File.ReadAllText(path);
+    Now().Override = Now().Options[0];
+    Settle();
+    Check(vm.Flags.Problem?.Contains("Line 2") == true && File.ReadAllText(path) == before, "a broken file is reported and not overwritten: " + vm.Flags.Problem);
+    File.Copy(outgoing, path, overwrite: true);
+    foreach (var _ in Enumerable.Range(0, 2))
+    {
+        vm.Flags.Items[0].RemoveCommand.Execute(null);
+        Settle();
+    }
+    Check(Saved().Count == 0 && vm.Flags.IsEmpty && vm.Flags.Problem is null && Now().LabelText == "Known bot", "Remove brings the automatic label back");
+    vm.PickOpenPath = openWas;
+    vm.PickSavePath = saveWas;
+
+    vm.Bots.ListFilter = vm.Bots.ListOptions[0];
+    win.GetVisualDescendants().OfType<BotsView>().First().GetVisualDescendants().OfType<ScrollViewer>().First().Offset = default;
+
+    // All / People only / Bots only, by clicks; the two groups add up.
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    long Visits(string button, VisitorGroup expect)
+    {
+        var radio = win.GetVisualDescendants().OfType<RadioButton>().First(r => r.Content as string == button && r.IsEffectivelyVisible);
+        ClickOn(radio);
+        Settle();
+        Check(vm.Group == expect && radio.IsChecked == true, $"\"{button}\" is chosen by a click");
+        return long.Parse(vm.Kpis[0].Value, System.Globalization.NumberStyles.AllowThousands, System.Globalization.CultureInfo.CurrentCulture);
+    }
+    long all = Visits("All", VisitorGroup.All), bots = Visits("Bots only", VisitorGroup.Bots);
+    Shot("02b-overview-bots-only");
+    long people = Visits("People only", VisitorGroup.People);
+    Check(all > 0 && people > 0 && bots > 0 && all == people + bots, $"people and bots add up to all visits: {people:N0} + {bots:N0} = {all:N0}");
+    Visits("Bots only", VisitorGroup.Bots);
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Check(vm.RawLog.HiddenText?.EndsWith("hidden by Bots only") == true && vm.RawLog.Rows.All(r => r.Row.Label != VisitorLabel.Person),
+        "the raw log says how many lines Bots only hides: " + vm.RawLog.HiddenText);
+    vm.Group = VisitorGroup.People;
+    Page(() => vm.ShowBotsCommand.Execute(null));
 }
 
 // Errors: status codes, errors per day, broken links, server errors and
@@ -1805,7 +1908,7 @@ void IpChecks()
     Pump(ms: 100);
     var person = info is null ? null : data.RunAsync(d => d.RawLog.DistinctValues(new QueryScope
     {
-        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc, PeopleOnly = true,
+        SiteId = info.Scope.SiteId, FromUtc = info.Scope.FromUtc, ToUtc = info.Scope.ToUtc, Group = VisitorGroup.People,
         Filters = new[] { new FilterDefinition { Field = FilterField.Ip, Value = "192.0.2.0/24", Action = FilterAction.ShowOnly } },
     }, RawColumn.Ip).OrderByDescending(v => v.Count).FirstOrDefault()?.Value).GetAwaiter().GetResult();
     Check(person is not null, "a person's address in the generated data: " + person);
@@ -2163,7 +2266,7 @@ void QueryChecks()
     CloseMenus();
 
     vm.ClearAllFilters();
-    vm.PeopleOnly = false;
+    vm.Group = VisitorGroup.All;
     Page(() => vm.ShowRawLogCommand.Execute(null));
     vm.DismissJobCommand.Execute(null);
     var q = vm.RawLog.QueryBox;
@@ -2259,7 +2362,7 @@ void QueryChecks()
         "a bad saved query is skipped and named; the good one loads: " + vm.ProfileError);
     vm.SwitchProfile("Default");
     vm.DeleteProfile(qName);
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
     TrapChecks();
 }
@@ -2274,7 +2377,7 @@ void TrapChecks()
     void Type(string text) { win.KeyTextInput(text); Pump(ms: 150); }
     var traps = vm.Traps;
     vm.ClearAllFilters();
-    vm.PeopleOnly = false;
+    vm.Group = VisitorGroup.All;
     Page(() => vm.ShowSourcesCommand.Execute(null));
     Pump(ms: 300);
 
@@ -2387,7 +2490,7 @@ void TrapChecks()
           && data.Store.TrapPaths(info.Scope.SiteId).Count == 0 && jobs.Any(j => j.EndsWith("relabelled")),
         $"trap paths: removed, the visitor is back to {back?.Label} ({back?.Reason}): " + string.Join(" | ", jobs));
     vm.DismissJobCommand.Execute(null);
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
     AlertChecks();
 }
@@ -2796,7 +2899,7 @@ void NarrowChecks()
     }
     var ips = vm.IpAddresses;
     vm.ClearAllFilters();
-    vm.PeopleOnly = false;
+    vm.Group = VisitorGroup.All;
     vm.MaskIps = false;
     // An address with errors as well as pages: several statuses to click.
     var scopeNow = vm.CaptureInfoAsync()!.GetAwaiter().GetResult()!.RawLog;
@@ -2865,7 +2968,7 @@ void NarrowChecks()
 
     File.Delete(listFile);
     ips.Reload();
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
 }
 
@@ -2879,7 +2982,7 @@ void AutoImportChecks()
     Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
     var ips = vm.IpAddresses;
     vm.ClearAllFilters();
-    vm.PeopleOnly = false;
+    vm.Group = VisitorGroup.All;
     vm.MaskIps = false;
     // Quicker than a real server's timings, so the run stays short; the
     // folder events still do the work (the poll is the backstop).
@@ -3075,7 +3178,7 @@ void AutoImportChecks()
     ips.Reload();
     vm.IpAddresses.DismissAlertsCommand.Execute(null);
     vm.DismissJobCommand.Execute(null);
-    vm.PeopleOnly = true;
+    vm.Group = VisitorGroup.People;
     Pump(vm.RefreshNowAsync(), 300);
 }
 

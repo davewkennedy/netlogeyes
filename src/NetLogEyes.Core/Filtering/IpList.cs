@@ -253,9 +253,9 @@ public static class IpList
 
     /// <summary>
     /// The scope for one entry's overview and raw lines (14.14): the base
-    /// scope's site and date range, everyone (not People only), and a Show
+    /// scope's site and date range, everyone (both visitor groups), and a Show
     /// only filter for the entry's address. With <paramref name="applyFilters"/>,
-    /// the base scope's PeopleOnly and filters are kept as well.
+    /// the base scope's visitor group and filters are kept as well.
     /// </summary>
     /// <remarks>
     /// Show-only IP filters widen each other (OR), so a kept Show-only IP
@@ -287,7 +287,7 @@ public static class IpList
         {
             SiteId = baseScope.SiteId, FromUtc = baseScope.FromUtc, ToUtc = baseScope.ToUtc,
             TimeZone = baseScope.TimeZone, ForRawLog = baseScope.ForRawLog,
-            PeopleOnly = applyFilters && baseScope.PeopleOnly,
+            Group = applyFilters ? baseScope.Group : VisitorGroup.All,
             Filters = filters,
         };
     }

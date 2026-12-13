@@ -6,14 +6,18 @@ namespace NetLogEyes.Core.Analysis;
 // CONTRACT for milestone 2 (Bots and Audience screens, REQUIREMENTS 6-7).
 // Written by Hank; implemented by the data builder; used by the UI builder.
 // Every method honours the QueryScope like the rest of Analytics. Methods
-// about bots ignore PeopleOnly (they'd be empty otherwise).
+// about bots ignore the visitor group (they'd be empty for People).
 
 public sealed record LabelCount(VisitorLabel Label, long Visitors, long Requests);
 public sealed record BotRow(string Name, VisitorLabel Label, long Visitors, long Requests, DateTime LastSeenUtc);
 public sealed record VisitorRow(
     long VisitorId, string Ip, string Agent, string Browser, string Os,
     VisitorLabel Label, bool Overridden, string Reason,
-    long Requests, long Pages, DateTime FirstUtc, DateTime LastUtc);
+    long Requests, long Pages, DateTime FirstUtc, DateTime LastUtc)
+{
+    /// <summary>The label is the user's, from a flag on the whole address (7.8.2).</summary>
+    public bool FlaggedByIp { get; init; }
+}
 public sealed record ErrorRow(string Page, int Status, long Count, long FromBots);
 public sealed record VersionRow(string Browser, string Version, long Visits);
 
@@ -31,7 +35,7 @@ public sealed partial class Analytics
     /// <remarks>Every label is listed, in order, even with no visitors.</remarks>
     public IReadOnlyList<LabelCount> LabelBreakdown(QueryScope q)
     {
-        var (where, args) = new FilterSql(_store).Where(q.With(peopleOnly: false));
+        var (where, args) = new FilterSql(_store).Where(q.With(group: VisitorGroup.All));
         using var cmd = _store.Cmd($"SELECT {RequestLabel} AS l, COUNT(DISTINCT r.visitor_id), COUNT(*) {where} GROUP BY l");
         FilterSql.Bind(cmd, args);
         var found = new Dictionary<VisitorLabel, LabelCount>();
@@ -44,10 +48,14 @@ public sealed partial class Analytics
         return Enum.GetValues<VisitorLabel>().Select(l => found.GetValueOrDefault(l) ?? new LabelCount(l, 0, 0)).ToList();
     }
 
-    /// <summary>Known bots by name, then likely bots grouped by agent family.</summary>
+    /// <summary>
+    /// Known bots by name, then likely bots grouped by agent family. Unsure
+    /// visitors are left out: most claim an ordinary browser, so they would
+    /// fill the list with "Chrome".
+    /// </summary>
     public IReadOnlyList<BotRow> TopBots(QueryScope q, int limit)
     {
-        var (where, args) = new FilterSql(_store).Where(q.With(peopleOnly: false));
+        var (where, args) = new FilterSql(_store).Where(q.With(group: VisitorGroup.All));
         // A bot's own name when its agent gives one; otherwise the agent's
         // family (the tool, or the browser it claims to be).
         using var cmd = _store.Cmd($"""
@@ -76,7 +84,7 @@ public sealed partial class Analytics
     /// </remarks>
     public IReadOnlyList<Ranked> Reasons(QueryScope q, VisitorLabel? label, int limit)
     {
-        var (where, args) = new FilterSql(_store).Where(q.With(peopleOnly: false));
+        var (where, args) = new FilterSql(_store).Where(q.With(group: VisitorGroup.All));
         if (label is not null) where += $" AND {RequestLabel} = {(int)label}";
         using var cmd = _store.Cmd($"""
             SELECT v.reason, v.override_label IS NOT NULL, COUNT(*) FROM visitors v
@@ -122,15 +130,16 @@ public sealed partial class Analytics
     /// <summary>Visitors seen in the scope, busiest first; label null = all.</summary>
     /// <remarks>
     /// Requests, pages, first and last are counted within the scope. When a
-    /// label is asked for, PeopleOnly is ignored: the label says who.
+    /// label is asked for, the visitor group is ignored: the label says who.
     /// </remarks>
     public IReadOnlyList<VisitorRow> Visitors(QueryScope q, VisitorLabel? label, int offset, int limit)
     {
-        var (where, args) = new FilterSql(_store).Where(label is null ? q : q.With(peopleOnly: false));
+        var (where, args) = new FilterSql(_store).Where(label is null ? q : q.With(group: VisitorGroup.All));
         if (label is not null) where += $" AND {RequestLabel} = {(int)label}";
         using var cmd = _store.Cmd($"""
             SELECT v.id, i.text, a.text, a.browser, a.os, {EffectiveLabel}, v.override_label IS NOT NULL, v.reason,
-                g.n, g.p, g.f, g.l
+                g.n, g.p, g.f, g.l,
+                v.override_label IS NOT NULL AND NOT EXISTS (SELECT 1 FROM flags f WHERE f.ip_key = i.sort_key AND f.agent = a.text)
             FROM (
                 SELECT r.visitor_id AS k, COUNT(*) AS n, SUM(r.is_page) AS p, MIN(r.ts) AS f, MAX(r.ts) AS l {where}
                 GROUP BY k ORDER BY n DESC, k LIMIT @limit OFFSET @offset
@@ -145,7 +154,7 @@ public sealed partial class Analytics
                 (VisitorLabel)r.GetInt32(5), r.GetInt64(6) == 1, r.IsDBNull(7) ? "" : r.GetString(7),
                 r.GetInt64(8), r.GetInt64(9),
                 DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(10)).UtcDateTime,
-                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(11)).UtcDateTime));
+                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(11)).UtcDateTime) { FlaggedByIp = r.GetInt64(12) == 1 });
         return list;
     }
 
@@ -157,7 +166,7 @@ public sealed partial class Analytics
         using var cmd = _store.Cmd($"""
             SELECT u.text, g.st, g.n, g.b FROM (
                 SELECT r.uri_id AS k, r.status AS st, COUNT(*) AS n,
-                    SUM(r.is_probe = 1 OR {RequestLabel} >= 2) AS b {where} AND r.status >= 400
+                    SUM(r.is_probe = 1 OR {FilterSql.IsBot}) AS b {where} AND r.status >= 400
                 GROUP BY k, st ORDER BY n DESC, k, st LIMIT @limit
             ) g JOIN uris u ON u.id = g.k
             ORDER BY g.n DESC, u.text, g.st

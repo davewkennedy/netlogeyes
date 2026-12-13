@@ -4,10 +4,23 @@ namespace NetLogEyes.Core.Storage;
 public enum VisitorLabel
 {
     Person = 0,
-    /// <summary>Counted as a person by default (REQUIREMENTS 7.6).</summary>
+    /// <summary>Counted with the bots (REQUIREMENTS 7.6).</summary>
     Unsure = 1,
     LikelyBot = 2,
     KnownBot = 3,
+}
+
+/// <summary>
+/// Which visitors a screen counts (REQUIREMENTS 7.5). Every visitor is in
+/// exactly one of People and Bots, so the two add up to All.
+/// </summary>
+public enum VisitorGroup
+{
+    All = 0,
+    /// <summary>Visitors labelled Person.</summary>
+    People = 1,
+    /// <summary>Known bot, Likely bot and Unsure.</summary>
+    Bots = 2,
 }
 
 public static class VisitorLabels
@@ -36,6 +49,6 @@ public static class VisitorLabels
         return false;
     }
 
-    /// <summary>People and Unsure count as people (REQUIREMENTS 7.6).</summary>
-    public static bool IsPeople(VisitorLabel l) => l <= VisitorLabel.Unsure;
+    /// <summary>Only Person counts as a person; every other label is with the bots (REQUIREMENTS 7.6).</summary>
+    public static bool IsPeople(VisitorLabel l) => l == VisitorLabel.Person;
 }

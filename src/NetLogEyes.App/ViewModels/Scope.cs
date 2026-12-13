@@ -7,11 +7,11 @@ namespace NetLogEyes.App.ViewModels;
 
 /// <summary>
 /// What every screen is looking at, captured on the UI thread: site,
-/// filters, range, time zone, people only. Resolved into a
+/// filters, range, time zone, visitor group. Resolved into a
 /// <see cref="ScopeInfo"/> on the data thread.
 /// </summary>
 public sealed record ScopeInputs(
-    SiteInfo Site, IReadOnlyList<FilterDefinition> Filters, TimeZoneInfo Zone, int RangeDays, bool PeopleOnly);
+    SiteInfo Site, IReadOnlyList<FilterDefinition> Filters, TimeZoneInfo Zone, int RangeDays, VisitorGroup Group);
 
 /// <summary>The resolved scope: the query every panel runs with, and the days it covers.</summary>
 public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly FirstDay, DateOnly LastDay, string RangeText)
@@ -19,11 +19,11 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
     /// <summary>The same scope as the raw log asks it (Raw-log-only filters apply).</summary>
     public QueryScope RawLog => With(forRawLog: true);
 
-    /// <summary>The raw log scope with People only off: to count the lines People only hides.</summary>
-    public QueryScope RawLogWithBots => With(forRawLog: true, people: false);
+    /// <summary>The raw log scope for everyone: to count the lines People only or Bots only hides.</summary>
+    public QueryScope RawLogEveryone => With(forRawLog: true, group: VisitorGroup.All);
 
-    /// <summary>The same scope with people-only switched off (bot screens).</summary>
-    public QueryScope WithBots => With(people: false);
+    /// <summary>The same scope for everyone, people and bots (bot screens).</summary>
+    public QueryScope Everyone => With(group: VisitorGroup.All);
 
     /// <summary>
     /// The scope for a panel that lists values of <paramref name="field"/>:
@@ -31,20 +31,20 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
     /// the other values (to click instead, or Ctrl+click to add) with the
     /// shown-only ones marked selected. Hide filters still apply.
     /// </summary>
-    public QueryScope Facet(FilterField field, bool? people = null) => Facet(people, field);
+    public QueryScope Facet(FilterField field, VisitorGroup? group = null) => Facet(group, field);
 
     /// <summary>The same, for a panel whose rows filter on several fields.</summary>
-    public QueryScope Facet(bool? people, params FilterField[] fields) =>
-        With(people: people, filters: Scope.Filters
+    public QueryScope Facet(VisitorGroup? group, params FilterField[] fields) =>
+        With(group: group, filters: Scope.Filters
             .Where(f => !(fields.Contains(f.Field) && f.Action == FilterAction.ShowOnly)).ToList());
 
-    private QueryScope With(bool? forRawLog = null, bool? people = null,
+    private QueryScope With(bool? forRawLog = null, VisitorGroup? group = null,
         IReadOnlyList<FilterDefinition>? filters = null) => new()
     {
         SiteId = Scope.SiteId,
         FromUtc = Scope.FromUtc,
         ToUtc = Scope.ToUtc,
-        PeopleOnly = people ?? Scope.PeopleOnly,
+        Group = group ?? Scope.Group,
         Filters = filters ?? Scope.Filters,
         ForRawLog = forRawLog ?? Scope.ForRawLog,
         TimeZone = Scope.TimeZone,
@@ -84,7 +84,7 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         var toUtc = MidnightUtc(lastDay.AddDays(1), zone);
         var q = new QueryScope
         {
-            SiteId = i.Site.Id, FromUtc = fromUtc, ToUtc = toUtc, PeopleOnly = i.PeopleOnly, Filters = i.Filters,
+            SiteId = i.Site.Id, FromUtc = fromUtc, ToUtc = toUtc, Group = i.Group, Filters = i.Filters,
             TimeZone = zone,   // typed times in a query (Where time > ...) are in the app's zone
         };
         int span = lastDay.DayNumber - firstDay.DayNumber + 1;

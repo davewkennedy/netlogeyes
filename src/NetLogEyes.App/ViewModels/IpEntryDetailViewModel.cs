@@ -81,7 +81,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
     /// <summary>A prefix or a CIDR range rather than one address.</summary>
     public bool IsRange => Entry.Address.EndsWith('.') || Entry.Address.EndsWith(':') || Entry.Address.Contains('/');
 
-    /// <summary>14.14: off = the date range only; on = the session's filters and People only too.</summary>
+    /// <summary>14.14: off = the date range only; on = the session's filters and visitor group too.</summary>
     [ObservableProperty] private bool _applyFilters;
     partial void OnApplyFiltersChanged(bool value)
     {
@@ -89,8 +89,8 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         if (_info is { } i) _ = RefreshAsync(i);
     }
     public string ScopeText => ApplyFilters
-        ? "Your filters and People only apply here too."
-        : "Everything this address did in the date range; your filters and People only are ignored here.";
+        ? "Your filters and the All / People only / Bots only choice apply here too."
+        : "Everything this address did in the date range; your filters and the All / People only / Bots only choice are ignored here.";
 
     /// <summary>Overview or raw lines, on the right.</summary>
     [ObservableProperty] private bool _showLines;
@@ -171,7 +171,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         {
             Scope = new QueryScope
             {
-                SiteId = s.SiteId, FromUtc = s.FromUtc, ToUtc = s.ToUtc, PeopleOnly = s.PeopleOnly,
+                SiteId = s.SiteId, FromUtc = s.FromUtc, ToUtc = s.ToUtc, Group = s.Group,
                 ForRawLog = s.ForRawLog, TimeZone = s.TimeZone,
                 Filters = s.Filters.Append(new FilterDefinition { Field = n.Field, Value = n.Value, Action = FilterAction.ShowOnly }).ToList(),
             },
@@ -209,7 +209,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         var info = baseInfo with { Scope = scope };
         var zone = info.Zone;
 
-        bool people = scope.PeopleOnly;
+        var group = scope.Group;
 
         Task Load<T>(Func<DataService, T> query, Action<T> show) => LoadAsync(version, query, show);
         var lines = RawLog is { } raw ? raw.RefreshAsync(LinesInfo(info), resetPage: !keepPlace, keepPlace) : Task.CompletedTask;
@@ -222,7 +222,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
                 if (IsRange && !MembersWanted)
                     MembersText = one is null ? "" : one.Addresses == 1 ? "1 address seen in the date range." : $"{one.Addresses:N0} addresses seen in the date range.";
             }),
-            Load(d => Panel.Try(() => d.Analytics.Totals(scope)), t => Kpis = t is null ? Array.Empty<Kpi>() : MainViewModel.MakeKpis(t, people)),
+            Load(d => Panel.Try(() => d.Analytics.Totals(scope)), t => Kpis = t is null ? Array.Empty<Kpi>() : MainViewModel.MakeKpis(t, group)),
             Load(d => Panel.Try(() => d.Analytics.VisitsPerDay(scope, zone, info.FirstDay, info.LastDay)), r => Days = r),
             Load(d => Panel.Try(() => d.Analytics.VisitsByHour(scope, zone)), r => { Hours = r; HoursUnavailable = r is null; }),
             Load(d => Panel.Try(() => d.Analytics.TopPages(scope, 12)), r => TopPages.Set(_pages = r, null, _main, local: Narrowing(FilterField.Page))),

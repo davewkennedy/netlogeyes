@@ -55,12 +55,15 @@
           <TextBlock Classes="h" Text="Visitors and addresses"/>
           <TextBlock Classes="muted" Text="Start each time with"/>
           <StackPanel Orientation="Horizontal" Spacing="16">
+            <RadioButton GroupName="scope" Content="All" IsChecked="{Binding StartAll}"
+                         ToolTip.Tip="Everyone, people and bots"/>
             <RadioButton GroupName="scope" Content="People only" IsChecked="{Binding StartPeopleOnly}"
-                         ToolTip.Tip="Known and likely bots hidden; unsure visitors count as people"/>
-            <RadioButton GroupName="scope" Content="Everyone, bots included" IsChecked="{Binding StartEveryone}"/>
+                         ToolTip.Tip="Only visitors labelled Person"/>
+            <RadioButton GroupName="scope" Content="Bots only" IsChecked="{Binding StartBotsOnly}"
+                         ToolTip.Tip="Known bots, likely bots and unsure visitors"/>
           </StackPanel>
           <TextBlock Classes="muted" TextWrapping="Wrap"
-                     Text="The People only box in the top bar changes this session only."/>
+                     Text="The same choice in the top bar changes this session only."/>
           <CheckBox Content="Mask IP addresses on screen (198.51.100.x)" IsChecked="{Binding Main.MaskIps}"
                     ToolTip.Tip="For screenshots and screen sharing. Filters still use the full address."/>
         </StackPanel>

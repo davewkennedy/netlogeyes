@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -114,8 +115,18 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     // ---------------------------------------------------------------- scope
 
-    public bool StartPeopleOnly { get => _main.DefaultPeopleOnly; set { if (value) { _main.DefaultPeopleOnly = true; OnPropertyChanged(nameof(StartEveryone)); } } }
-    public bool StartEveryone { get => !_main.DefaultPeopleOnly; set { if (value) { _main.DefaultPeopleOnly = false; OnPropertyChanged(nameof(StartPeopleOnly)); } } }
+    // Radio buttons: choosing one sets it; the one let go says false, which is ignored.
+    public bool StartAll { get => _main.StartGroup == VisitorGroup.All; set { if (value) SetStart(VisitorGroup.All); } }
+    public bool StartPeopleOnly { get => _main.StartGroup == VisitorGroup.People; set { if (value) SetStart(VisitorGroup.People); } }
+    public bool StartBotsOnly { get => _main.StartGroup == VisitorGroup.Bots; set { if (value) SetStart(VisitorGroup.Bots); } }
+
+    private void SetStart(VisitorGroup g)
+    {
+        _main.StartGroup = g;
+        OnPropertyChanged(nameof(StartAll));
+        OnPropertyChanged(nameof(StartPeopleOnly));
+        OnPropertyChanged(nameof(StartBotsOnly));
+    }
 
     /// <summary>"Match Windows" on Windows, "Match system" elsewhere (Linux).</summary>
     public static string MatchSystemText => OperatingSystem.IsWindows() ? "Match Windows" : "Match system";

@@ -175,7 +175,7 @@ public sealed partial class Analytics
     public IReadOnlyList<StatusCount> StatusBreakdown(QueryScope q)
     {
         var (where, args) = new FilterSql(_store).Where(q);
-        using var cmd = _store.Cmd($"SELECT r.status, COUNT(*), SUM({RequestLabel} >= 2) {where} GROUP BY r.status ORDER BY r.status");
+        using var cmd = _store.Cmd($"SELECT r.status, COUNT(*), SUM({FilterSql.IsBot}) {where} GROUP BY r.status ORDER BY r.status");
         FilterSql.Bind(cmd, args);
         var list = new List<StatusCount>();
         using var r = cmd.ExecuteReader();
@@ -196,7 +196,7 @@ public sealed partial class Analytics
     {
         var (where, args) = new FilterSql(_store).Where(q);
         using var cmd = _store.Cmd($"""
-            SELECT r.ts / 900, r.status >= 500, {RequestLabel} >= 2, COUNT(*)
+            SELECT r.ts / 900, r.status >= 500, {FilterSql.IsBot}, COUNT(*)
             {where} AND r.status >= 400 AND r.status < 600
             GROUP BY 1, 2, 3
             """);
@@ -285,18 +285,18 @@ public sealed partial class Analytics
     }
 
     /// <summary>
-    /// 404s asked for by people (Person or Unsure, whatever PeopleOnly
-    /// says), probe URLs left out: missing pages real visitors hit, not
+    /// 404s asked for by people (label Person, whatever visitor group is
+    /// shown), probe URLs left out: missing pages real visitors hit, not
     /// scanner noise.
     /// </summary>
     public IReadOnlyList<NotFoundRow> NotFoundByPeople(QueryScope q, int limit)
     {
-        var (where, args) = new FilterSql(_store).Where(q);
+        var (where, args) = new FilterSql(_store).Where(q.With(group: VisitorGroup.All));
         // One pass; these lines are few, so the rest is done in C#.
         using var cmd = _store.Cmd($"""
             SELECT u.text, g.ref, g.vid, g.n, g.last FROM (
                 SELECT r.uri_id AS k, r.referer_id AS ref, r.visitor_id AS vid, COUNT(*) AS n, MAX(r.ts) AS last
-                {where} AND r.status = 404 AND r.is_probe = 0 AND {RequestLabel} <= 1
+                {where} AND r.status = 404 AND r.is_probe = 0 AND {FilterSql.IsPerson}
                 GROUP BY 1, 2, 3
             ) g JOIN uris u ON u.id = g.k
             """);

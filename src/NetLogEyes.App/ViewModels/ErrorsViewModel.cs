@@ -121,11 +121,11 @@ public sealed partial class ErrorsViewModel : ObservableObject
                 new ServerErrorItem(_main.Display(FilterField.Page, s.Page), s.Count, When(s.LastSeenUtc, info.Zone),
                     s.CommonStatus, s.TopAgent, VisitorLabels.Display(s.TopLabel),
                     _main.Row((FilterField.Page, s.Page), (FilterField.Status, s.CommonStatus.ToString()))
-                        .WithSeeLines(_main, s.TopLabel is VisitorLabel.KnownBot or VisitorLabel.LikelyBot)))),
+                        .WithSeeLines(_main, s.TopLabel)))),
             LoadAsync(version, d => Panel.Try(() => d.Analytics.NotFoundByPeople(qPage, 25)), r => NotFound.Set(r, n =>
                 new NotFoundItem(_main.Display(FilterField.Page, n.Page), n.Hits, n.Visitors, When(n.LastSeenUtc, info.Zone),
                     n.TopReferrer is { } t ? _main.Display(FilterField.Referrer, t) : "(none)",
-                    _main.Row((FilterField.Page, n.Page), (FilterField.Referrer, n.TopReferrer)).WithSeeLines(_main)))));
+                    _main.Row((FilterField.Page, n.Page), (FilterField.Referrer, n.TopReferrer)).WithSeeLines(_main, VisitorLabel.Person)))));
     }
 
     private async Task LoadAsync<T>(int version, Func<DataService, T> query, Action<T> show)

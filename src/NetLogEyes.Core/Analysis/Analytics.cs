@@ -4,11 +4,14 @@ namespace NetLogEyes.Core.Analysis;
 
 public sealed record Totals(
     long Requests, long PageViews, long UniqueIps, long Visitors, long Visits, long PeopleVisits,
-    long Errors, long ProbeErrors, long BotRequests, bool BotsHidden = false)
+    long Errors, long ProbeErrors, long BotRequests, long HiddenRequests = 0)
 {
     public double ErrorRate => Requests == 0 ? 0 : (double)Errors / Requests;
-    /// <summary>Share of all requests made by bots, whether or not they are hidden.</summary>
-    public double BotShare => Requests + (BotsHidden ? BotRequests : 0) is var all && all > 0 ? (double)BotRequests / all : 0;
+    /// <summary>
+    /// Share of all requests made by bots, whichever group is shown.
+    /// HiddenRequests are the other group's, when only one is.
+    /// </summary>
+    public double BotShare => Requests + HiddenRequests is var all && all > 0 ? (double)BotRequests / all : 0;
 }
 
 public sealed record DayCount(DateOnly Day, long People, long Bots);
@@ -27,10 +30,10 @@ public sealed partial class Analytics
         using var cmd = _store.Cmd($"""
             SELECT COUNT(*), COALESCE(SUM(r.is_page), 0), COUNT(DISTINCT r.ip_id), COUNT(DISTINCT r.visitor_id),
                 COUNT(DISTINCT r.visit_id),
-                COUNT(DISTINCT CASE WHEN r.label <= 1 THEN r.visit_id END),
+                COUNT(DISTINCT CASE WHEN {FilterSql.IsPerson} THEN r.visit_id END),
                 COALESCE(SUM(r.status >= 400), 0),
-                COALESCE(SUM(r.status >= 400 AND (r.is_probe = 1 OR r.label >= 2)), 0),
-                COALESCE(SUM(r.label >= 2), 0)
+                COALESCE(SUM(r.status >= 400 AND (r.is_probe = 1 OR {FilterSql.IsBot})), 0),
+                COALESCE(SUM({FilterSql.IsBot}), 0)
             {where}
             """);
         FilterSql.Bind(cmd, args);
@@ -43,15 +46,11 @@ public sealed partial class Analytics
             t = new Totals(r.GetInt64(0), r.GetInt64(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4), r.GetInt64(5),
                 r.GetInt64(6), r.GetInt64(7), r.GetInt64(8));
         }
-        if (q.PeopleOnly)
+        if (q.Group != VisitorGroup.All)
         {
-            // In people-only view, report how much bot traffic was hidden.
-            var all = Totals(new QueryScope
-            {
-                SiteId = q.SiteId, FromUtc = q.FromUtc, ToUtc = q.ToUtc, Filters = q.Filters, ForRawLog = q.ForRawLog,
-                TimeZone = q.TimeZone,
-            });
-            t = t with { BotRequests = all.BotRequests, BotsHidden = true };
+            // With one group shown, the bot share is still of all traffic.
+            var all = Totals(q.With(group: VisitorGroup.All));
+            t = t with { BotRequests = all.BotRequests, HiddenRequests = all.Requests - t.Requests };
         }
         return t;
     }
@@ -77,7 +76,7 @@ public sealed partial class Analytics
             {
                 var local = TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(0)), zone);
                 var day = DateOnly.FromDateTime(local.DateTime);
-                var d = r.GetInt64(1) <= 1 ? people : bots;
+                var d = VisitorLabels.IsPeople((VisitorLabel)r.GetInt64(1)) ? people : bots;
                 d[day] = d.GetValueOrDefault(day) + 1;
             }
         }

@@ -676,12 +676,12 @@ public sealed partial class RawLogViewModel : ObservableObject
         return null;
     }
 
-    /// <summary>"N lines hidden by People only", or null.</summary>
+    /// <summary>"N lines hidden by People only" (or Bots only), or null.</summary>
     [ObservableProperty] private string? _hiddenText;
 
-    /// <summary>One click: turn People only off to see the hidden lines.</summary>
+    /// <summary>One click: show all visitors, to see the hidden lines.</summary>
     [RelayCommand]
-    private void ShowHidden() => _main.PeopleOnly = false;
+    private void ShowHidden() => _main.Group = VisitorGroup.All;
 
     // ------------------------------------------------------- time range
 
@@ -778,8 +778,8 @@ public sealed partial class RawLogViewModel : ObservableObject
         long totalBefore = Total ?? 0;
         int offset = Offset;
         var scope = info.RawLog;
-        var withBots = Query(info.RawLogWithBots, 0, 1);
-        bool people = scope.PeopleOnly;
+        var everyone = Query(info.RawLogEveryone, 0, 1);
+        var group = scope.Group;
         long siteId = info.Scope.SiteId;
         var (rows, total, all, extras, newOffset) = await _data.RunAsync(d =>
         {
@@ -793,8 +793,8 @@ public sealed partial class RawLogViewModel : ObservableObject
                 if (j > 0) at = offset + j;
             }
             return (Panel.Try(() => d.RawLog.Rows(Query(scope, at, PageSize))), total,
-                // People only hides bot lines here too: say how many (same scope, bots in).
-                people ? Panel.TryValue(() => d.RawLog.Count(withBots)) : null,
+                // People only and Bots only hide lines here too: say how many.
+                group != VisitorGroup.All ? Panel.TryValue(() => d.RawLog.Count(everyone)) : null,
                 Panel.Try(() => d.RawLog.ExtraFields(siteId)), at);
         });
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -804,7 +804,7 @@ public sealed partial class RawLogViewModel : ObservableObject
             SetExtraFields(extras ?? Array.Empty<string>());
             Total = total;
             long hidden = total is { } shown && all is { } every ? every - shown : 0;
-            HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by People only" : null;
+            HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by {(group == VisitorGroup.People ? "People only" : "Bots only")}" : null;
             Message = rows is null ? "The raw log is " + Panel.NotAvailable.ToLowerInvariant()
                 : rows.Count == 0 ? "No lines match the range and filters." : null;
             // Keeping the place: an open line stays open, and the view puts

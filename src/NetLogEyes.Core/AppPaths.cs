@@ -14,6 +14,8 @@ public static class AppPaths
         ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NetLogEyes");
 
     public static string FilterFile => Path.Combine(ConfigFolder, "filters.json");
+    /// <summary>The labels the user gave visitors, for every site (REQUIREMENTS 7.8).</summary>
+    public static string FlagFile => Path.Combine(ConfigFolder, "visitor-flags.csv");
     public static string SettingsFile => Path.Combine(ConfigFolder, "settings.json");
     public static string Database => Path.Combine(DataFolder, "netlogeyes.db");
 }

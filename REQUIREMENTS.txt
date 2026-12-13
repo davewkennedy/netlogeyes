@@ -84,9 +84,13 @@ Session       One run of the application, from start to close.
 7.2  The application shall show the reason for each label.
 7.3  The application shall let the user override a visitor's label.
 7.4  The application shall save label overrides between sessions.
-7.5  The application shall let the user hide bots on every screen with
-     one control.
-7.6  The application shall count Unsure visitors as people by default.
+7.5  The user shall be able to choose, with one control for every screen
+     but Bots, whether to count all visitors, people only or bots only.
+     (Changed 2026-12-12 by David: this was a People only switch.)
+7.6  Only visitors labelled Person shall count as people. Known bot,
+     Likely bot and Unsure shall count as bots, so every visitor is in
+     exactly one of the two groups.
+     (Changed 2026-12-12 by David: Unsure used to count as people.)
 7.7  Trap paths (David, 2026-12-10)
 7.7.1  The user shall be able to list trap paths for each site: paths
        that exist nowhere and are linked nowhere, typically listed as
@@ -94,6 +98,25 @@ Session       One run of the application, from start to close.
 7.7.2  A visitor that requests a trap path, or anything below one, shall
        be labelled Likely bot, with the trap path named in the reason.
 7.7.3  Changing a site's trap paths shall relabel its past visitors.
+7.8  Visitor flags (David, 2026-12-12)
+7.8.1  A label the user sets (7.3) shall apply to every site, including
+       sites and log lines added later.
+7.8.2  The user shall be able to choose whether a label covers one
+       visitor (address and user agent, the default) or the whole
+       address.
+7.8.3  If both cover a visitor, the label for the exact visitor shall
+       win.
+7.8.4  The labels shall be kept in one flat CSV file that can be read and
+       edited by hand.
+7.8.5  The user shall be able to export the labels to a file and to
+       import them from one.
+7.8.6  Importing shall add new labels to the user's own. Where the two
+       disagree, the application shall show it before changing anything,
+       and keep the user's label unless they choose the imported one.
+7.8.7  If the file cannot be read, the application shall say which line
+       is wrong, and not overwrite the file until it is fixed.
+7.8.8  The user shall be able to see their labels in one list and remove
+       them there.
 
 8. Filters
 ----------

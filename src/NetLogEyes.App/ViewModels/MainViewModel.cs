@@ -28,7 +28,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _data = data;
         _settings = settings;
-        _peopleOnly = settings.PeopleOnly;
+        _group = settings.StartGroup;
         _themeChoice = settings.Theme is "Light" or "System" ? settings.Theme : "Dark";
         _zoneChoice = Zones.Known(settings.TimeZone) ? settings.TimeZone ?? Zones.Local : Zones.Local;
         _zone = Zones.Resolve(_zoneChoice);
@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
         Pages = new PagesViewModel(this, data);
         Errors = new ErrorsViewModel(this, data);
         Bots = new BotsViewModel(this, data);
+        Flags = new FlagsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         IpAddresses = new IpAddressesViewModel(this, data, settings);
         Traps = new TrapPathsViewModel(this, data);
@@ -51,6 +52,8 @@ public sealed partial class MainViewModel : ObservableObject
     public PagesViewModel Pages { get; }
     public ErrorsViewModel Errors { get; }
     public BotsViewModel Bots { get; }
+    /// <summary>The labels the user gave visitors, for every site (REQUIREMENTS 7.8).</summary>
+    public FlagsViewModel Flags { get; }
     public RawLogViewModel RawLog { get; }
     /// <summary>The IP Addresses screen (REQUIREMENTS 14).</summary>
     public IpAddressesViewModel IpAddresses { get; }
@@ -125,19 +128,30 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private RangeOption _selectedRange;
 
     /// <summary>
-    /// This session's scope (the top bar's People only). Each run starts
-    /// with Settings' default scope; the top bar doesn't change the default.
+    /// Who this session's screens count: the top bar's All, People only or
+    /// Bots only. Each run starts with the choice in Settings; the top bar
+    /// doesn't change that.
     /// </summary>
-    [ObservableProperty] private bool _peopleOnly;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AllVisitors), nameof(PeopleOnly), nameof(BotsOnly), nameof(ShowsPeople), nameof(ShowsBots))]
+    private VisitorGroup _group;
+
+    // The three radio buttons. The one let go says false, which is ignored:
+    // the one chosen has already said who.
+    public bool AllVisitors { get => Group == VisitorGroup.All; set { if (value) Group = VisitorGroup.All; } }
+    public bool PeopleOnly { get => Group == VisitorGroup.People; set { if (value) Group = VisitorGroup.People; } }
+    public bool BotsOnly { get => Group == VisitorGroup.Bots; set { if (value) Group = VisitorGroup.Bots; } }
+    public bool ShowsPeople => Group != VisitorGroup.Bots;
+    public bool ShowsBots => Group != VisitorGroup.People;
 
     partial void OnSelectedRangeChanged(RangeOption value) { _settings.RangeDays = value.Days; RawLog?.FiltersChanged(); Refresh(); }
-    partial void OnPeopleOnlyChanged(bool value) => Refresh();
+    partial void OnGroupChanged(VisitorGroup value) => Refresh();
 
-    /// <summary>Settings: the scope each run starts with (true = People only).</summary>
-    public bool DefaultPeopleOnly
+    /// <summary>Settings: the visitors each run starts with.</summary>
+    public VisitorGroup StartGroup
     {
-        get => _settings.PeopleOnly;
-        set { if (_settings.PeopleOnly == value) return; _settings.PeopleOnly = value; OnPropertyChanged(); }
+        get => _settings.StartGroup;
+        set { if (_settings.StartGroup == value) return; _settings.StartGroup = value; OnPropertyChanged(); }
     }
 
     /// <summary>The scope new filters get (8.7.3, set in Settings): Everywhere unless changed.</summary>
@@ -187,6 +201,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings.MaskIps = value;
         RawLog?.MaskChanged();
         Bots?.MaskChanged();
+        Flags?.MaskChanged();
         IpAddresses?.MaskChanged();
         foreach (var c in Filters) c.MaskChanged();
         FiltersScreen?.FiltersChanged();   // another profile's rows are made again, masked
@@ -1023,6 +1038,7 @@ public sealed partial class MainViewModel : ObservableObject
         LoadFilterFile();
         RawLog.FiltersChanged();
         await ReloadSitesAsync(_settings.Site);
+        await Flags.StartAsync();
         _starting = false;
         if (SelectedSite is null) Page = SourcesPage;
         Refresh();
@@ -1130,7 +1146,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>The scope every screen queries with, captured now (UI thread). Null = no site.</summary>
     public ScopeInputs? CaptureScope() => SelectedSite is { } site
-        ? new ScopeInputs(site, Filters.Select(c => c.Filter.Clone()).ToList(), Zone, SelectedRange.Days, PeopleOnly)
+        ? new ScopeInputs(site, Filters.Select(c => c.Filter.Clone()).ToList(), Zone, SelectedRange.Days, Group)
         : null;
 
     /// <summary>Recalculates the screen on show; the others when they are next shown (REQUIREMENTS 8.5).</summary>
@@ -1220,13 +1236,17 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<Ranked> Browsers, IReadOnlyList<Ranked> Systems, IReadOnlyList<Ranked> Devices);
 
     /// <summary>The headline numbers (Overview tiles and the PDF cover).</summary>
-    public static IReadOnlyList<Kpi> MakeKpis(Totals t, bool people) => new List<Kpi>
+    public static IReadOnlyList<Kpi> MakeKpis(Totals t, VisitorGroup group) => new List<Kpi>
     {
-        new(people ? "Visits by people" : "Visits", t.Visits.ToString("N0"),
-            people ? "Unsure visitors count as people" : $"{t.PeopleVisits:N0} by people"),
+        group switch
+        {
+            VisitorGroup.People => new("Visits by people", t.Visits.ToString("N0"), "Unsure visitors count as bots"),
+            VisitorGroup.Bots => new("Visits by bots", t.Visits.ToString("N0"), "Known, likely and unsure"),
+            _ => new Kpi("Visits", t.Visits.ToString("N0"), $"{t.PeopleVisits:N0} by people"),
+        },
         new("Page views", t.PageViews.ToString("N0"), t.Visits > 0 ? $"{(double)t.PageViews / t.Visits:N1} per visit" : ""),
         new("Visitors", t.Visitors.ToString("N0"), t.UniqueIps == 1 ? "1 address" : $"{t.UniqueIps:N0} addresses"),
-        new("Bot traffic", t.BotShare.ToString("P0"), people ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
+        new("Bot traffic", t.BotShare.ToString("P0"), group == VisitorGroup.People ? $"{t.BotRequests:N0} requests hidden" : $"{t.BotRequests:N0} requests"),
         new("Errors", t.ErrorRate.ToString("P1"), $"{t.Errors:N0} requests" + (t.ProbeErrors > 0 ? $", {t.ProbeErrors:N0} from bots" : "")),
     };
 
@@ -1248,11 +1268,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RefreshOverviewAsync(ScopeInfo info, int version)
     {
-        bool people = info.Scope.PeopleOnly;
+        var group = info.Scope.Group;
         var snap = await _data.RunAsync(d =>
         {
             var q = info.Scope;
-            var kpis = MakeKpis(d.Analytics.Totals(q), people);
+            var kpis = MakeKpis(d.Analytics.Totals(q), group);
             return new Snapshot(
                 kpis,
                 d.Analytics.VisitsPerDay(q, info.Zone, info.FirstDay, info.LastDay),

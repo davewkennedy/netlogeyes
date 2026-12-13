@@ -44,7 +44,7 @@ public sealed class Fixture : IDisposable
     }
 
     public QueryScope Scope(bool people = false, params FilterDefinition[] filters) =>
-        new() { SiteId = Site.Id, PeopleOnly = people, Filters = filters };
+        new() { SiteId = Site.Id, Group = people ? VisitorGroup.People : VisitorGroup.All, Filters = filters };
 
     public void Dispose()
     {
@@ -218,7 +218,7 @@ public class TotalsTests
     public void Bot_share_is_of_all_requests_even_when_bots_are_hidden()
     {
         var shown = new Totals(100, 10, 5, 5, 5, 3, 0, 0, 40);
-        var hidden = new Totals(60, 10, 5, 5, 5, 3, 0, 0, 40, BotsHidden: true);
+        var hidden = new Totals(60, 10, 5, 5, 5, 3, 0, 0, 40, HiddenRequests: 40);
         Assert.Equal(0.4, shown.BotShare, 3);
         Assert.Equal(0.4, hidden.BotShare, 3);
     }

@@ -583,7 +583,9 @@ public sealed partial class LogStore : IDisposable
 
     private long InsertVisitor(long siteId, long ip, long agent, SqliteTransaction tx)
     {
-        using var cmd = Cmd("INSERT INTO visitors(site_id, ip_id, agent_id) VALUES (@s, @i, @a) RETURNING id", tx,
+        // A visitor the user has flagged gets their label from the start,
+        // whichever site it was flagged on.
+        using var cmd = Cmd($"INSERT INTO visitors(site_id, ip_id, agent_id, override_label) VALUES (@s, @i, @a, ({FlagFor("@i", "@a")})) RETURNING id", tx,
             ("@s", siteId), ("@i", ip), ("@a", agent));
         return (long)cmd.ExecuteScalar()!;
     }
@@ -635,25 +637,6 @@ public sealed partial class LogStore : IDisposable
         var h = host.Split(':')[0];
         return h is "localhost" || h.StartsWith("127.", StringComparison.Ordinal)
             || h.EndsWith(".localhost", StringComparison.Ordinal) || host.StartsWith("[::1]", StringComparison.Ordinal);
-    }
-
-    // ---------- label overrides ----------
-
-    /// <summary>
-    /// Sets (or, with null, clears) the user's label for a visitor. Its
-    /// requests' stored label changes in the same transaction, so every
-    /// query sees the new label at once.
-    /// </summary>
-    public void SetLabelOverride(long visitorId, VisitorLabel? label)
-    {
-        using var tx = _db.BeginTransaction();
-        Exec("UPDATE visitors SET override_label = @l WHERE id = @id", tx,
-            ("@l", label is null ? DBNull.Value : (int)label), ("@id", visitorId));
-        Exec("""
-            UPDATE requests SET label = (SELECT COALESCE(override_label, label) FROM visitors WHERE id = @id)
-            WHERE visitor_id = @id
-            """, tx, ("@id", visitorId));
-        tx.Commit();
     }
 
     // ---------- raw line ----------

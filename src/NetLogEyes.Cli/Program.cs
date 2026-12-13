@@ -15,7 +15,7 @@ static class Cli
             Write invented IIS logs (reserved test addresses only).
         netlogeyes import <folder> [--site name] [--db path]
             Import new lines from a folder of IIS logs.
-        netlogeyes stats [--site name] [--days 30] [--people] [--hide-ip x] [--mask] [--db path]
+        netlogeyes stats [--site name] [--days 30] [--people | --bots] [--hide-ip x] [--mask] [--db path]
             Print headline numbers, top pages and sources.
         netlogeyes recheck [--force] [--db path]
             Re-apply the current bot and page rules to imported data.
@@ -109,11 +109,11 @@ static class Cli
         var filters = new List<FilterDefinition>();
         foreach (var ip in o.GetValueOrDefault("hide-ip") ?? new())
             filters.Add(new FilterDefinition { Field = FilterField.Ip, Value = ip, Action = FilterAction.Hide });
-        bool people = o.ContainsKey("people");
-        var q = new QueryScope { SiteId = site.Id, FromUtc = from, ToUtc = to, PeopleOnly = people, Filters = filters };
+        var group = o.ContainsKey("people") ? VisitorGroup.People : o.ContainsKey("bots") ? VisitorGroup.Bots : VisitorGroup.All;
+        var q = new QueryScope { SiteId = site.Id, FromUtc = from, ToUtc = to, Group = group, Filters = filters };
 
         var t = a.Totals(q);
-        Console.WriteLine($"{site.Name}: {from:yyyy-MM-dd} to {to:yyyy-MM-dd} (UTC){(people ? ", people only" : "")}");
+        Console.WriteLine($"{site.Name}: {from:yyyy-MM-dd} to {to:yyyy-MM-dd} (UTC){(group switch { VisitorGroup.People => ", people only", VisitorGroup.Bots => ", bots only", _ => "" })}");
         Console.WriteLine($"  Requests     {t.Requests,10:N0}");
         Console.WriteLine($"  Page views   {t.PageViews,10:N0}");
         Console.WriteLine($"  Visits       {t.Visits,10:N0}   (people: {t.PeopleVisits:N0})");
@@ -138,7 +138,7 @@ static class Cli
             if (args[i].StartsWith("--"))
             {
                 var key = args[i][2..];
-                var hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--") && key is not ("people" or "mask" or "force");
+                var hasValue = i + 1 < args.Length && !args[i + 1].StartsWith("--") && key is not ("people" or "bots" or "mask" or "force");
                 if (!d.TryGetValue(key, out var list)) d[key] = list = new List<string>();
                 if (hasValue) list.Add(args[++i]);
             }

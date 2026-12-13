@@ -4,6 +4,20 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Visitor groups and app-wide flags (Hank)                     DONE 2026-12-12
+-----------------------------------------------------------------------------
+
+[done] All / People only / Bots only in the top bar, Settings and the CLI
+       (--people, --bots). Unsure now counts with the bots (7.5, 7.6), so
+       people counts are lower than in earlier versions.
+[done] Labels set by hand apply to every site, for one visitor or a whole
+       IP, and live in visitor-flags.csv with import and export (7.8). The
+       database's flags table is a copy of the file. Labels set per site
+       by an older version are moved into the file at the first start.
+Judgement calls: Top bots and "why labelled bots" still leave Unsure out
+(they would fill up with "Chrome"); "Hide my IP" still offers Unsure
+addresses, because the owner's own short visits are often Unsure.
+
 Milestone 1 - Core + CLI + Overview screen (Hank)            DONE 2026-12-09
 -----------------------------------------------------------------------------
 

@@ -93,22 +93,27 @@ public sealed partial class VisitorItem : ObservableObject, IFilterableRow
         LastSeen = lastSeen;
         Filter = menu;
         _override = OverrideOption.All.First(o => o.Label == (row.Overridden ? row.Label : null));
+        _wholeIp = row.FlaggedByIp;
+        Flag = row.Overridden ? new VisitorFlag(row.Ip, row.FlaggedByIp ? null : row.Agent, row.Label) : null;
         _loading = false;
     }
 
     public VisitorRow Row { get; }
+    /// <summary>The user's flag behind the label, or null. Kept up to date here: a second
+    /// change can come before the list is read again.</summary>
+    internal VisitorFlag? Flag { get; set; }
     public string Name => Row.Browser is { Length: > 0 } b && b != "Other"
         ? (Row.Os is { Length: > 0 } os && os != "Unknown" ? $"{b} · {os}" : b)
         : Short(_owner.Main.Display(Row.Agent));
     public string Ip { get; }
     // Agents and reasons are free text: an address in them is masked too (11.8).
     public string AgentToolTip => _owner.Main.Display(Row.Agent);
-    public string LabelText => VisitorLabels.Display(Row.Label) + (Row.Overridden ? " (yours)" : "");
+    public string LabelText => VisitorLabels.Display(Row.Label) + (Row.FlaggedByIp ? " (yours, IP)" : Row.Overridden ? " (yours)" : "");
     public bool IsPerson => Row.Label == VisitorLabel.Person;
     public bool IsUnsure => Row.Label == VisitorLabel.Unsure;
     public bool IsLikely => Row.Label == VisitorLabel.LikelyBot;
     public bool IsKnown => Row.Label == VisitorLabel.KnownBot;
-    public string Reason => _owner.Main.Display(Row.Overridden ? "You set this label. " + Row.Reason : Row.Reason);
+    public string Reason => _owner.Main.Display(Row.Overridden ? (Row.FlaggedByIp ? "You set this label for the whole IP. " : "You set this label. ") + Row.Reason : Row.Reason);
     public string RequestsText => Row.Requests.ToString("N0");
     public string PagesText => Row.Pages.ToString("N0");
     public string LastSeen { get; }
@@ -122,6 +127,16 @@ public sealed partial class VisitorItem : ObservableObject, IFilterableRow
         if (!_loading) _ = _owner.SetOverrideAsync(this, value.Label);
     }
 
+    /// <summary>The label covers the address, whatever its user agent (7.8.2).</summary>
+    [ObservableProperty] private bool _wholeIp;
+
+    // With a label set, the tick changes what it covers; with Auto it only
+    // says what the next choice will cover.
+    partial void OnWholeIpChanged(bool value)
+    {
+        if (!_loading && Override.Label is { } label) _ = _owner.SetOverrideAsync(this, label);
+    }
+
     private static string Short(string s) => s.Length <= 60 ? s : s[..57] + "...";
 }
 
@@ -131,7 +146,7 @@ public sealed record VisitorListOption(string Text, VisitorLabel? Label)
     public override string ToString() => Text;
 }
 
-/// <summary>The Bots screen (REQUIREMENTS 7). Bot queries ignore People only.</summary>
+/// <summary>The Bots screen (REQUIREMENTS 7). It always covers everyone, whichever visitors the other screens show.</summary>
 public sealed partial class BotsViewModel : ObservableObject
 {
     public const int PageSize = 50;
@@ -182,8 +197,13 @@ public sealed partial class BotsViewModel : ObservableObject
     partial void OnVisitorsUnavailableChanged(bool value) => OnPropertyChanged(nameof(VisitorsEmptyText));
     partial void OnListFilterChanged(VisitorListOption value) { if (_info is { } i) _ = LoadVisitorsAsync(i, append: false); }
 
-    /// <summary>"People only" is on, but this screen still shows bots.</summary>
-    public bool PeopleOnlyNote => _main.PeopleOnly;
+    /// <summary>People only or Bots only is on, but this screen still covers everyone; null = All.</summary>
+    public string? GroupNote => _main.Group switch
+    {
+        VisitorGroup.People => "People only is on, but this screen still shows bots: that's what it's for. Other filters apply.",
+        VisitorGroup.Bots => "Bots only is on, but this screen still counts people, so you can correct a label. Other filters apply.",
+        _ => null,
+    };
 
     // The panel is "why visitors were labelled bots": known and likely bots
     // only, merged, busiest reason first.
@@ -195,12 +215,12 @@ public sealed partial class BotsViewModel : ObservableObject
     public async Task RefreshAsync(ScopeInfo info)
     {
         _info = info;
-        OnPropertyChanged(nameof(PeopleOnlyNote));
+        OnPropertyChanged(nameof(GroupNote));
         int version = ++_version;
-        var q = info.WithBots;
+        var q = info.Everyone;
         var (labels, bots, reasons) = await _data.RunAsync(d => (
             Panel.Try(() => d.Analytics.LabelBreakdown(q)),
-            Panel.Try(() => d.Analytics.TopBots(info.Facet(false, FilterField.Browser, FilterField.Label), 12)),
+            Panel.Try(() => d.Analytics.TopBots(info.Facet(VisitorGroup.All, FilterField.Browser, FilterField.Label), 12)),
             Panel.Try(() => BotReasons(d.Analytics, q, 12))));
 
         await Dispatcher.UIThread.InvokeAsync(() =>
@@ -230,7 +250,7 @@ public sealed partial class BotsViewModel : ObservableObject
         string browser = b.Name == "No user agent" ? "None" : b.Name;
         string label = VisitorLabels.Display(b.Label);
         return _main.RowGroup($"{label.ToLowerInvariant()}s: {_main.Display(b.Name)}",
-            (FilterField.Label, label), (FilterField.Browser, browser)).WithSeeLines(_main, b.Label is VisitorLabel.KnownBot or VisitorLabel.LikelyBot);
+            (FilterField.Label, label), (FilterField.Browser, browser)).WithSeeLines(_main, b.Label);
     }
 
     public MainViewModel Main => _main;
@@ -249,7 +269,7 @@ public sealed partial class BotsViewModel : ObservableObject
             (VisitorLabel.Person, "browser agent, loads CSS and images"),
             (VisitorLabel.KnownBot, "search engines, link previews, monitors"),
             (VisitorLabel.LikelyBot, "behaviour: probes, no assets, too fast"),
-            (VisitorLabel.Unsure, "counted as people by default; your call"),
+            (VisitorLabel.Unsure, "too little to go on; counted as bots"),
         };
         return order.Select(o =>
         {
@@ -277,7 +297,7 @@ public sealed partial class BotsViewModel : ObservableObject
     private async Task LoadVisitorsAsync(ScopeInfo info, bool append, int? version = null)
     {
         int v = version ?? _version;
-        var q = info.Facet(FilterField.Ip, people: false); // the list stays clickable after a click
+        var q = info.Facet(FilterField.Ip, VisitorGroup.All); // the list stays clickable after a click
         var option = ListFilter;
         bool botsOnly = option == ListOptions[0];
         int offset = append ? _loaded : 0;
@@ -311,7 +331,7 @@ public sealed partial class BotsViewModel : ObservableObject
             foreach (var (l, n) in offsets) _labelOffsets[l] = n;
             var items = (rows ?? Array.Empty<VisitorRow>())
                 .Select(r => new VisitorItem(this, r, _main.ShowIp(r.Ip), When(r.LastUtc, info.Zone),
-                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent)).WithSeeLines(_main, r.Label is VisitorLabel.KnownBot or VisitorLabel.LikelyBot)))
+                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent)).WithSeeLines(_main, r.Label)))
                 .ToList();
             Visitors = append ? Visitors.Concat(items).ToList() : items;
             CanLoadMore = more;
@@ -319,12 +339,23 @@ public sealed partial class BotsViewModel : ObservableObject
         });
     }
 
-    /// <summary>Saves a label override (null = back to Auto) and recalculates everything (REQUIREMENTS 7.3, 7.4).</summary>
-    public async Task SetOverrideAsync(VisitorItem item, VisitorLabel? label)
+    /// <summary>
+    /// Saves a label override (null = back to Auto) for every site, and
+    /// recalculates everything (REQUIREMENTS 7.3, 7.4, 7.8). The flag the
+    /// visitor had is replaced, also when it covered the whole IP and the
+    /// new one doesn't, or the other way round.
+    /// </summary>
+    public Task SetOverrideAsync(VisitorItem item, VisitorLabel? label)
     {
-        long id = item.Row.VisitorId;
-        await _data.RunAsync(d => { d.Store.SetLabelOverride(id, label); return 0; });
-        await Dispatcher.UIThread.InvokeAsync(_main.Refresh);
+        var row = item.Row;
+        var had = item.Flag;
+        var flag = label is { } l ? new VisitorFlag(row.Ip, item.WholeIp ? null : row.Agent, l) : null;
+        item.Flag = flag;
+        return _main.Flags.ChangeAsync(flags =>
+        {
+            if (had is not null && (flag is null || !flag.Covers(had))) flags = VisitorFlags.Remove(flags, had);
+            return flag is null ? flags : VisitorFlags.Set(flags, flag);
+        });
     }
 
     private static string When(DateTime utc, TimeZoneInfo zone) =>

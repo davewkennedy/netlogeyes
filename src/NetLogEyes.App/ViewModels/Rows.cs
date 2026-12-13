@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -38,16 +39,18 @@ public sealed class RowFilter
     /// <summary>
     /// The same, with "See its lines in the raw log" first: Show only this
     /// row (as a left-click would, unless it already is) and go to the raw
-    /// log, in one step. A bot row also turns People only off for the
-    /// session, or the raw log would hide every one of its lines.
+    /// log, in one step. A row that stands for visitors of one label also
+    /// goes back to All visitors for the session when People only or Bots
+    /// only would hide every one of its lines.
     /// </summary>
-    public RowFilter WithSeeLines(MainViewModel main, bool isBot = false)
+    public RowFilter WithSeeLines(MainViewModel main, VisitorLabel? label = null)
     {
         if (_click is null) return this;
         var see = new MenuChoice("See its lines in the raw log", new RelayCommand(() =>
         {
             if (!IsSelected) Click(false);
-            if (isBot) main.PeopleOnly = false;   // else People only would hide every one of its lines
+            if (label is { } l && main.Group == (VisitorLabels.IsPeople(l) ? VisitorGroup.Bots : VisitorGroup.People))
+                main.Group = VisitorGroup.All;
             main.ShowRawLogCommand.Execute(null);
         }));
         return new(Menu.Prepend(see).ToList(), IsSelected, _click);

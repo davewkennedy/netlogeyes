@@ -18,6 +18,9 @@ never leave your computer.
 - Tells people from bots. Every visitor gets a label (Person, Unsure,
   Likely bot, Known bot) and a plain-English reason, for example
   "Asked for /wp-login.php, which scanners probe for".
+- Count **All** visitors, **People only** or **Bots only**, on every
+  screen. Only visitors labelled Person are people; Unsure ones go with
+  the bots, so the two always add up to All.
 - Visits per day, top pages, where visits come from, browsers, operating
   systems and devices.
 - Click any row to *show only* that (Ctrl+click adds to it); right-click
@@ -48,7 +51,11 @@ never leave your computer.
 - **Errors**: errors per day, status codes, broken links on your own
   pages, server errors, and missing pages people asked for.
 - **Bots**: who is crawling, why each visitor got its label, and a list
-  of every visitor you can override.
+  of every visitor you can override. Your label applies to every site,
+  now and later; tick Whole IP to cover an address whatever its user
+  agent. Your labels are one CSV file (`visitor-flags.csv`) that you can
+  edit, export and import. If an imported file disagrees with you, you
+  are asked first.
 - **Trap paths** (on Log sources, per site): paths that exist nowhere and
   are linked nowhere, such as ones you Disallow in robots.txt. Anyone who
   asks for one is labelled Likely bot, and saving relabels past visitors

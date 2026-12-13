@@ -196,7 +196,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
                     try { list.Add(p.Load(ctx)); }
                     catch (NotImplementedException) { list.Add(new PdfPanelData(p.Title, Unavailable: true)); }
                 }
-                return (info, list, MainViewModel.MakeKpis(d.Analytics.Totals(info.Scope), info.Scope.PeopleOnly));
+                return (info, list, MainViewModel.MakeKpis(d.Analytics.Totals(info.Scope), info.Scope.Group));
             });
             if (info is null || data is null || kpis is null) { _main.JobDone("Nothing to export in this range."); return false; }
 
@@ -374,7 +374,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
         {
             new(O, "Headline numbers", c =>
             {
-                var k = MainViewModel.MakeKpis(c.Data.Analytics.Totals(c.Info.Scope), c.Info.Scope.PeopleOnly);
+                var k = MainViewModel.MakeKpis(c.Data.Analytics.Totals(c.Info.Scope), c.Info.Scope.Group);
                 return new PdfPanelData("Headline numbers", Headers: new[] { "", "Value", "" },
                     Rows: Table(k, x => new[] { x.Title, x.Value, x.Note }));
             }),
@@ -459,18 +459,18 @@ public sealed partial class PdfExportViewModel : ObservableObject
             }),
 
             new(B, "Who's visiting (labels)", c => new PdfPanelData("Visitors by label", Headers: new[] { "Label", "Visitors", "Requests" },
-                Rows: Table(c.Data.Analytics.LabelBreakdown(c.Info.WithBots), l => new[] { VisitorLabels.Display(l.Label), l.Visitors.ToString("N0"), l.Requests.ToString("N0") }))),
+                Rows: Table(c.Data.Analytics.LabelBreakdown(c.Info.Everyone), l => new[] { VisitorLabels.Display(l.Label), l.Visitors.ToString("N0"), l.Requests.ToString("N0") }))),
             new(B, "Top bots", c =>
             {
-                var (rows, note) = Cap(c.Data.Analytics.TopBots(c.Info.WithBots, 1000), c.Rows);
+                var (rows, note) = Cap(c.Data.Analytics.TopBots(c.Info.Everyone, 1000), c.Rows);
                 return new PdfPanelData("Top bots", Note: note, Headers: new[] { "Name", "Label", "Visitors", "Requests", "Last seen" },
                     Rows: Table(rows, b => new[] { b.Name, VisitorLabels.Display(b.Label), b.Visitors.ToString("N0"), b.Requests.ToString("N0"), c.When(b.LastSeenUtc) }));
             }),
             new(B, "Why visitors were labelled bots", c => RankedData("Why visitors were labelled bots", "visitors",
-                n => BotsViewModel.BotReasons(c.Data.Analytics, c.Info.WithBots, n), c.Rows)),
+                n => BotsViewModel.BotReasons(c.Data.Analytics, c.Info.Everyone, n), c.Rows)),
             new(B, "Busiest visitors", c =>
             {
-                var (rows, note) = Cap(c.Data.Analytics.Visitors(c.Info.WithBots, null, 0, 1000), c.Rows);
+                var (rows, note) = Cap(c.Data.Analytics.Visitors(c.Info.Everyone, null, 0, 1000), c.Rows);
                 return new PdfPanelData("Busiest visitors", Note: note, Headers: new[] { "Address", "Browser", "Label", "Requests", "Last seen" },
                     Rows: Table(rows, v => new[] { c.Ip(v.Ip), $"{v.Browser} · {v.Os}", VisitorLabels.Display(v.Label), v.Requests.ToString("N0"), c.When(v.LastUtc) }));
             }),

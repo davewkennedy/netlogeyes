@@ -13,8 +13,8 @@ public sealed class QueryScope
     public DateTime FromUtc { get; init; } = DateTime.MinValue;
     public DateTime ToUtc { get; init; } = DateTime.MaxValue;
 
-    /// <summary>Hide Known and Likely bots (Unsure counts as people).</summary>
-    public bool PeopleOnly { get; init; }
+    /// <summary>Everyone, people only, or bots only (Unsure counts as a bot).</summary>
+    public VisitorGroup Group { get; init; }
 
     /// <summary>Active filters. Disabled ones and the wrong scope are ignored.</summary>
     public IReadOnlyList<FilterDefinition> Filters { get; init; } = Array.Empty<FilterDefinition>();
@@ -29,11 +29,11 @@ public sealed class QueryScope
     public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
 
     /// <summary>The same scope with some settings changed.</summary>
-    internal QueryScope With(bool? peopleOnly = null, bool? forRawLog = null,
+    internal QueryScope With(VisitorGroup? group = null, bool? forRawLog = null,
         IReadOnlyList<FilterDefinition>? filters = null, DateTime? fromUtc = null, DateTime? toUtc = null) => new()
     {
         SiteId = SiteId, FromUtc = fromUtc ?? FromUtc, ToUtc = toUtc ?? ToUtc,
-        PeopleOnly = peopleOnly ?? PeopleOnly,
+        Group = group ?? Group,
         ForRawLog = forRawLog ?? ForRawLog,
         Filters = filters ?? Filters,
         TimeZone = TimeZone,
@@ -54,6 +54,9 @@ internal sealed partial class FilterSql
 
     public FilterSql(LogStore store) => _store = store;
 
+    /// <summary>The two visitor groups, as conditions on a request r (VisitorLabels.IsPeople).</summary>
+    public const string IsPerson = "r.label = 0", IsBot = "r.label >= 1";
+
     /// <summary>
     /// Builds "FROM ... WHERE ..." for the requests table aliased r. Returns
     /// the clause and its parameters. Labels come from r.label (the
@@ -70,7 +73,8 @@ internal sealed partial class FilterSql
             ("@to", q.ToUtc == DateTime.MaxValue ? long.MaxValue : new DateTimeOffset(DateTime.SpecifyKind(q.ToUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
         };
         var sb = new StringBuilder(" FROM requests r WHERE r.site_id = @site AND r.ts >= @from AND r.ts < @to");
-        if (q.PeopleOnly) sb.Append(" AND r.label <= 1");
+        if (q.Group == VisitorGroup.People) sb.Append(" AND " + IsPerson);
+        else if (q.Group == VisitorGroup.Bots) sb.Append(" AND " + IsBot);
 
         var active = q.Filters.Where(f => f.Enabled && (q.ForRawLog || f.Scope == FilterScope.Everywhere)).ToList();
         // Show-only filters on the same field widen each other (OR); different

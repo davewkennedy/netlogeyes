@@ -190,7 +190,7 @@ public class IpActivityTests : IClassFixture<ImportedFixture>
     // The fixture's days are 2026-11-01 to -04; the range is the middle two.
     private QueryScope Range(bool people = false, params FilterDefinition[] filters) => new()
     {
-        SiteId = _fx.Site.Id, PeopleOnly = people, Filters = filters,
+        SiteId = _fx.Site.Id, Group = people ? VisitorGroup.People : VisitorGroup.All, Filters = filters,
         FromUtc = new DateTime(2026, 11, 2, 0, 0, 0, DateTimeKind.Utc), ToUtc = new DateTime(2026, 11, 4, 0, 0, 0, DateTimeKind.Utc),
     };
 
@@ -290,7 +290,7 @@ public class IpActivityTests : IClassFixture<ImportedFixture>
         var baseScope = Range(true, people, onlyOthers);
 
         var plain = IpList.ScopeFor(entry, baseScope, false);
-        Assert.False(plain.PeopleOnly);
+        Assert.Equal(VisitorGroup.All, plain.Group);
         Assert.Equal((baseScope.SiteId, baseScope.FromUtc, baseScope.ToUtc), (plain.SiteId, plain.FromUtc, plain.ToUtc));
         var f = Assert.Single(plain.Filters);
         Assert.Equal((FilterField.Ip, "203.0.113.0/24", FilterAction.ShowOnly), (f.Field, f.Value, f.Action));
@@ -299,7 +299,7 @@ public class IpActivityTests : IClassFixture<ImportedFixture>
         // Applied: the show-only IP filter narrows the entry instead of
         // widening it, so 203.0.113.x and 192.0.2.x leave nothing.
         var applied = IpList.ScopeFor(entry, baseScope, true);
-        Assert.True(applied.PeopleOnly);
+        Assert.Equal(VisitorGroup.People, applied.Group);
         Assert.Contains(people, applied.Filters);
         Assert.Equal(0, _a.Totals(applied).Requests);
         var noIp = IpList.ScopeFor(entry, Range(false, people), true);

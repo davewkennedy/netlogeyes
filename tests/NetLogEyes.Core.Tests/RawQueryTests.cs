@@ -259,8 +259,8 @@ public class RawQueryResultTests : IClassFixture<ImportedFixture>
         Assert.Equal(Ids(_fx.Scope(false, F(FilterField.Referrer, ""))), Ids(_fx.Scope(false, Q("referrer = ''"))));
         Assert.Equal(Ids(_fx.Scope(false, F(FilterField.Agent, "*bot*", FilterAction.Hide))),
             Ids(_fx.Scope(false, Q("agent like '%bot%'", FilterAction.Hide))));
-        // People only is label <= unsure.
-        Assert.Equal(Ids(_fx.Scope(true)), Ids(_fx.Scope(false, Q("label <= unsure"))));
+        // People only is label person.
+        Assert.Equal(Ids(_fx.Scope(true)), Ids(_fx.Scope(false, Q("label = person"))));
         // Two show-only queries narrow each other; written with "or" they widen.
         Assert.Equal(Ids(r => r.Status >= 400 && r.Method == "GET"),
             Ids(_fx.Scope(false, Q("status >= 400"), Q("method = GET"))));

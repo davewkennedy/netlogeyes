@@ -61,8 +61,6 @@
       <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Status}"/>
-          <CheckBox IsChecked="{Binding PeopleOnly}" Content="People only"
-                    ToolTip.Tip="Hide known and likely bots on every screen. Unsure visitors still count as people."/>
           <ComboBox ItemsSource="{Binding Ranges}" SelectedItem="{Binding SelectedRange}" MinWidth="150">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="vm:RangeOption">
@@ -84,11 +82,21 @@
               </DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding RangeText}" Foreground="{DynamicResource TextBrush}" FontSize="12.5"/>
-            <TextBlock Text="{Binding ZoneText}" Classes="muted" FontSize="11"/>
-          </StackPanel>
         </StackPanel>
+      </DockPanel>
+      <!-- Who is counted, and the dates. Its own line, so both fit the smallest window. -->
+      <DockPanel DockPanel.Dock="Top" Margin="0,-4,0,6">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="14" Margin="0,0,20,0">
+          <RadioButton GroupName="visitors" Content="All" IsChecked="{Binding AllVisitors}"
+                       ToolTip.Tip="Everyone, people and bots"/>
+          <RadioButton GroupName="visitors" Content="People only" IsChecked="{Binding PeopleOnly}"
+                       ToolTip.Tip="Only visitors labelled Person, on every screen"/>
+          <RadioButton GroupName="visitors" Content="Bots only" IsChecked="{Binding BotsOnly}"
+                       ToolTip.Tip="Known bots, likely bots and unsure visitors, on every screen"/>
+        </StackPanel>
+        <TextBlock VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis">
+          <Run Text="{Binding RangeText}"/><Run Foreground="{DynamicResource MutedBrush}" FontSize="11" Text="   "/><Run Foreground="{DynamicResource MutedBrush}" FontSize="11" Text="{Binding ZoneText}"/>
+        </TextBlock>
       </DockPanel>
 
       <!-- Filter file problem -->
@@ -255,11 +263,11 @@
               <DockPanel>
                 <DockPanel DockPanel.Dock="Top">
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="12">
-                    <StackPanel Orientation="Horizontal" Spacing="4">
+                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowsPeople}">
                       <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource AccBrush}"/>
                       <TextBlock Classes="muted" Text="People"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding !PeopleOnly}">
+                    <StackPanel Orientation="Horizontal" Spacing="4" IsVisible="{Binding ShowsBots}">
                       <Border Width="10" Height="10" CornerRadius="2" Background="{DynamicResource BotBrush}"/>
                       <TextBlock Classes="muted" Text="Bots"/>
                     </StackPanel>

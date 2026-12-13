@@ -83,6 +83,17 @@ internal static class Schema
             UNIQUE (site_id, ip_id, agent_id)
         );
 
+        -- The user's visitor flags, for every site: a copy of the flags file
+        -- (LogStore.Flags.cs). agent NULL = the whole address.
+        CREATE TABLE IF NOT EXISTS flags (
+            id INTEGER PRIMARY KEY,
+            ip TEXT NOT NULL,
+            ip_key BLOB NOT NULL,
+            agent TEXT,
+            label INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_flags_ip ON flags(ip_key);
+
         """ + VisitsTable + RequestsTable + RequestsIndexes + VisitsIndexes;
 
     // A visit's id is the id of its first request.
@@ -142,7 +153,7 @@ internal static class Schema
         visitor_id INTEGER NOT NULL,
         visit_id INTEGER,
         -- COALESCE(override_label, label) of the visitor, kept in step by
-        -- VisitorClassifier and SetLabelOverride (a copy, for speed).
+        -- VisitorClassifier and SetFlags (a copy, for speed).
         label INTEGER NOT NULL DEFAULT 1
     );
 

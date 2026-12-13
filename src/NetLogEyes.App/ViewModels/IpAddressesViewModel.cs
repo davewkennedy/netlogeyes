@@ -424,7 +424,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     private async Task WatermarkAsync(IpEntry entry)
     {
         if (_main.SelectedSite is not { } site) return;
-        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
+        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
         try
         {
             var s = await _data.RunAsync(d => Panel.Try(() => d.Analytics.IpSummaries(scope, new[] { entry })));
@@ -790,7 +790,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         {
             var b = watch.Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
                 .Select(x => x.Entry).ToList();
-            var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue, PeopleOnly = false };
+            var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
             var seen = b.Count == 0 ? null : Panel.Try(() => d.Analytics.IpSummaries(scope, b));
             return (b.Select(e => e.Address).ToList(),
                     (seen ?? new List<IpSummary>()).Where(s => s.LastSeenUtc is not null)

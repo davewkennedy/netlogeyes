@@ -1,4 +1,5 @@
 using System.Text.Json;
+using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.Services;
 
@@ -15,8 +16,20 @@ public sealed class AppSettings
     /// <summary>"Local" (the default, 11.5), "UTC", or a zone id (IANA where possible).</summary>
     public string? TimeZone { get; set; }
 
-    /// <summary>The scope each run starts with: People only (true) or Everyone.</summary>
-    public bool PeopleOnly { get; set; } = true;
+    /// <summary>Older settings files: People only (true) or Everyone. Read once into <see cref="StartGroup"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public bool? PeopleOnly { get; set; }
+
+    /// <summary>The visitors each run starts with: "All", "People" (the default) or "Bots".</summary>
+    public string? Visitors { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public VisitorGroup StartGroup
+    {
+        get => Enum.TryParse<VisitorGroup>(Visitors, out var g) && Enum.IsDefined(g) ? g : VisitorGroup.People;
+        set => Visitors = value.ToString();
+    }
+
     public int RangeDays { get; set; } = 30;
     public string? Site { get; set; }
 
@@ -69,6 +82,8 @@ public sealed class AppSettings
                 : new();
             if (s.TimeZone is null && s.UseUtc is { } utc) s.TimeZone = utc ? Zones.Utc : Zones.Local;
             s.UseUtc = null;
+            if (s.Visitors is null && s.PeopleOnly is { } people) s.StartGroup = people ? VisitorGroup.People : VisitorGroup.All;
+            s.PeopleOnly = null;
             return s;
         }
         catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)

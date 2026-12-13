@@ -69,15 +69,15 @@ public class StoredLabelTests
         var s = ("@s", (object?)fx.Site.Id);
 
         var t = a.Totals(fx.Scope());
-        Assert.Equal(Scalar(fx.Store, $"SELECT SUM({label} >= 2) {join}", s), t.BotRequests);
-        Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(DISTINCT CASE WHEN {label} <= 1 THEN r.visit_id END) {join}", s), t.PeopleVisits);
+        Assert.Equal(Scalar(fx.Store, $"SELECT SUM({label} >= 1) {join}", s), t.BotRequests);
+        Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(DISTINCT CASE WHEN {label} = 0 THEN r.visit_id END) {join}", s), t.PeopleVisits);
         var p = a.Totals(fx.Scope(true));
-        Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND {label} <= 1", s), p.Requests);
+        Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND {label} = 0", s), p.Requests);
 
         foreach (var lc in a.LabelBreakdown(fx.Scope()))
             Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND {label} = @l", s, ("@l", (int)lc.Label)), lc.Requests);
         foreach (var sc in a.StatusBreakdown(fx.Scope()))
-            Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND r.status = @st AND {label} >= 2", s, ("@st", sc.Status)), sc.FromBots);
+            Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND r.status = @st AND {label} >= 1", s, ("@st", sc.Status)), sc.FromBots);
 
         var knownBots = new FilterDefinition { Field = FilterField.Label, Value = "Known bot", Action = FilterAction.ShowOnly };
         Assert.Equal(Scalar(fx.Store, $"SELECT COUNT(*) {join} AND {label} = 3", s), new RawLog(fx.Store).Count(fx.Scope(false, knownBots)));

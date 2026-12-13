@@ -14,7 +14,9 @@ public sealed partial class Analytics
     /// several visitors), so it is quick at any size. Requests counts all of
     /// the address's people-like visitors; Browser and OS are those of the
     /// one seen last. Bot visitors from the same address are left out of
-    /// both, and an address seen only as a bot isn't listed.
+    /// both, and an address seen only as a bot isn't listed. Unsure ones are
+    /// kept, though they count as bots elsewhere: this list is for finding
+    /// the owner's own address, and a visit of a page or two is often Unsure.
     /// </remarks>
     public IReadOnlyList<RecentAddress> RecentAddresses(long siteId, int limit)
     {

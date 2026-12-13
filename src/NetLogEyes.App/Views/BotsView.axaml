@@ -7,9 +7,9 @@
   <!-- Bots (REQUIREMENTS 7): docs/concept-mockups/png/03-bots.png -->
   <ScrollViewer Padding="0,0,0,20">
     <StackPanel Spacing="12">
-      <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,5" IsVisible="{Binding PeopleOnlyNote}">
+      <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,5" IsVisible="{Binding GroupNote, Converter={x:Static ObjectConverters.IsNotNull}}">
         <TextBlock Foreground="{DynamicResource WarnFgBrush}" FontSize="12" TextWrapping="Wrap"
-                   Text="People only is on, but this screen still shows bots: that's what it's for. Other filters apply."/>
+                   Text="{Binding GroupNote}"/>
       </Border>
 
       <!-- Label tiles -->
@@ -101,7 +101,7 @@
             <StackPanel>
               <TextBlock Classes="h" Margin="0" Text="Who's visiting, and why we think so"/>
               <TextBlock Classes="muted" TextWrapping="Wrap"
-                         Text="Click a visitor to show only its IP; right-click to hide, clear or filter by agent. Override changes the label; your choice is saved and used on every screen."/>
+                         Text="Click a visitor to show only its IP; right-click to hide, clear or filter by agent. Override changes the label; your choice is saved and used on every screen and every site."/>
             </StackPanel>
           </DockPanel>
           <TextBlock Classes="muted" Text="{Binding VisitorsNote}" Margin="0,4,0,0" TextWrapping="Wrap"/>
@@ -137,8 +137,8 @@
                     <TextBlock Grid.Column="4" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
                     <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
                                VerticalAlignment="Center"/>
-                    <ComboBox Grid.Column="6" Margin="14,0,0,0" MinWidth="108" ItemsSource="{Binding Options}"
-                              SelectedItem="{Binding Override}" VerticalAlignment="Center"
+                    <StackPanel Grid.Column="6" Margin="14,0,0,0" VerticalAlignment="Center">
+                    <ComboBox MinWidth="108" ItemsSource="{Binding Options}" SelectedItem="{Binding Override}"
                               ToolTip.Tip="Auto = NetLogEyes decides. Any other choice is saved and overrides it.">
                       <ComboBox.ItemTemplate>
                         <DataTemplate DataType="vm:OverrideOption">
@@ -146,6 +146,9 @@
                         </DataTemplate>
                       </ComboBox.ItemTemplate>
                     </ComboBox>
+                    <CheckBox Content="Whole IP" FontSize="11" Margin="0,-2,0,-5" IsChecked="{Binding WholeIp}"
+                              ToolTip.Tip="Ticked: your label covers this address whatever its user agent. Unticked: only this exact visitor (address and user agent)."/>
+                    </StackPanel>
                   </Grid>
                 </Border>
               </DataTemplate>
@@ -153,6 +156,80 @@
           </ItemsControl>
           <Button Content="More visitors" Command="{Binding LoadMoreCommand}" IsVisible="{Binding CanLoadMore}"
                   HorizontalAlignment="Right" Margin="0,8,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <!-- The user's flags, for every site, with import and export (7.8) -->
+      <Border Classes="panel" x:Name="FlagsPanel" DataContext="{Binding Main.Flags}" x:DataType="vm:FlagsViewModel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
+              <Button Content="Import..." Command="{Binding ImportCommand}"
+                      ToolTip.Tip="Add the flags in a CSV file to yours. If any disagree, you choose first."/>
+              <Button Content="Export..." Command="{Binding ExportCommand}"
+                      ToolTip.Tip="Save your flags as a CSV file. It holds full IP addresses, masked or not."/>
+            </StackPanel>
+            <StackPanel>
+              <TextBlock Classes="h" Margin="0" Text="Your flags"/>
+              <TextBlock Classes="muted" Text="{Binding CountText}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </DockPanel>
+          <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,5"
+                  IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <TextBlock Foreground="{DynamicResource WarnFgBrush}" FontSize="12" TextWrapping="Wrap" Text="{Binding Problem}"/>
+          </Border>
+          <TextBlock Classes="muted" Text="{Binding Message}" TextWrapping="Wrap"
+                     IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+
+          <!-- An import that disagrees with the user's own flags -->
+          <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="12,8" Margin="0,4" IsVisible="{Binding HasConflicts}">
+            <StackPanel Spacing="6">
+              <TextBlock Foreground="{DynamicResource WarnFgBrush}" TextWrapping="Wrap" Text="{Binding ConflictsText}"/>
+              <ScrollViewer MaxHeight="260">
+                <ItemsControl ItemsSource="{Binding Conflicts}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="vm:FlagConflictItem">
+                      <Grid ColumnDefinitions="180,*,Auto,Auto" Margin="0,2">
+                        <TextBlock Classes="mono" FontSize="11" VerticalAlignment="Center" Text="{Binding Ip}"/>
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
+                        <RadioButton Grid.Column="2" Content="{Binding MineText}" IsChecked="{Binding UseMine}" Margin="0,0,14,0"/>
+                        <RadioButton Grid.Column="3" Content="{Binding ImportedText}" IsChecked="{Binding UseImported}" Margin="0,0,14,0"/>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Content="Import" Command="{Binding ApplyImportCommand}"/>
+                <Button Content="Use the file's for all" Command="{Binding UseAllImportedCommand}"/>
+                <Button Content="Cancel" Command="{Binding CancelImportCommand}"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <Grid ColumnDefinitions="180,*,110,90" Margin="6,6,6,0" IsVisible="{Binding !IsEmpty}">
+            <TextBlock Classes="th" Text="IP address"/>
+            <TextBlock Grid.Column="1" Classes="th" Text="Covers"/>
+            <TextBlock Grid.Column="2" Classes="th" Text="Your label"/>
+          </Grid>
+          <ItemsControl ItemsSource="{Binding Items}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:FlagItem">
+                <Border Classes="row line" Padding="6,4">
+                  <Grid ColumnDefinitions="180,*,110,90">
+                    <TextBlock Classes="mono" FontSize="11" VerticalAlignment="Center" Text="{Binding Ip}"/>
+                    <TextBlock Grid.Column="1" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
+                    <Border Grid.Column="2" Classes="pill" Classes.known="{Binding IsKnown}"
+                            Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
+                      <TextBlock Text="{Binding LabelText}"/>
+                    </Border>
+                    <Button Grid.Column="3" Content="Remove" Padding="8,2" HorizontalAlignment="Right" Command="{Binding RemoveCommand}"
+                            ToolTip.Tip="Back to the automatic label, on every site"/>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </Border>
     </StackPanel>
