@@ -1107,6 +1107,7 @@ void TableColumnChecks()
                 $"{key}: dragging column {col + 1}'s edge widens it and no other, {rows.Count} rows in line, saved: "
                 + string.Join(",", before.Select(x => x.ToString("0"))) + " -> " + string.Join(",", after.Select(x => x.ToString("0"))));
 
+            Pump(ms: 1500);   // the pointer rests on the grip: nothing may open over it
             Drag(col, 400);
             Check(t.Extent.Width > t.Viewport.Width + 100 && InLine(), $"{key}: made wider than the screen, it scrolls sideways ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
             if (key is "bots.visitors" or "ips.entries") Shot("70-columns-" + key.Replace('.', '-'));
@@ -3453,6 +3454,24 @@ void AutoImportChecks()
         row.Update(row.Info with { AutoImport = true }, null);
         Check(box.IsChecked == false && !data.Store.GetAutoImport(row.Id), "auto import: a reload older than the last click doesn't change the box");
         row.Update(row.Info with { AutoImport = false }, row.Settled);
+
+        // Another program holds the database, so both saves fail (after 30 s
+        // each): the box goes back to what is stored, not to the click before.
+        using (var holder = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + args[0]))
+        {
+            holder.Open();
+            using var hold = holder.CreateCommand();
+            hold.CommandText = "BEGIN IMMEDIATE";
+            hold.ExecuteNonQuery();
+            for (int i = 0; i < 2; i++) { win.MouseDown(at, MouseButton.Left); win.MouseUp(at, MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
+            WaitFor(() => row.Saving == 0, 120_000);
+            hold.CommandText = "ROLLBACK";
+            hold.ExecuteNonQuery();
+        }
+        Pump(ms: 300);
+        Check(row.Saving == 0 && vm.ImportText?.StartsWith("Couldn't change automatic import") == true && box.IsChecked == false
+              && !data.Store.GetAutoImport(row.Id) && vm.WatcherCount == 0,
+            $"auto import: saves that fail leave the box as stored (box {box.IsChecked}, watchers {vm.WatcherCount}): {vm.ImportText}");
     }
 
     // Back as it was: that line imported by hand, the files gone (their lines stay).

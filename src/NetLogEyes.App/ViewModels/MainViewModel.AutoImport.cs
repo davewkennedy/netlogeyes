@@ -17,7 +17,7 @@ public sealed partial class SourceRow : ObservableObject
     {
         _main = main;
         _info = info;
-        _autoImport = info.AutoImport;
+        _autoImport = Stored = info.AutoImport;
     }
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(StatusText), nameof(HasError), nameof(ErrorText))]
@@ -49,6 +49,9 @@ public sealed partial class SourceRow : ObservableObject
         finally { _setting = false; }
     }
 
+    /// <summary>The choice last known to be saved, for when a save fails.</summary>
+    public bool Stored { get; set; }
+
     /// <summary>Where the box stands, to take before reading the database; null while a change is being saved.</summary>
     public int? Settled => Saving == 0 ? Clicks : null;
 
@@ -61,7 +64,9 @@ public sealed partial class SourceRow : ObservableObject
     public void Update(SourceInfo info, int? asOf)
     {
         Info = info;
-        if (asOf is not null && asOf == Settled) SetBox(info.AutoImport);
+        if (asOf is null || asOf != Settled) return;
+        Stored = info.AutoImport;
+        SetBox(info.AutoImport);
     }
 
     /// <summary>An automatic import that failed outright (it couldn't store its own outcome); cleared by the next.</summary>
@@ -142,6 +147,7 @@ public sealed partial class MainViewModel
             });
             row.Saving--;
             if (info is null) { Unwatch(id); return; }   // removed meanwhile
+            row.Stored = info.AutoImport;
             if (click != row.Clicks) return;              // a later click is on its way
             row.Update(info, click);
         }
@@ -151,8 +157,8 @@ public sealed partial class MainViewModel
             ImportText = "Couldn't change automatic import: " + e.Message;
             if (click != row.Clicks) return;
             // Not saved: the box and the watcher go back to what is stored.
-            row.SetBox(!on);
-            if (on) Unwatch(id); else Watch(row.Info);
+            row.SetBox(row.Stored);
+            if (row.Stored) Watch(row.Info); else Unwatch(id);
         }
     }
 

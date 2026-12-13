@@ -148,15 +148,17 @@ public sealed class ResizableTable : ScrollViewer
                     Child = new Border { Classes = { "gripline" }, Width = 1, HorizontalAlignment = HorizontalAlignment.Center },
                 }),
             };
-            ToolTip.SetTip(grip, "Drag to resize; double-click to fit; right-click the headings to reset");
+            // No tooltip: near the window's bottom edge it opens over the grip
+            // and takes the mouse press. The headings' menu says how instead.
             Grid.SetColumn(grip, i);
             grip.DragDelta += (_, e) => Resize(column, WidthNow(column) + e.Vector.X);
             grip.DoubleTapped += (_, e) => { e.Handled = true; Fit(column); };
             head.Children.Add(grip);
         }
+        var how = new MenuItem { Header = "Drag a column's edge to resize it; double-click to fit", IsEnabled = false };
         var reset = new MenuItem { Header = "Reset column widths" };
         reset.Click += (_, _) => Reset();
-        head.ContextMenu = new ContextMenu { Classes = { "choices" }, Items = { reset } };
+        head.ContextMenu = new ContextMenu { Classes = { "choices" }, Items = { how, reset } };
         head.ContextMenu.Opening += (_, _) => reset.IsEnabled = Widths is not null;
     }
 

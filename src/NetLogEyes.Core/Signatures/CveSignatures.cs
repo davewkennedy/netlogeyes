@@ -38,10 +38,11 @@ public static class CveSignatures
     internal static readonly IReadOnlyList<CveSignature> ByHand = new[]
     {
         // ProxyShell: another host and path where a query string should be.
-        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*&email=autodiscover/autodiscover.json%3f@*"),
-        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*=*&email=autodiscover/autodiscover.json%3f@*"),
-        // ToolShell: SharePoint's own links have no a=/ToolPane.aspx.
-        Known("CVE-2025-53770", "Microsoft SharePoint Server - Remote Code Execution (ToolShell)", "POST", "/_layouts/*/toolpane.aspx*", "displaymode=edit&a=/toolpane.aspx"),
+        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*"),
+        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*=*"),
+        // ToolShell: a second /ToolPane.aspx, as a parameter of any name
+        // (isc.sans.edu, 2025-12-02). DisplayMode=Edit alone is SharePoint's own.
+        Known("CVE-2025-53770", "Microsoft SharePoint Server - Remote Code Execution (ToolShell)", "POST", "/_layouts/*/toolpane.aspx*", "displaymode=edit&*=/toolpane.aspx"),
         // Sets the server's own "set-up finished" switch from outside.
         Known("CVE-2023-22515", "Atlassian Confluence - Privilege Escalation", "", "/server-info.action", "bootstrapstatusprovider.applicationconfig.setupcomplete=*"),
         Known("CVE-2024-27198", "TeamCity < 2023.11.4 - Authentication Bypass", "", "/hax", "jsp=/app/rest/*;.jsp"),

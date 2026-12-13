@@ -43,6 +43,7 @@ public class ThreatSignalsClassifierTests
     [InlineData("?ip=192.0.2.1;id", "Command injection")]
     [InlineData("?ip=192.0.2.1%26%26id", "Command injection")]                       // an encoded & is the value's
     [InlineData("?user=;id;", "Command injection")]
+    [InlineData("cmd=add&name=%27;id;%27", "Command injection")]
     [InlineData("1+1&&cat+~/.aws/credentials+1", "Command injection")]             // these four from a real log
     [InlineData("log=;echo%20abc%20|%20id", "Command injection")]
     [InlineData("a=1&proto=;ls>/tmp/a.html;", "Command injection")]
