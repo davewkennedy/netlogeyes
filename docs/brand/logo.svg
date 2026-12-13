@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <radialGradient id="iris" cx="42%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0E8C80"/>
+    </radialGradient>
+    <clipPath id="globe">
+      <circle cx="128" cy="128" r="36"/>
+    </clipPath>
+  </defs>
+
+  <!-- Eye almond -->
+  <path d="M 24 128 Q 128 44 232 128 Q 128 212 24 128 Z"
+        fill="none" stroke="#2DD4BF" stroke-width="8" stroke-linejoin="round"/>
+
+  <!-- Iris -->
+  <circle cx="128" cy="128" r="56" fill="url(#iris)"/>
+  <circle cx="128" cy="128" r="56" fill="none" stroke="#7AA2F7" stroke-width="3"/>
+
+  <!-- Pupil = globe -->
+  <circle cx="128" cy="128" r="36" fill="#0A1620"/>
+  <g clip-path="url(#globe)" fill="none" stroke="#5EEAD4" stroke-width="2.4" stroke-linecap="round">
+    <!-- parallels (latitude) -->
+    <line x1="92"  y1="128" x2="164" y2="128"/>
+    <line x1="98"  y1="108" x2="158" y2="108"/>
+    <line x1="98"  y1="148" x2="158" y2="148"/>
+    <!-- meridians (longitude) -->
+    <line x1="128" y1="92" x2="128" y2="164"/>
+    <ellipse cx="128" cy="128" rx="14" ry="36"/>
+    <ellipse cx="128" cy="128" rx="26" ry="36"/>
+  </g>
+  <circle cx="128" cy="128" r="36" fill="none" stroke="#5EEAD4" stroke-width="2.6"/>
+
+  <!-- Catch-light -->
+  <circle cx="106" cy="107" r="8.5" fill="#FFFFFF" opacity="0.55"/>
+</svg>

@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#171C25"/>
+      <stop offset="100%" stop-color="#0B0E13"/>
+    </linearGradient>
+    <radialGradient id="iris2" cx="42%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#2DD4BF"/>
+      <stop offset="100%" stop-color="#0E8C80"/>
+    </radialGradient>
+    <clipPath id="globe2">
+      <circle cx="128" cy="132" r="30"/>
+    </clipPath>
+  </defs>
+
+  <!-- Rounded badge -->
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)" stroke="#2A3240" stroke-width="2"/>
+
+  <!-- Eye almond -->
+  <path d="M 44 132 Q 128 66 212 132 Q 128 198 44 132 Z"
+        fill="none" stroke="#2DD4BF" stroke-width="7" stroke-linejoin="round"/>
+
+  <!-- Iris -->
+  <circle cx="128" cy="132" r="46" fill="url(#iris2)"/>
+  <circle cx="128" cy="132" r="46" fill="none" stroke="#7AA2F7" stroke-width="2.5"/>
+
+  <!-- Pupil = globe -->
+  <circle cx="128" cy="132" r="30" fill="#0A1620"/>
+  <g clip-path="url(#globe2)" fill="none" stroke="#5EEAD4" stroke-width="2.1" stroke-linecap="round">
+    <line x1="98"  y1="132" x2="158" y2="132"/>
+    <line x1="103" y1="115" x2="153" y2="115"/>
+    <line x1="103" y1="149" x2="153" y2="149"/>
+    <line x1="128" y1="102" x2="128" y2="162"/>
+    <ellipse cx="128" cy="132" rx="12" ry="30"/>
+    <ellipse cx="128" cy="132" rx="22" ry="30"/>
+  </g>
+  <circle cx="128" cy="132" r="30" fill="none" stroke="#5EEAD4" stroke-width="2.3"/>
+
+  <!-- Catch-light -->
+  <circle cx="110" cy="114" r="7" fill="#FFFFFF" opacity="0.55"/>
+</svg>

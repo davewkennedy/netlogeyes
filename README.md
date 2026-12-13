@@ -1,5 +1,7 @@
 # NetLogEyes
 
+<img src="docs/brand/icon.png" alt="NetLogEyes logo" width="108" align="right"/>
+
 See who visits your website, straight from your web server's own log
 files. No tracking scripts, no cookies, no third-party analytics: the logs
 never leave your computer.
