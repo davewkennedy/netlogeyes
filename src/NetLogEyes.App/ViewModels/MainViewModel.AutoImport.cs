@@ -49,11 +49,19 @@ public sealed partial class SourceRow : ObservableObject
         finally { _setting = false; }
     }
 
-    /// <summary>The numbers follow the database (a reload); the box too, unless a change is being saved.</summary>
-    public void Update(SourceInfo info)
+    /// <summary>Where the box stands, to take before reading the database; null while a change is being saved.</summary>
+    public int? Settled => Saving == 0 ? Clicks : null;
+
+    /// <summary>
+    /// The numbers follow the database; the box too, unless it was clicked
+    /// after the read began (<paramref name="asOf"/> is Settled from then):
+    /// that answer is older than the click, and would leave the box showing
+    /// what isn't saved.
+    /// </summary>
+    public void Update(SourceInfo info, int? asOf)
     {
         Info = info;
-        if (Saving == 0) SetBox(info.AutoImport);
+        if (asOf is not null && asOf == Settled) SetBox(info.AutoImport);
     }
 
     /// <summary>An automatic import that failed outright (it couldn't store its own outcome); cleared by the next.</summary>
@@ -135,7 +143,7 @@ public sealed partial class MainViewModel
             row.Saving--;
             if (info is null) { Unwatch(id); return; }   // removed meanwhile
             if (click != row.Clicks) return;              // a later click is on its way
-            row.Update(info);
+            row.Update(info, click);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {

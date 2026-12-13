@@ -3442,6 +3442,17 @@ void AutoImportChecks()
         box.PropertyChanged -= Flip;
         Check(string.Join(",", seen) == "True,False,True,False" && box.IsChecked == false && !data.Store.GetAutoImport(row.Id) && vm.WatcherCount == 0,
             $"auto import: quick on-off clicks: the box follows each and stays off, saved off, no watcher ({string.Join(",", seen)}; watchers {vm.WatcherCount})");
+
+        // A reload that read the database before the last click, or while it
+        // was being saved, answers after it.
+        var began = row.Settled;
+        for (int i = 0; i < 2; i++) { win.MouseDown(at, MouseButton.Left); win.MouseUp(at, MouseButton.Left); Dispatcher.UIThread.RunJobs(); }
+        WaitFor(() => row.Saving == 0, 5000);
+        Pump(ms: 200);
+        row.Update(row.Info with { AutoImport = true }, began);
+        row.Update(row.Info with { AutoImport = true }, null);
+        Check(box.IsChecked == false && !data.Store.GetAutoImport(row.Id), "auto import: a reload older than the last click doesn't change the box");
+        row.Update(row.Info with { AutoImport = false }, row.Settled);
     }
 
     // Back as it was: that line imported by hand, the files gone (their lines stay).
@@ -3471,9 +3482,9 @@ if (vm.RawLog.Rows.Count > 2)
     Pump(vm.RefreshNowAsync(), 300);
     // A refresh keeps the line open if it is still listed; a second click would close it.
     if (!vm.RawLog.Rows[1].IsExpanded) Pump(vm.RawLog.ToggleAsync(vm.RawLog.Rows[1]), 300);
-    Check(vm.RawLog.Rows[1] is { IsExpanded: true, Detail: not null }, "the expanded line is open for its screenshot");
+    Check(vm.RawLog.Rows[1] is { IsExpanded: true, Detail: not null }, "the expanded line stays open through a refresh");
 }
-Shot("09-raw-log-expanded");
+Shot("09-raw-log-filter-chip");
 foreach (var (column, name, search) in new[] { (RawColumn.Status, "10-raw-log-autofilter-list", ""),
                                                (RawColumn.Ip, "11-raw-log-autofilter-search", "100.1") })
 {

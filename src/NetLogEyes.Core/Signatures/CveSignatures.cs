@@ -29,6 +29,27 @@ public static class CveSignatures
     // Bump when CveMatcher matches differently: stored lines are matched again.
     private const int MatcherVersion = 1;
 
+    /// <summary>
+    /// Well-known attacks that the distiller's rule leaves out, as their
+    /// address holds no attack syntax, though nothing but the attack asks
+    /// for it. Added by hand to whatever set is installed; keep it short,
+    /// and give each a test.
+    /// </summary>
+    internal static readonly IReadOnlyList<CveSignature> ByHand = new[]
+    {
+        // ProxyShell: another host and path where a query string should be.
+        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*&email=autodiscover/autodiscover.json%3f@*"),
+        Known("CVE-2021-34473", "Exchange Server - Remote Code Execution", "", "/autodiscover/autodiscover.json", "@*=*&email=autodiscover/autodiscover.json%3f@*"),
+        // ToolShell: SharePoint's own links have no a=/ToolPane.aspx.
+        Known("CVE-2025-53770", "Microsoft SharePoint Server - Remote Code Execution (ToolShell)", "POST", "/_layouts/*/toolpane.aspx*", "displaymode=edit&a=/toolpane.aspx"),
+        // Sets the server's own "set-up finished" switch from outside.
+        Known("CVE-2023-22515", "Atlassian Confluence - Privilege Escalation", "", "/server-info.action", "bootstrapstatusprovider.applicationconfig.setupcomplete=*"),
+        Known("CVE-2024-27198", "TeamCity < 2023.11.4 - Authentication Bypass", "", "/hax", "jsp=/app/rest/*;.jsp"),
+    };
+
+    private static CveSignature Known(string cve, string name, string method, string path, string query) =>
+        new(cve, name, "Critical", new[] { cve }, method, path, query);
+
     private static readonly object Gate = new();
     private static CveMatcher? _current;
     private static DateOnly _taken;
@@ -66,6 +87,7 @@ public static class CveSignatures
 
     private static void Use(SignatureSet set)
     {
+        set = set with { Signatures = set.Signatures.Concat(ByHand).ToList() };
         _taken = set.Taken;
         _current = new CveMatcher(set.Signatures, Stamp(set));
     }

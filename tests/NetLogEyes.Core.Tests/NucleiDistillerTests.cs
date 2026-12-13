@@ -1,3 +1,4 @@
+using NetLogEyes.Core.Analysis;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
@@ -179,6 +180,49 @@ public class NucleiDistillerTests
         POST /xmlrpc.php   WordPress
         GET /about.aspx   page
         GET /blog/post-1   page
+        GET /connector.php?cmd=ls&target=l1_Lw&_=1   elFinder: list a folder
+        GET /wp-admin/admin-ajax.php?action=mk_file_folder_manager&cmd=ls&target=l1_Lw   WP File Manager: list
+        GET /connector.php?cmd=rm&targets[]=l1_YQ   elFinder: delete a file
+        GET /connector.php?cmd=ping&target=x   elFinder: ping
+        GET /filemanager.aspx?command=dir&path=/docs   file manager
+        GET /api/run?command=echo   API
+        GET /shop?page=2&id[]=7   array parameter
+        GET /shop?page=2&cat[]=3&cat[]=4   array parameter
+        GET /shop?page=2&cat%5B%5D=3   array parameter, encoded
+        GET /shop?sort=1&cat   bare parameter
+        GET /item?page=2&id-type=3   parameter starting with id
+        GET /item?page=2&cat.id=3   parameter starting with cat
+        GET /item?page=2&amp;id=7   link with &amp; left in
+        GET /item?page=2&id=7   ordinary link
+        GET /item?page=2&cat=7   ordinary link
+        GET /api/items?fields=title;id;date   field list
+        GET /api/items?fields=title|id|date   field list
+        GET /api/items?sort=name%7Cid   sort list
+        GET /search?q=dogs+%26+cat+food   search
+        GET /search?q=salt+%26+id+cards   search
+        GET /odata/Items?$select=id,name   OData
+        GET /odata/Items?$filter=id+eq+5   OData
+        GET /search?q="create+a+site"   quoted search
+        GET /search?q=javascript:+the+good+parts   search
+        GET /search?q=union+select+committee   search
+        GET /go?url=ftp://files.example.com/a.zip   redirect to ftp
+        GET /css?family=Roboto|Open+Sans   fonts
+        GET /logout?return=https://www.example.com/   logout link
+        GET /Account/Logoff?returnUrl=%2f   logout link
+        GET /login?next=/projects/   login link
+        GET /login?ReturnUrl=https%3a%2f%2fwww.example.com%2fa   login link
+        GET /redirect.php?url=https://www.example.com/   redirect
+        GET /exchweb/bin/redir.asp?URL=https://www.example.com/   Outlook redirect
+        GET /ads/www/delivery/lg.php?dest=https://www.example.com   ad click
+        GET /directory_items.json?period=all&order=likes_received   Discourse
+        GET /auth/realms/master/protocol/openid-connect/auth?client_id=account&redirect_uri=https://www.example.com   Keycloak
+        GET /logs/app.log   log file
+        GET /downloads/backup.zip   backup
+        GET /changelog.txt   text
+        GET /files/O'Brien.pdf   apostrophe
+        GET /search?q=O'Brien   apostrophe
+        GET /awstats/awredir.pl?url=www.example.com   awstats
+        GET /arrivals/list.aspx?from=1&to=2   page
         """;
 
     [Fact]
@@ -192,8 +236,24 @@ public class NucleiDistillerTests
             var target = request[1].Split('?', 2);
             var found = CveMatcher.CveText(m.Match(request[0], target[0], target.Length > 1 ? target[1] : null));
             if (found != "") wrong.Add(line + ": " + found);
+            if (ThreatSignals.Of(target[0], target.Length > 1 ? target[1] : null) is { } threat) wrong.Add(line + ": " + threat);
         }
         Assert.Empty(wrong);
+    }
+
+    [Theory]
+    [InlineData("GET", "/autodiscover/autodiscover.json?@evil.example/owa/?&Email=autodiscover/autodiscover.json%3F@evil.example", "CVE-2021-34473")]
+    [InlineData("POST", "/autodiscover/autodiscover.json?@evil.example/powershell/?X-Rps-CAT=AAAA&Email=autodiscover/autodiscover.json%3F@evil.example", "CVE-2021-34473")]
+    [InlineData("POST", "/_layouts/15/ToolPane.aspx?DisplayMode=Edit&a=/ToolPane.aspx", "CVE-2025-53770")]
+    [InlineData("POST", "/_layouts/16/ToolPane.aspx/abc?DisplayMode=Edit&a=/ToolPane.aspx", "CVE-2025-53770")]
+    [InlineData("GET", "/server-info.action?bootstrapStatusProvider.applicationConfig.setupComplete=0&cache1", "CVE-2023-22515")]
+    [InlineData("GET", "/hax?jsp=/app/rest/server;.jsp", "CVE-2024-27198")]
+    [InlineData("POST", "/_layouts/15/ToolPane.aspx?DisplayMode=Edit", "")]   // SharePoint's own
+    [InlineData("GET", "/autodiscover/autodiscover.json?Email=a%40example.com&Protocol=ActiveSync", "")]
+    public void Attacks_added_by_hand_are_named(string method, string target, string cve)
+    {
+        var t = target.Split('?', 2);
+        Assert.Equal(cve, CveMatcher.CveText(CveSignatures.Current.Match(method, t[0], t[1])));
     }
 
     private sealed class Stalled : Stream

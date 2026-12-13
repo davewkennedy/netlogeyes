@@ -33,7 +33,7 @@ public static class ThreatSignals
     /// again for every stored URL and query string. Tracked in meta
     /// "threat_rules".
     /// </summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>What the column's heading and the query help say about it.</summary>
     public const string Explanation =
@@ -46,8 +46,9 @@ public static class ThreatSignals
     private static readonly (string Category, Regex Rule)[] Rules =
     {
         // ---- SQL injection -------------------------------------------------
-        // UNION SELECT, with optional comment/whitespace between.
-        (SqlInjection, Rx(@"\bunion\b[\s/*!0-9]+\bselect\b")),
+        // UNION SELECT, with optional comment/whitespace between, and a list
+        // of columns after it ("union select committee" is a search).
+        (SqlInjection, Rx(@"\bunion\b[\s/*!0-9(]+((all|distinct)\b[\s/*!0-9(]+)?select\b[\s/*!(]*([\d'""@*,-]|null\b|[\w.]+\s*[,(]|.*\bfrom\b)")),
         // Tautologies: or 1=1, and 1=1, ' or '1'='1, or 1>0.
         (SqlInjection, Rx(@"[\s'""()]\b(or|and)\b\s*['""(]*\s*\d+\s*['"")]*\s*(=|<|>|<>|!=|like)\s*['""(]*\s*\d+")),
         // Time-based: sleep(, benchmark(, pg_sleep(, waitfor delay, sysdate().
@@ -55,11 +56,11 @@ public static class ThreatSignals
         // Data-theft / error-based functions and metadata.
         (SqlInjection, Rx(@"\b(information_schema|@@version|xp_cmdshell|load_file\s*\(|into\s+(out|dump)file|extractvalue\s*\(|updatexml\s*\(|group_concat\s*\()")),
         // A quote (or its encoded form, already decoded) then a statement verb.
-        (SqlInjection, Rx(@"['""]\s*;?\s*(drop|insert|update|delete|select|alter|create|truncate)\s+\w")),
+        (SqlInjection, Rx(@"['""]\s*;?\s*((drop|alter|create|truncate)\s+(table|database|user|schema|function|procedure|view|index|login)\b|insert\s+into\b|delete\s+from\b|update\s+\S+\s+set\b|select\s+([\d'""@*(]|[\w.]+\s*[,(]|.*\bfrom\b))")),
 
         // ---- Cross-site scripting -----------------------------------------
         (Xss, Rx(@"<\s*script\b|<\s*/\s*script\s*>")),
-        (Xss, Rx(@"javascript\s*:")),
+        (Xss, Rx(@"javascript\s*:\s*[^\s]*[(`/=\[.]")),
         // A tag that carries an inline event handler or a source URL. The
         // angle bracket keeps this off benign params that merely start "on..."
         // (a lone onload= in a query is not flagged, precision over recall).
@@ -71,17 +72,31 @@ public static class ThreatSignals
         (PathTraversal, Rx(@"(\.\.[\\/]){2,}")),
         // Traversal that reaches a known sensitive target, even one level.
         (PathTraversal, Rx(@"\.\.[\\/].*?(etc[\\/]passwd|etc[\\/]shadow|win\.ini|boot\.ini|windows[\\/]system32|proc[\\/]self|wp-config\.php|web\.config|\.htpasswd)")),
-        // PHP/stream wrappers used for file read and RCE.
-        (PathTraversal, Rx(@"\b(php|file|data|expect|zip|phar|glob|ftp)://|php://(filter|input)")),
+        // A value that is the password file, "/./" and all.
+        (PathTraversal, PerParameter(@"(^|=)(/|\./)+etc/(\./)*(passwd|shadow)\s*(\0|$)")),
+        // PHP/stream wrappers used for file read and RCE. Not ftp://, which
+        // a download link has too.
+        (PathTraversal, Rx(@"\b(php|file|data|expect|zip|phar|glob)://")),
         // A null byte truncation after decoding.
         (PathTraversal, Rx("\u0000")),
 
         // ---- Command injection --------------------------------------------
-        // A shell metacharacter immediately followed by a known command. Not
-        // a parameter with that name: "?page=2&id=7" is an ordinary link.
-        (CommandInjection, Rx(@"[;|&`$]\s*\(?\s*(cat|ls|id|whoami|wget|curl|nc|netcat|bash|sh|zsh|cmd|powershell|pwsh|ping|nslookup|uname|rm|chmod|busybox|certutil)\b(?!\s*=)")),
-        // A command given to a web shell: ?cmd=whoami.
-        (CommandInjection, Rx(@"(^|[?&])(cmd|command|exec|execute)=\s*(cat|ls|id|whoami|wget|curl|nc|netcat|bash|sh|zsh|cmd|powershell|pwsh|ping|nslookup|uname|rm|chmod|busybox|certutil|ipconfig|ifconfig|dir|net|echo|type)(\s|&|;|\||$)")),
+        // These are tried on each parameter by itself (PerParameter): the
+        // '&' between two parameters isn't a shell's, so "?page=2&id[]=7" is
+        // an ordinary link.
+        // A shell metacharacter, then a command that is nothing else.
+        (CommandInjection, PerParameter(@"[;|&`]\s*\(?\s*(whoami|wget|curl|netcat|bash|sh|zsh|powershell|pwsh|nslookup|uname|busybox|certutil|ipconfig|ifconfig)\b(?!\s*=)")),
+        // A command that is also a word ("title|id|date", "dogs & cat food")
+        // needs an argument such as a command takes...
+        (CommandInjection, PerParameter(@"[;|&`]\s*\(?\s*" + WordCommand + @"(\s|\$\{?ifs\}?)+[-/.~$*\d""']")),
+        // ...or to stand where a host or an empty value was: ip=192.0.2.1;id
+        (CommandInjection, PerParameter(@"(=|\d)\s*[;|&`]+\s*(id|ls|dir)\s*([;|&#`<>]|$)")),
+        // ...or to come later in a value that starts as a command: =;echo x | id
+        (CommandInjection, PerParameter(@"=\s*[;|&`].*[;|&`]\s*(id|ls|dir)\s*([;|&#`<>]|$)")),
+        // A command given to a web shell: ?cmd=whoami, ?cmd=cat /etc/passwd.
+        // File managers have commands of their own, ?cmd=ls&target=..., so a
+        // word needs an argument here too.
+        (CommandInjection, PerParameter(@"^\??(cmd|command|exec|execute)=\s*((whoami|ipconfig|ifconfig|uname|systeminfo)\b|(wget|curl|netcat|bash|sh|zsh|powershell|pwsh|nslookup|busybox|certutil|" + WordCommand + @")\s+\S)")),
         // $(...) or `...` command substitution with content.
         (CommandInjection, Rx(@"\$\(\s*\w|`[^`]*\w[^`]*`")),
         // Windows living-off-the-land invocations.
@@ -100,8 +115,19 @@ public static class ThreatSignals
         (CodeInjection, Rx(@"\{\{\s*\d+\s*[*+]\s*\d+\s*\}\}|#\{\s*\d+\s*[*+]\s*\d+\s*\}|\$\{\s*\d+\s*[*+]\s*\d+\s*\}")),
     };
 
+    private static readonly Regex Separator = new("(?<!&)&(?!&)", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Shell commands that are also ordinary words or names.
+    private const string WordCommand = "(cat|ls|id|nc|cmd|ping|rm|chmod|dir|echo|type|net|base64)";
+
     private static Regex Rx(string pattern) =>
         new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // ExplicitCapture changes nothing for a yes-or-no test: it is the mark
+    // that tells Detect to try the rule on one parameter at a time.
+    private const RegexOptions OneParameter = RegexOptions.ExplicitCapture;
+    private static Regex PerParameter(string pattern) =>
+        new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled | OneParameter);
 
     /// <summary>
     /// The threat category of a single logged value (a URL path or a query
@@ -113,9 +139,12 @@ public static class ThreatSignals
     public static string? Detect(string? value)
     {
         if (string.IsNullOrEmpty(value)) return null;
-        var candidates = Decodings(value);
+        var whole = Decodings(value);
+        // Split first, then decode: an encoded & belongs to its value, and
+        // so does "&&", which separates commands and not parameters.
+        var parts = value.Contains('&') ? Separator.Split(value).Where(p => p.Length > 0).SelectMany(Decodings).ToList() : whole;
         foreach (var (category, rule) in Rules)
-            foreach (var c in candidates)
+            foreach (var c in rule.Options.HasFlag(OneParameter) ? parts : whole)
                 if (rule.IsMatch(c))
                     return category;
         return null;

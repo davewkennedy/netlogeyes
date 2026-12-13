@@ -208,7 +208,7 @@ public static class NucleiDistiller
     // can turn up in an ordinary address. A signature is a whole published
     // probe with the mark in it, so there it is enough.
     private static readonly Regex AttackMark = new(
-        @"[<>`|]|\.\.[\\/]|[\\/]\.\.|\.\.;|[\u0000\r\n]|\$[({]|/etc/(passwd|shadow|hosts)|win\.ini"
+        @"[<>`|]|;\s*id\s*(;|$)|(^|&)(cmd|command|exec|execute)=id(&|$)|\.\.[\\/]|[\\/]\.\.|\.\.;|[\u0000\r\n]|\$[({]|/etc/(passwd|shadow|hosts)|win\.ini"
         + @"|\b(alert|prompt|confirm|print|md5|user|version|sleep|exec|execute|system|phpinfo|concat|char|eval)\s*\("
         + @"|\bunion\b.*\bselect\b|\bonerror\s*=|\bonload\s*=|169\.254\.169\.254|\b(interact\.sh|oast\.(me|pro|fun|live|site|online))\b",
         RegexOptions.CultureInvariant);

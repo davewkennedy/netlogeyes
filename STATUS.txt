@@ -16,13 +16,20 @@ Review fixes: flags, CVE, Threat (Hank, from Peggy's reviews) DONE 2026-12-13
        file overrules are counted in a message.
 [fix]  CVE: ordinary pages of some products were labelled as CVE probes
        (Outlook, SharePoint, SSRS...). Now the address itself has to hold
-       an attack or name a leaked file: 2,172 signatures, 1,775 CVEs.
+       an attack or name a leaked file: about 2,200 signatures, 1,800 CVEs.
+       Four well-known attacks that rule would lose are kept by hand
+       (CveSignatures.ByHand), each with a test.
 [fix]  CVE: a stalled download gives up after 5 minutes; a busy database is
        reported; a set downloaded on the bundled one's date is kept.
-[fix]  Threat: "&id=7" counted as the command "id". Rules version 2, so
+[fix]  Threat: "&id[]=7" counted as the command "id", and "union select
+       committee" as SQL. Each parameter is now tried by itself, and a
+       command that is also a word needs an argument. Rules version 3, so
        stored lines are worked out again at the next start.
+[fix]  Automatic import: a folder list read before the last click could
+       answer after it, leaving the box ticked with the import off.
 [open] Whether "Get the latest signatures" should go on downloading the
-       Nuclei zip, which Windows Defender has flagged: David's call.
+       Nuclei zip, which Windows Defender has flagged, and whether the
+       bundled file should stay made from those templates: David's call.
 Judgement call: unticking Whole IP still removes the label from the rest of
 the address; the tooltip now says so.
 

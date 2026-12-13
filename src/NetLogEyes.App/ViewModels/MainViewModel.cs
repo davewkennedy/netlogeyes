@@ -861,6 +861,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task LoadSourcesAsync()
     {
         var site = SelectedSite;
+        var settled = SourceRows.ToDictionary(r => r.Id, r => r.Settled);
         var list = site is null ? Array.Empty<SourceInfo>() : await _data.RunAsync(d => d.Store.Sources(site.Id));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
@@ -870,13 +871,13 @@ public sealed partial class MainViewModel : ObservableObject
             // automatic import doesn't redraw a box the user is about to click.
             var keep = SourceRows.ToDictionary(r => r.Id);
             if (list.Select(s => s.Id).SequenceEqual(SourceRows.Select(r => r.Id)))
-                foreach (var s in list) keep[s.Id].Update(s);
+                foreach (var s in list) keep[s.Id].Update(s, settled.GetValueOrDefault(s.Id));
             else
             {
                 SourceRows.Clear();
                 foreach (var s in list)
                 {
-                    if (keep.TryGetValue(s.Id, out var row)) row.Update(s); else row = new SourceRow(this, s);
+                    if (keep.TryGetValue(s.Id, out var row)) row.Update(s, settled.GetValueOrDefault(s.Id)); else row = new SourceRow(this, s);
                     SourceRows.Add(row);
                 }
             }

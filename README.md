@@ -121,7 +121,7 @@ the [concept mockups](docs/concept-mockups/png/).
 
 | | |
 |---|---|
-| ![Bots](docs/screenshots/07-bots-dark.png) | ![Raw log](docs/screenshots/09-raw-log-expanded.png) |
+| ![Bots](docs/screenshots/07-bots-dark.png) | ![Raw log](docs/screenshots/68-raw-log-cve.png) |
 | ![Audience, light theme](docs/screenshots/12-audience-light.png) | ![Settings](docs/screenshots/32-settings.png) |
 | ![IP Addresses](docs/screenshots/48-ip-addresses.png) | ![Two IP Addresses entries compared](docs/screenshots/53-ip-compare.png) |
 
