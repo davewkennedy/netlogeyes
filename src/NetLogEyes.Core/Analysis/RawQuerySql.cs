@@ -153,7 +153,7 @@ internal sealed partial class FilterSql
         var name = $"temp.fvals{_tmp++}";
         _store.Exec($"DROP TABLE IF EXISTS {name}");
         _store.Exec($"CREATE TEMP TABLE {name[5..]}(v PRIMARY KEY)");
-        using var tx = _store.Connection.BeginTransaction();
+        using var tx = _store.Connection.BeginTransaction(deferred: true);
         using (var ins = _store.Cmd($"INSERT OR IGNORE INTO {name}(v) VALUES (@v)", tx, ("@v", null)))
         {
             ins.Prepare();

@@ -266,7 +266,9 @@ internal sealed partial class FilterSql
         using (var r = cmd.ExecuteReader())
             while (r.Read())
                 if (!r.IsDBNull(1) && match(r.GetString(1))) ids.Add(r.GetInt64(0));
-        using var tx = _store.Connection.BeginTransaction();
+        // Deferred: it only fills a temporary table, so it needs no write
+        // lock and works on a read-only connection (RawLogValues).
+        using var tx = _store.Connection.BeginTransaction(deferred: true);
         using (var ins = _store.Cmd($"INSERT INTO {name}(id) VALUES (@id)", tx, ("@id", 0L)))
         {
             ins.Prepare();

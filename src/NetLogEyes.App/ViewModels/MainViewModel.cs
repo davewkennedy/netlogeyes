@@ -999,7 +999,8 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var ct = _shutdown.Token;
-            var r = await _data.RunAsync(d => d.Store.Import(sourceId, progress, ct));
+            ImportText = "Looking for new lines…";
+            var r = await _data.ImportAsync(sourceId, progress, ct);
             ImportText = $"Imported {r.NewLines:N0} new lines from {r.FilesRead} files " +
                          $"({r.FilesSkipped} unchanged) in {r.Elapsed.TotalSeconds:N1} s" +
                          (r.SkippedLines > 0 ? $"; {r.SkippedLines:N0} lines couldn't be read" : "") + ".";

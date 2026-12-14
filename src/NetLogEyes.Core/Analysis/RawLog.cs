@@ -259,10 +259,14 @@ public sealed class RawLog
         // Matched in C# rather than with LIKE, which only folds ASCII case.
         // The values are grouped by id first, so this is over the distinct
         // values in scope, not over every line.
-        var all = Values(scope, column, null);
-        return all.Where(v => v.Value.Contains(text, StringComparison.OrdinalIgnoreCase))
-            .Take(Math.Max(0, limit)).ToList();
+        return Matching(AllValues(scope, column), text, limit);
     }
+
+    /// <summary>Every distinct value of the column with its count, most common first.</summary>
+    internal IReadOnlyList<ValueCount> AllValues(QueryScope scope, RawColumn column) => Values(scope, column, null);
+
+    internal static IReadOnlyList<ValueCount> Matching(IReadOnlyList<ValueCount> all, string text, int limit) =>
+        all.Where(v => v.Value.Contains(text, StringComparison.OrdinalIgnoreCase)).Take(Math.Max(0, limit)).ToList();
 
     /// <summary>
     /// Names of the fields the site's logs have beyond the standard set

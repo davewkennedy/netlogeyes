@@ -4,6 +4,23 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Faster with logs on a network share (Hank)                   DONE 2026-12-14
+-----------------------------------------------------------------------------
+
+[fix]  Each import, automatic ones too, opened every log file while every
+       screen waited: about 35 s for 2,200 files on a share. Now only files
+       that are new, changed, or recent are opened, and they are read
+       outside the queue (ImportPlan, PreparedImport). On the same folder
+       the screens wait about 0.1 s.
+[fix]  The raw log's filter lists and column search waited behind
+       everything else. They have a read-only connection of their own and
+       are remembered until the database changes (RawLogValues).
+[note] More than 64 MB of new lines at once (a first import, mostly) is
+       still read while the screens wait for it.
+[note] A file is taken as unchanged when the folder lists it at the length
+       already read. A listing can lag behind a file being written, so the
+       newest three and any written in the last two days are always opened.
+
 Review fixes: flags, CVE, Threat (Hank, from Peggy's reviews) DONE 2026-12-13
 -----------------------------------------------------------------------------
 

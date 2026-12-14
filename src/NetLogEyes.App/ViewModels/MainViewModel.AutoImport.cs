@@ -172,7 +172,7 @@ public sealed partial class MainViewModel
         ImportResult? r = null;
         try
         {
-            r = await _data.RunAsync(d => d.Store.Import(source.Id, null, ct));
+            r = await _data.ImportAsync(source.Id, null, ct);
         }
         finally
         {

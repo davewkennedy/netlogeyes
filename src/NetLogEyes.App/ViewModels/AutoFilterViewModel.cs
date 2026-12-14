@@ -166,11 +166,11 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         if (_owner.Info is not { } info || Column.Field is not { } field) { Message = "Nothing loaded yet."; return; }
         Loading = true;
         var col = Column.Column;
-        var values = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.DistinctValues(_owner.MenuScope(info), col)));
+        var scope = _owner.MenuScope(info);
+        var values = await _owner.Data.ValuesAsync(v => v.DistinctValues(scope, col), r => r.DistinctValues(scope, col));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             Loading = false;
-            if (values is null) { Message = "Filtering by value is " + Panel.NotAvailable.ToLowerInvariant(); return; }
             if (values.Count > RawLog.CheckboxListMax)
             {
                 IsSearch = true;
@@ -262,11 +262,11 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         }
         if (_owner.Info is not { } info) return;
         var col = Column.Column;
-        var found = await _owner.Data.RunAsync(d => Panel.Try(() => d.RawLog.Search(_owner.MenuScope(info), col, text)));
+        var scope = _owner.MenuScope(info);
+        var found = await _owner.Data.ValuesAsync(v => v.Search(scope, col, text), r => r.Search(scope, col, text));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (ct.IsCancellationRequested) return;
-            if (found is null) { MatchText = "Search is " + Panel.NotAvailable.ToLowerInvariant(); return; }
             Matches = found.Select(m => m with { Value = Main.Display(Column.Field, m.Value) }).ToList();   // for the screen only
             long lines = found.Sum(m => m.Count);
             string more = found.Count >= 200 ? "200+" : found.Count.ToString("N0");

@@ -58,6 +58,48 @@ public sealed partial class LogStore : IDisposable
         Migrate();
     }
 
+    private LogStore(SqliteConnection open, string path)
+    {
+        Path = path;
+        _db = open;
+    }
+
+    /// <summary>
+    /// A second, read-only connection to a database a LogStore already has
+    /// open (that one makes and upgrades the tables). It can keep temporary
+    /// tables; anything that would change the database throws.
+    /// </summary>
+    internal static LogStore OpenReadOnly(string path)
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Pooling = false, Mode = SqliteOpenMode.ReadOnly,
+        }.ToString());
+        try
+        {
+            db.Open();
+            var store = new LogStore(db, path);
+            store.Exec("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-65536;");
+            db.CreateFunction<string?, byte[]?>("ip_key", s => s is null ? null : IpRange.SortKey(s), isDeterministic: true);
+            return store;
+        }
+        catch
+        {
+            db.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>A number that changes when another connection has changed the database.</summary>
+    internal long DataVersion
+    {
+        get
+        {
+            using var cmd = Cmd("PRAGMA data_version");
+            return (long)cmd.ExecuteScalar()!;
+        }
+    }
+
     /// <summary>The schema version this database is at (meta "schema").</summary>
     internal int SchemaVersion
     {
@@ -374,12 +416,16 @@ public sealed partial class LogStore : IDisposable
     /// import, manual or automatic, records its outcome for the source
     /// (<see cref="SourceInfo.LastImport"/>, 5.8.6).
     /// </remarks>
-    public ImportResult Import(long sourceId, IProgress<ImportProgress>? progress = null, CancellationToken ct = default)
+    public ImportResult Import(long sourceId, IProgress<ImportProgress>? progress = null, CancellationToken ct = default) =>
+        Import(sourceId, null, progress, ct);
+
+    private ImportResult Import(long sourceId, PreparedImport? prepared, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
         var started = DateTime.UtcNow;
         try
         {
-            var result = ImportFiles(sourceId, progress, ct);
+            if (prepared?.Failure is { } failed) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+            var result = ImportFiles(sourceId, prepared, progress, ct);
             SetImportStatus(sourceId, new ImportStatus(started, result.NewLines, result.Problem));
             return result;
         }
@@ -391,7 +437,7 @@ public sealed partial class LogStore : IDisposable
         }
     }
 
-    private ImportResult ImportFiles(long sourceId, IProgress<ImportProgress>? progress, CancellationToken ct)
+    private ImportResult ImportFiles(long sourceId, PreparedImport? prepared, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
         var started = DateTime.UtcNow;
         var (siteId, folder, format) = SourceRow(sourceId);
@@ -400,23 +446,25 @@ public sealed partial class LogStore : IDisposable
         // fails before its visitors are reclassified gets a Recheck next
         // time. A site already behind on the rules stays behind: this
         // import only reclassifies the visitors it touches.
-        bool current = !NeedsRecheck(siteId);
+        bool current = prepared is not { Files.Count: 0 } && !NeedsRecheck(siteId);
         if (current) SetRulesVersion(siteId, 0);
         var reader = Readers.First(r => r.Format == format);
         var warnings = new List<string>();
-        var files = Directory.Exists(folder)
-            ? Directory.EnumerateFiles(folder).Where(reader.Matches).OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList()
-            : new List<string>();
-        if (!Directory.Exists(folder)) warnings.Add($"Folder not found: {folder}");
+        bool missing = prepared?.FolderMissing ?? !Directory.Exists(folder);
+        var files = prepared?.Files
+            ?? (missing ? new List<PreparedFile>()
+                : Directory.EnumerateFiles(folder).Where(reader.Matches).OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                    .Select(f => new PreparedFile(f)).ToList());
+        if (missing) warnings.Add($"Folder not found: {folder}");
 
         var dict = new Dictionaries(this);
         var cves = new CveImport(this);
-        var visitors = LoadVisitors(siteId);
+        Dictionary<(long, long), long>? visitors = null;   // loaded once there is a line to store
         var touched = new HashSet<long>();
         var emptied = new List<long>();
         var locked = new List<string>();
         long newLines = 0, skippedLines = 0;
-        int read = 0, skipped = 0;
+        int read = 0, skipped = prepared?.Unchanged ?? 0;
 
         using var insert = Cmd("""
             INSERT INTO requests(site_id, file_id, line_no, offset, length, ts, method, uri_id, query_id, ip_id,
@@ -435,12 +483,24 @@ public sealed partial class LogStore : IDisposable
         for (int i = 0; i < files.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
-            var path = files[i];
+            var path = files[i].Path;
             var name = System.IO.Path.GetFileName(path);
-            FileStream stream;
+            Stream? stream = null;
+            (long Id, ReadPosition Position) row = (0, null!);   // set with the stream
+            if (files[i].Bytes is { } bytes)
+            {
+                // Only if nothing has read the file further since it was prepared.
+                row = FileRow(sourceId, name);
+                if (row.Position.Offset == files[i].KnownOffset) stream = new TailStream(bytes, files[i].Start);
+            }
             try
             {
-                stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (files[i].Locked is { } why) throw new IOException(why);
+                if (stream is null)
+                {
+                    stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    row = FileRow(sourceId, name);
+                }
             }
             catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -453,7 +513,7 @@ public sealed partial class LogStore : IDisposable
                 continue;
             }
             using var open = stream;
-            var (fileId, position) = FileRow(sourceId, name);
+            var (fileId, position) = row;
             // The open file's own length: a folder listing (and FileInfo)
             // can lag behind a file another program is still writing.
             long length = stream.Length;
@@ -474,6 +534,7 @@ public sealed partial class LogStore : IDisposable
             if (length == position.Offset) { skipped++; continue; }
 
             progress?.Report(new ImportProgress(name, i + 1, files.Count, newLines));
+            visitors ??= LoadVisitors(siteId);
             using var tx = _db.BeginTransaction();
             insert.Transaction = tx;
             long fileLines = 0;
@@ -546,7 +607,7 @@ public sealed partial class LogStore : IDisposable
             DetectOwnHosts(siteId);
         }
         if (current) SetRulesVersion(siteId, RulesVersion);
-        string? problem = !Directory.Exists(folder) ? $"Folder not found: {folder}"
+        string? problem = missing || (prepared is null && !Directory.Exists(folder)) ? $"Folder not found: {folder}"
             : locked.Count == 1 ? $"{locked[0]} was locked by another program; it will be read next time"
             : locked.Count > 1 ? $"{locked.Count} files were locked by another program; they will be read next time"
             : null;
