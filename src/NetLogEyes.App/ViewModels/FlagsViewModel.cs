@@ -1,7 +1,7 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Storage;
@@ -63,8 +63,7 @@ public sealed partial class FlagsViewModel : ObservableObject
     public const int MaxShown = 200;
 
     private readonly MainViewModel _main;
-    private readonly DataService _data;
-    private readonly FlagFile _file = new(AppPaths.FlagFile);
+    private readonly FlagService _flagsService;
     private IReadOnlyList<VisitorFlag> _flags = Array.Empty<VisitorFlag>();
     private FlagImport? _pending;
     private string _pendingName = "";
@@ -72,7 +71,7 @@ public sealed partial class FlagsViewModel : ObservableObject
     public FlagsViewModel(MainViewModel main, DataService data)
     {
         _main = main;
-        _data = data;
+        _flagsService = new FlagService(data, AppPaths.FlagFile);
     }
 
     [ObservableProperty]
@@ -108,17 +107,11 @@ public sealed partial class FlagsViewModel : ObservableObject
     public async Task StartAsync()
     {
         int dropped = 0;
-        await RunAsync(d =>
+        await RunAsync(async () =>
         {
-            var flags = _file.Load();
-            var old = _file.Exists ? d.Store.OverridesBeforeFlags()
-                : d.Store.OverridesBeforeFlags() is { Count: > 0 } before ? before : d.Store.Flags();
-            var compared = VisitorFlags.Compare(flags, old);
-            dropped = compared.Conflicts.Count;
-            var merged = VisitorFlags.Merge(flags, compared, Array.Empty<FlagConflict>());
-            if (merged.Count != flags.Count) _file.Save(merged);
-            d.Store.SetFlags(merged);
-            return merged;
+            var (flags, d) = await _flagsService.StartAsync();
+            dropped = d;
+            return flags;
         });
         if (dropped > 0)
             Message = (dropped == 1 ? "1 label" : $"{dropped:N0} labels") + " from an older version disagreed with your flags file; the file's were kept.";
@@ -127,27 +120,20 @@ public sealed partial class FlagsViewModel : ObservableObject
     /// <summary>Saves a change to the list, applies it to every site and recalculates every screen.</summary>
     public async Task<bool> ChangeAsync(Func<IReadOnlyList<VisitorFlag>, IReadOnlyList<VisitorFlag>> change)
     {
-        bool ok = await RunAsync(d =>
-        {
-            // The file first: if it can't be written, nothing changes.
-            var flags = change(_file.LoadOr(d.Store));
-            _file.Save(flags);
-            d.Store.SetFlags(flags);
-            return flags;
-        });
+        bool ok = await RunAsync(() => _flagsService.ChangeAsync(change));
         // Also when it failed: the override box goes back to what is true.
         await Dispatcher.UIThread.InvokeAsync(_main.Refresh);
         return ok;
     }
 
-    private async Task<bool> RunAsync(Func<DataService, IReadOnlyList<VisitorFlag>> work)
+    private async Task<bool> RunAsync(Func<Task<IReadOnlyList<VisitorFlag>>> work)
     {
         IReadOnlyList<VisitorFlag>? flags = null;
         string? problem = null;
-        try { flags = await _data.RunAsync(work); }
+        try { flags = await work(); }
         catch (InvalidDataException e)
         {
-            problem = $"Your flags file can't be read, so flags can't be changed until it is fixed. {e.Message} The file: {_file.Path}";
+            problem = $"Your flags file can't be read, so flags can't be changed until it is fixed. {e.Message} The file: {_flagsService.Path}";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -205,14 +191,7 @@ public sealed partial class FlagsViewModel : ObservableObject
         FlagImport import;
         try
         {
-            import = await _data.RunAsync(d =>
-            {
-                var theirs = FlagFile.Read(path);
-                IReadOnlyList<VisitorFlag> mine;
-                try { mine = _file.LoadOr(d.Store); }
-                catch (InvalidDataException e) { throw new IOException("your own flags file can't be read. " + e.Message); }
-                return VisitorFlags.Compare(mine, theirs);
-            });
+            import = await _flagsService.CompareFileAsync(path);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -264,12 +243,7 @@ public sealed partial class FlagsViewModel : ObservableObject
         if (path is null) return;
         try
         {
-            int n = await _data.RunAsync(d =>
-            {
-                var flags = _file.LoadOr(d.Store);
-                FlagFile.Write(path, flags);
-                return flags.Count;
-            });
+            int n = await _flagsService.ExportAsync(path);
             Message = $"Exported {(n == 1 ? "1 flag" : $"{n:N0} flags")} to {Path.GetFileName(path)}.";
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)

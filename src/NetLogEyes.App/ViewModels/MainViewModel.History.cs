@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Storage;
+using NetLogEyes.Service;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -24,12 +25,13 @@ public sealed partial class MainViewModel
             && FromUtc == o.FromUtc && ToUtc == o.ToUtc && Effect == o.Effect;
     }
 
-    private readonly List<View> _back = new(), _forward = new();
-    private View? _view;
+    private ViewHistory<View>? _historyStore;
+    /// <summary>The back and forward lists (Service); the screens say how to take and show a view.</summary>
+    private ViewHistory<View> History => _historyStore ??= new(CaptureView, ShowView, (a, b) => a.Same(b), MaxHistory);
     private bool _viewNoted;
 
-    public bool CanGoBack => _back.Count > 0;
-    public bool CanGoForward => _forward.Count > 0;
+    public bool CanGoBack => History.CanGoBack;
+    public bool CanGoForward => History.CanGoForward;
 
     private View CaptureView() => new(Page, SelectedSite?.Name, ActiveProfile, SelectedRange, Group, RawLog.FromUtc, RawLog.ToUtc,
         Filters.Where(c => c.IsSession).Select(c => (c.Filter.Clone(), c.Enabled)).ToList(),
@@ -53,35 +55,21 @@ public sealed partial class MainViewModel
     private void RecordView()
     {
         _viewNoted = false;
-        var now = CaptureView();
-        if (_view is { } was && !was.Same(now))
-        {
-            _back.Add(was);
-            if (_back.Count > MaxHistory) _back.RemoveAt(0);
-            _forward.Clear();
-        }
-        _view = now;
+        History.Record();
     }
 
-    public void GoBack() => Step(_back, _forward);
-    public void GoForward() => Step(_forward, _back);
-
-    private void Step(List<View> from, List<View> to)
+    public void GoBack()
     {
         if (_starting) return;
-        RecordView();   // a change not yet looked at is a step of its own
-        var start = _view!;
-        while (from.Count > 0)
-        {
-            var target = from[^1];
-            from.RemoveAt(from.Count - 1);
-            ShowView(target);
-            _view = CaptureView();
-            // Nothing to see (its site or saved filter is gone, say): on to the next.
-            if (_view.Same(start)) continue;
-            to.Add(start);
-            return;
-        }
+        _viewNoted = false;
+        History.GoBack();
+    }
+
+    public void GoForward()
+    {
+        if (_starting) return;
+        _viewNoted = false;
+        History.GoForward();
     }
 
     private void ShowView(View v)

@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core;
 
 namespace NetLogEyes.App;
@@ -73,7 +73,7 @@ internal static class Program
         if (!OperatingSystem.IsWindows()) return false;
         try
         {
-            if (!int.TryParse(File.ReadAllText(OwnerFile).Trim(), out int pid)) return false;
+            if (!int.TryParse(File.ReadAllText(OwnerFile).Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int pid)) return false;
             using var me = Process.GetCurrentProcess();
             using var p = Process.GetProcessById(pid);
             // A stale file can name a process id that is now something else.

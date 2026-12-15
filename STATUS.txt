@@ -359,3 +359,43 @@ Peggy's review (PASS, nothing blocking) and the fixes:
   so such paths are Page (as written; a test keeps it deliberate). The
   upgrade runs while the database opens, with no progress shown: about
   0.5 s for 50,000 distinct paths, 3.9 s for 1,000,000.
+
+UI/CORE SPLIT, STEP 1 (2026-12-15, branch service-layer, not main)
+Goal (David, 12-14): prove the logic can serve another front end (a web
+or Electron client, a hosted API) before building one. Step 2 is an
+ASP.NET Core API over the Service plus a read-only web Overview page.
+- New project src/NetLogEyes.Service: the application layer between
+  Core and any UI. No Avalonia or MVVM toolkit; a test fails if one is
+  ever referenced (and if Core ever references the Service).
+- Moved from the app (no behaviour change): DataService (the one
+  database queue), AppSettings, Zones, AppLog, PartFile.
+- New, taken out of the main view model:
+  - ViewHistory<T>: Back/Forward (11.10). The app says how to take and
+    show a view; the list rules (skip a view that can't be shown,
+    keep 100, a change not yet recorded is its own step) are here.
+  - ProfileRules: which session filters a profile covers or turns off
+    (9.5, 9.6), the banner words for a file that didn't load (9.17),
+    and the site-to-profile memory (9.7) incl. rename and delete.
+  - AutoImportService: the watchers (5.8), start-up, saving the box,
+    and an Imported event the app uses to catch its screens up.
+  - LogFolders: does a folder hold logs, which sub-folders do (two
+    levels down), and adding folders as a site's sources.
+  - FlagService: visitor flags (12): start-up merge, changes (file
+    first, then the database), import compare and export. The app
+    keeps only the words for each error.
+  - WatchAlerts: which IP Addresses entries are watched and since when
+    (14.17), and which are back with their latest line. The banner and
+    the "opened or dismissed meanwhile" rules stay in the app.
+- Still in the app (next candidates): PDF export choices and the raw
+  log's paging. They work; they just aren't
+  reusable yet.
+- Culture: the five number reads that used the computer's culture now
+  use the invariant one (status, CVE order, a stored setting, the
+  single-instance pid file, the query box's status filter). New tests
+  read the same log under tr-TR, de-DE, th-TH, fa-IR and ar-SA and get
+  the same records.
+- Checks: 800 Core + 18 Service tests pass, build has no warnings;
+  Shots: see the commit message.
+- Known, not new: the Shots run on unchanged main code passed every
+  check, then crashed (0xC0000005 in SkiaSharp sk_image_encode) while
+  saving one of the extra screenshots after "ALL CHECKS PASSED".

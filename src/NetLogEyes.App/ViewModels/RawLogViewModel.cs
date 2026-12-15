@@ -3,7 +3,7 @@ using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;

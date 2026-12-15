@@ -1,7 +1,7 @@
 using System.Text.Json;
 using NetLogEyes.Core.Storage;
 
-namespace NetLogEyes.App.Services;
+namespace NetLogEyes.Service;
 
 /// <summary>Display settings that persist between runs (REQUIREMENTS 11).</summary>
 public sealed class AppSettings

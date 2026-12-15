@@ -1,7 +1,7 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using NetLogEyes.Core.Storage;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -85,47 +85,61 @@ public sealed partial class SourceRow : ObservableObject
     public void Tick() => OnPropertyChanged(nameof(StatusText));
 }
 
-/// <summary>Automatic import (REQUIREMENTS 5.8): one watcher per source with it on.</summary>
+/// <summary>
+/// Automatic import (REQUIREMENTS 5.8): the watchers live in the Service
+/// (<see cref="AutoImportService"/>); here the folder rows and screens
+/// follow them.
+/// </summary>
 public sealed partial class MainViewModel
 {
-    private readonly Dictionary<long, SourceWatcher> _watchers = new();
+    private AutoImportService? _autoImportService;
+
+    /// <summary>The watchers (Service), made on first use.</summary>
+    private AutoImportService Watchers => _autoImportService ??= CreateWatchers();
+
+    private AutoImportService CreateWatchers()
+    {
+        var w = new AutoImportService(_data, _shutdown.Token);
+        // An import that threw: said on the folder's status line (5.8.6).
+        w.ImportFailed += (id, e) => Dispatcher.UIThread.Post(() =>
+        {
+            if (SourceRows.FirstOrDefault(r => r.Id == id) is { } row)
+                row.Failure = "Automatic import failed: " + e.Message;
+        });
+        // Import has stored the outcome (LastImport); the screens catch up
+        // without losing the user's place.
+        w.Imported += (source, r) => Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            if (_shutdown.IsCancellationRequested) return;
+            AutoImports++;
+            if (r is not null && SourceRows.FirstOrDefault(x => x.Id == source.Id) is { } done) done.Failure = null;
+            await LoadSourcesAsync();
+            if (r is { NewLines: > 0 } && SelectedSite?.Id == source.SiteId)
+            {
+                RefreshKeepingPlace();
+                await CheckWatchAlertsAsync(automatic: true);
+            }
+        });
+        return w;
+    }
 
     /// <summary>Watchers running (the Shots tool checks it).</summary>
-    public int WatcherCount => _watchers.Count;
+    public int WatcherCount => _autoImportService?.Count ?? 0;
 
     /// <summary>Timings for the watchers; the Shots tool shortens them.</summary>
-    public SourceWatcherOptions WatcherOptions { get; set; } = new();
+    public SourceWatcherOptions WatcherOptions
+    {
+        get => Watchers.Options;
+        set => Watchers.Options = value;
+    }
 
     /// <summary>Automatic imports finished, with or without new lines (the Shots tool counts them).</summary>
     public int AutoImports { get; private set; }
 
     /// <summary>Start-up: a watcher for every source (any site) with automatic import on, each nudged once.</summary>
-    private async Task StartWatchersAsync()
-    {
-        var sources = await _data.RunAsync(d => d.Store.AutoImportSources());
-        foreach (var s in sources) Watch(s).Poke();
-    }
+    private Task StartWatchersAsync() => Watchers.StartAsync();
 
-    private SourceWatcher Watch(SourceInfo source)
-    {
-        if (_watchers.TryGetValue(source.Id, out var running)) return running;
-        var w = new SourceWatcher(source, ct => AutoImportAsync(source, ct), WatcherOptions);
-        // An import that threw: said on the folder's status line (5.8.6).
-        w.ImportFailed += (_, e) => Dispatcher.UIThread.Post(() =>
-        {
-            if (SourceRows.FirstOrDefault(r => r.Id == source.Id) is { } row)
-                row.Failure = "Automatic import failed: " + e.Message;
-        });
-        // Something unexpected in the watching loop (it carries on): logged.
-        w.WatchFailed += (_, e) => AppLog.Write($"automatic import watcher for source {source.Id}: {e.GetType().Name}: {e.Message}");
-        _watchers[source.Id] = w;
-        return w;
-    }
-
-    private void Unwatch(long sourceId)
-    {
-        if (_watchers.Remove(sourceId, out var w)) w.Dispose();
-    }
+    private void Unwatch(long sourceId) => _autoImportService?.Unwatch(sourceId);
 
     /// <summary>The box was ticked or cleared: saved, and the watcher made or stopped.</summary>
     /// <remarks>
@@ -136,15 +150,11 @@ public sealed partial class MainViewModel
     public async Task SetAutoImportAsync(SourceRow row, bool on, int click)
     {
         var id = row.Id;
-        if (on) Watch(row.Info).Poke(); else Unwatch(id);
+        if (on) Watchers.Watch(row.Info).Poke(); else Unwatch(id);
         row.Saving++;
         try
         {
-            var info = await _data.RunAsync(d =>
-            {
-                d.Store.SetAutoImport(id, on);
-                return d.Store.Sources(row.Info.SiteId).FirstOrDefault(s => s.Id == id);
-            });
+            var info = await Watchers.SaveChoiceAsync(row.Info, on);
             row.Saving--;
             if (info is null) { Unwatch(id); return; }   // removed meanwhile
             row.Stored = info.AutoImport;
@@ -158,45 +168,10 @@ public sealed partial class MainViewModel
             if (click != row.Clicks) return;
             // Not saved: the box and the watcher go back to what is stored.
             row.SetBox(row.Stored);
-            if (row.Stored) Watch(row.Info); else Unwatch(id);
+            if (row.Stored) Watchers.Watch(row.Info); else Unwatch(id);
         }
-    }
-
-    // A watcher's import, on a pool thread. Import has stored the outcome
-    // (LastImport); the screens catch up without losing the user's place.
-    // Its result goes back to the watcher: one with a Problem (a locked
-    // file, say) is tried again at the next poll.
-    private async Task<ImportResult?> AutoImportAsync(SourceInfo source, CancellationToken ct)
-    {
-        if (_shutdown.IsCancellationRequested) return null;
-        ImportResult? r = null;
-        try
-        {
-            r = await _data.ImportAsync(source.Id, null, ct);
-        }
-        finally
-        {
-            // Failed or not, the status line shows how it went (5.8.6).
-            if (!_shutdown.IsCancellationRequested)
-                await Dispatcher.UIThread.InvokeAsync(async () =>
-                {
-                    AutoImports++;
-                    if (r is not null && SourceRows.FirstOrDefault(x => x.Id == source.Id) is { } done) done.Failure = null;
-                    await LoadSourcesAsync();
-                    if (r is { NewLines: > 0 } && SelectedSite?.Id == source.SiteId)
-                    {
-                        RefreshKeepingPlace();
-                        await CheckWatchAlertsAsync(automatic: true);
-                    }
-                });
-        }
-        return r;
     }
 
     /// <summary>The app is closing, or the Shots tool is done: every watcher stops.</summary>
-    public void StopWatchers()
-    {
-        foreach (var w in _watchers.Values) w.Dispose();
-        _watchers.Clear();
-    }
+    public void StopWatchers() => _autoImportService?.Stop();
 }

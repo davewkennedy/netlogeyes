@@ -116,7 +116,8 @@ internal sealed partial class FilterSql
                         .Where(c => match(c.ToString(System.Globalization.CultureInfo.InvariantCulture))).ToList();
                     return codes.Count == 0 ? "0" : $"r.status IN ({string.Join(',', codes)})";
                 }
-                return int.TryParse(v, out var code) ? $"r.status = {code}" : "0";
+                return int.TryParse(v, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var code)
+                    ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"r.status = {code}") : "0";
             }
             case FilterField.Method:
                 // Methods aren't in a dictionary table, so the pattern goes to

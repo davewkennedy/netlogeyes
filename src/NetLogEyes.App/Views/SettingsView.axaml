@@ -1,7 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NetLogEyes.App.ViewModels"
-             xmlns:s="using:NetLogEyes.App.Services"
+             xmlns:s="using:NetLogEyes.Service"
              x:Class="NetLogEyes.App.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
   <!-- REQUIREMENTS 11: display settings, saved between runs. -->

@@ -106,7 +106,7 @@ public sealed partial class LogStore : IDisposable
         get
         {
             using var cmd = Cmd("SELECT value FROM meta WHERE key = 'schema'");
-            return int.TryParse(cmd.ExecuteScalar() as string, out var v) ? v : 0;
+            return int.TryParse(cmd.ExecuteScalar() as string, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
         }
     }
 

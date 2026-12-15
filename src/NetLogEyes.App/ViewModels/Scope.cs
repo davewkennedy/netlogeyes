@@ -1,4 +1,4 @@
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Storage;

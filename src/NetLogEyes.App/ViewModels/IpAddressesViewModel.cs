@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
@@ -258,12 +258,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     /// indexer, so a hand-edited settings.json with two keys differing only
     /// in case doesn't throw: the last one wins (Peggy, post-push e401254).
     /// </summary>
-    private static Dictionary<string, T> Fold<T>(IEnumerable<KeyValuePair<string, T>>? from)
-    {
-        var map = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (k, v) in from ?? Enumerable.Empty<KeyValuePair<string, T>>()) map[k] = v;
-        return map;
-    }
+    private static Dictionary<string, T> Fold<T>(IEnumerable<KeyValuePair<string, T>>? from) => WatchAlerts.Fold(from);
 
     /// <summary>Reads the list file again (the Shots tool, after changing it on disk).</summary>
     public void Reload()
@@ -750,8 +745,7 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     }
 
     /// <summary>Alerts are on for an entry unless turned off (14.17.3).</summary>
-    public bool AlertsOn(string address) =>
-        _settings.IpAlerts is not { } map || !map.TryGetValue(address, out var on) || on;
+    public bool AlertsOn(string address) => WatchAlerts.AlertsOn(_settings, address);
 
     public void SetAlertsOn(string address, bool on)
     {
@@ -775,27 +769,15 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
         int round = await Dispatcher.UIThread.InvokeAsync(() => _alertRound);
         var opened = Fold(_settings.IpLastOpened);
-        // Only entries with a watermark (opened, or added here): one never
-        // opened has nothing it could be "back" from.
-        // A dismissed alert stays quiet until there are lines after the dismissal's.
-        var dismissed = _settings.IpAlertsDismissed ?? new();
-        var watch = _entries.Where(e => AlertsOn(e.Address) && opened.ContainsKey(e.Address))
-            .Select(e => (Entry: e, Since: dismissed.TryGetValue(e.Address, out var d) && d > opened[e.Address] ? d : opened[e.Address]))
-            .ToList();
+        // Which entries are watched and since when (Service): opened at
+        // least once, alerts on, and past any dismissal.
+        var watch = WatchAlerts.Watched(_entries, _settings);
         if (watch.Count == 0) { await Dispatcher.UIThread.InvokeAsync(() => { _alerts = new(); AlertsChanged(); }); return; }
         // Who is back, and the latest line this check saw for each: that is
         // what a Dismiss marks as seen, not whatever came in after the
         // banner showed (Peggy's round 4 follow-up).
-        var (back, seenUpTo) = await _data.RunAsync(d =>
-        {
-            var b = watch.Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
-                .Select(x => x.Entry).ToList();
-            var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
-            var seen = b.Count == 0 ? null : Panel.Try(() => d.Analytics.IpSummaries(scope, b));
-            return (b.Select(e => e.Address).ToList(),
-                    (seen ?? new List<IpSummary>()).Where(s => s.LastSeenUtc is not null)
-                        .ToDictionary(s => s.Address, s => s.LastSeenUtc!.Value, StringComparer.OrdinalIgnoreCase));
-        });
+        var check = await WatchAlerts.CheckAsync(_data, site.Id, watch);
+        var (back, seenUpTo) = (check.Back, check.SeenUpToUtc.ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.OrdinalIgnoreCase));
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             // Opened, or turned off, while this ran: stays quiet.

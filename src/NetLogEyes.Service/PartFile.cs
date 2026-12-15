@@ -1,4 +1,4 @@
-namespace NetLogEyes.App.Services;
+namespace NetLogEyes.Service;
 
 /// <summary>
 /// Exports are written to "name.ext.part" and renamed when complete, so a

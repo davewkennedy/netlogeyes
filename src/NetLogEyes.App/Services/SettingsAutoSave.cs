@@ -1,4 +1,5 @@
 using Avalonia.Threading;
+using NetLogEyes.Service;
 
 namespace NetLogEyes.App.Services;
 

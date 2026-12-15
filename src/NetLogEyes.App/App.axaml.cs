@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.App.ViewModels;
 using NetLogEyes.App.Views;
 using NetLogEyes.Core;

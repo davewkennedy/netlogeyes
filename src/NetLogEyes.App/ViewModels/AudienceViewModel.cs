@@ -1,6 +1,6 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
 

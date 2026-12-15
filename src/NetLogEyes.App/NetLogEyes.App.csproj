@@ -1,4 +1,5 @@
-<!-- NetLogEyes.App: the Avalonia desktop app (Windows and Linux). Calls Core only. -->
+<!-- NetLogEyes.App: the Avalonia desktop app (Windows and Linux). A thin
+     client: application logic lives in NetLogEyes.Service, over Core. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -21,6 +22,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\NetLogEyes.Core\NetLogEyes.Core.csproj" />
+    <ProjectReference Include="..\NetLogEyes.Service\NetLogEyes.Service.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="NetLogEyes.App.Tests" />

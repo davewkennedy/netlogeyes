@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Service;
 
 namespace NetLogEyes.App.ViewModels;
 
@@ -81,22 +82,9 @@ public sealed partial class MainViewModel
         FiltersScreen?.ProfilesListed();
     }
 
-    /// <summary>
-    /// What went wrong reading a file, in words for the banner; null when it
-    /// loaded whole. While set, that file isn't saved over (9.17).
-    /// </summary>
-    private static string? Problem(FilterFileLoad load, string what)
-    {
-        if (load.Error is not null)
-            return $"{what}: {load.Error.TrimEnd('.')}. Fix the file, then restart. Saving {what} is paused until then.";
-        if (load.Skipped.Count == 0) return null;
-        return $"{what}: " + (load.Skipped.Count == 1 ? "1 saved filter was skipped: " : $"{load.Skipped.Count} saved filters were skipped: ")
-            + string.Join("; ", load.Skipped.Select(s => s.ToString().TrimEnd('.'))) + ". "
-            + $"Fix the file, then restart. Saving {what} is paused until then.";
-    }
-
-    private static string ProfileWhat(string name) => $"Profile \"{name}\"";
-    private const string AllWhat = "All profiles";
+    private static string? Problem(FilterFileLoad load, string what) => ProfileRules.Problem(load, what);
+    private static string ProfileWhat(string name) => ProfileRules.ProfileWhat(name);
+    private const string AllWhat = ProfileRules.AllProfilesWhat;
 
     /// <summary>At start: profiles made ready (an old filters.json becomes "Default", 9.18), then loaded.</summary>
     private void LoadFilterFile()
@@ -125,16 +113,11 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>The site's remembered profile, if it still exists (9.7).</summary>
-    private string? RememberedProfile(string? site) =>
-        site is not null && _settings.Profiles?.GetValueOrDefault(site) is { } p
-            && ProfileNames.FirstOrDefault(n => string.Equals(n, p, StringComparison.OrdinalIgnoreCase)) is { } name
-            ? name : null;
+    private string? RememberedProfile(string? site) => ProfileRules.Remembered(_settings, site, ProfileNames);
 
     private void RememberProfile()
     {
-        if (SelectedSite?.Name is not { } site) return;
-        var map = new Dictionary<string, string>(_settings.Profiles ?? new()) { [site] = ActiveProfile };
-        _settings.Profiles = map;
+        if (SelectedSite?.Name is { } site) ProfileRules.Remember(_settings, site, ActiveProfile);
     }
 
     /// <summary>Another site was chosen: its own profile comes back (9.7).</summary>
@@ -167,19 +150,16 @@ public sealed partial class MainViewModel
             _coveredSessions.Clear();
             ActiveProfile = name;
             ProfileError = Problem(load, ProfileWhat(name));
-            foreach (var f in load.Filters)
+            // The rules (Service): a session filter with the opposite action
+            // turns the saved one off; a saved one that is on covers the
+            // same session ones while this profile is active.
+            var merge = ProfileRules.Merge(Filters.Where(c => c.IsSession).Select(c => c.Filter), load.Filters);
+            foreach (var f in merge.Covered)
             {
-                var sessions = Filters.Where(c => c.IsSession && c.Filter.SameTarget(f)).ToList();
-                if (sessions.Any(s => s.Filter.Action != f.Action)) f.Enabled = false;
-                else if (f.Enabled)
-                    foreach (var s in sessions.Where(s => s.Filter.Scope == f.Scope))
-                    {
-                        // The saved one covers it while this profile is active.
-                        _coveredSessions.Add(s.Filter);
-                        Filters.Remove(s);
-                    }
-                Filters.Add(new FilterChip(f, this));
+                _coveredSessions.Add(f);
+                Filters.Remove(Filters.First(c => c.IsSession && ReferenceEquals(c.Filter, f)));
             }
+            foreach (var f in load.Filters) Filters.Add(new FilterChip(f, this));
             if (remember) RememberProfile();
             FiltersChanged(saveFile: false);
         }
@@ -214,8 +194,7 @@ public sealed partial class MainViewModel
     {
         var p = ProfileStore.Rename(name, newName.Trim());
         if (name == ActiveProfile) ActiveProfile = p.Name;
-        if (_settings.Profiles is { } map)
-            _settings.Profiles = map.ToDictionary(kv => kv.Key, kv => string.Equals(kv.Value, name, StringComparison.OrdinalIgnoreCase) ? p.Name : kv.Value);
+        ProfileRules.Renamed(_settings, name, p.Name);
         ListProfiles();
         return p.Name;
     }
@@ -224,9 +203,7 @@ public sealed partial class MainViewModel
     public void DeleteProfile(string name)
     {
         ProfileStore.Delete(name);
-        if (_settings.Profiles is { } map)
-            _settings.Profiles = map.Where(kv => !string.Equals(kv.Value, name, StringComparison.OrdinalIgnoreCase))
-                .ToDictionary(kv => kv.Key, kv => kv.Value);
+        ProfileRules.Deleted(_settings, name);
         bool wasActive = name == ActiveProfile;
         ListProfiles();
         if (wasActive)

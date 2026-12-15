@@ -1,0 +1,15 @@
+<!-- NetLogEyes.Service: the application layer between Core and any UI.
+     No UI framework here (no Avalonia): the desktop app is one client of
+     it, and a web API or other front end can be another. A test checks
+     that it stays that way. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NetLogEyes.Core\NetLogEyes.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="NetLogEyes.Service.Tests" />
+  </ItemGroup>
+</Project>

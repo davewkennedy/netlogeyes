@@ -3,9 +3,11 @@
     <Project Path="src/NetLogEyes.App/NetLogEyes.App.csproj" />
     <Project Path="src/NetLogEyes.Cli/NetLogEyes.Cli.csproj" />
     <Project Path="src/NetLogEyes.Core/NetLogEyes.Core.csproj" />
+    <Project Path="src/NetLogEyes.Service/NetLogEyes.Service.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/NetLogEyes.Core.Tests/NetLogEyes.Core.Tests.csproj" />
+    <Project Path="tests/NetLogEyes.Service.Tests/NetLogEyes.Service.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/NetLogEyes.Shots/NetLogEyes.Shots.csproj" />

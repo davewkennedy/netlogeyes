@@ -4,7 +4,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
@@ -903,9 +903,9 @@ public sealed partial class MainViewModel : ObservableObject
     public async Task AddFolderAsync(string folder)
     {
         var siteName = !string.IsNullOrWhiteSpace(NewSiteName) ? NewSiteName.Trim() : SelectedSite?.Name ?? "My site";
-        if (!HasLogFiles(folder))
+        if (!LogFolders.HasLogFiles(folder))
         {
-            var subs = LogSubFolders(folder);
+            var subs = LogFolders.SubFoldersWithLogs(folder);
             if (subs.Count > 0)
             {
                 var names = string.Join(", ", subs.Take(6).Select(s => Path.GetRelativePath(folder, s)))
@@ -927,9 +927,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            var site = await _data.RunAsync(d => d.Store.GetOrCreateSite(siteName));
-            var ids = new List<long>();
-            foreach (var f in folders) ids.Add((await _data.RunAsync(d => d.Store.AddSource(site.Id, f))).Id);
+            var (site, ids) = await LogFolders.AddAsync(_data, siteName, folders);
             NewSiteName = "";
             await ReloadSitesAsync(site.Name);
             foreach (var id in ids) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(id); }
@@ -940,33 +938,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             ImportText = "Couldn't add the folder: " + e.Message;
         }
-    }
-
-    private static readonly IisW3cReader LogReader = new();
-
-    private static bool HasLogFiles(string folder)
-    {
-        try { return Directory.EnumerateFiles(folder).Any(LogReader.Matches); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-    }
-
-    /// <summary>Sub-folders (two levels down at most) that hold log files.</summary>
-    private static List<string> LogSubFolders(string folder)
-    {
-        var found = new List<string>();
-        void Walk(string dir, int depth)
-        {
-            IEnumerable<string> subs;
-            try { subs = Directory.EnumerateDirectories(dir).OrderBy(s => s, StringComparer.OrdinalIgnoreCase).ToList(); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
-            foreach (var s in subs)
-            {
-                if (HasLogFiles(s)) found.Add(s);
-                else if (depth < 2) Walk(s, depth + 1);
-            }
-        }
-        Walk(folder, 1);
-        return found;
     }
 
     [RelayCommand]

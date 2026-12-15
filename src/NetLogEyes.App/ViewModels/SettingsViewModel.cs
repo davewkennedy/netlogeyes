@@ -3,7 +3,7 @@ using System.Net.Http;
 using System.Reflection;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Signatures;

@@ -1,6 +1,6 @@
 using NetLogEyes.Core;
 
-namespace NetLogEyes.App.Services;
+namespace NetLogEyes.Service;
 
 /// <summary>
 /// A small text log in the data folder (app.log) for start and shutdown

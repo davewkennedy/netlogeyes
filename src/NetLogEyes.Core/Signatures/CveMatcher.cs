@@ -103,7 +103,8 @@ public sealed class CveMatcher
     private static long CveOrder(string cve)
     {
         var m = Regex.Match(cve, @"^CVE-(\d{4})-(\d{1,9})$", RegexOptions.IgnoreCase);
-        return m.Success ? long.Parse(m.Groups[1].Value) * 1_000_000_000 + long.Parse(m.Groups[2].Value) : 0;
+        return m.Success ? long.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) * 1_000_000_000
+            + long.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) : 0;
     }
 
     /// <summary>

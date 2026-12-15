@@ -1,7 +1,7 @@
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Storage;
 
-namespace NetLogEyes.App.Services;
+namespace NetLogEyes.Service;
 
 /// <summary>
 /// Owns the one database connection. SQLite connections aren't thread-safe,

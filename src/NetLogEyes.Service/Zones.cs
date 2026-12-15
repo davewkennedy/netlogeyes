@@ -1,4 +1,4 @@
-namespace NetLogEyes.App.Services;
+namespace NetLogEyes.Service;
 
 /// <summary>A time zone the user can pick in Settings (REQUIREMENTS 11.4).</summary>
 public sealed record ZoneOption(string Id, string Name)

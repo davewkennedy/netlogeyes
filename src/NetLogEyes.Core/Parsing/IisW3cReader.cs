@@ -124,7 +124,7 @@ public sealed class IisW3cReader : ILogReader
         if (!DateTime.TryParseExact(date + " " + time, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
                 DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var ts))
             return null;
-        if (!int.TryParse(Get(m.Status), out var status)) return null;
+        if (!int.TryParse(Get(m.Status), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var status)) return null;
 
         var r = new LogRecord
         {

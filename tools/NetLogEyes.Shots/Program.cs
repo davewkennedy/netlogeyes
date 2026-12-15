@@ -9,6 +9,7 @@ using NetLogEyes.Core.Filtering;
 using NetLogEyes.Core.Storage;
 using NetLogEyes.App;
 using NetLogEyes.App.Services;
+using NetLogEyes.Service;
 using NetLogEyes.App.ViewModels;
 using NetLogEyes.App.Views;
 
@@ -638,7 +639,7 @@ Check(pageSearch?.IsFocused == true,
     $"Ctrl+F in the raw log opens a column search, cursor in the box: {(searchHeading?.DataContext as RawColumnVM)?.Name}; menus: {string.Join(", ", vm.RawLog.Columns.Where(c => c.Menu is not null).Select(c => $"{c.Name} search={c.Menu!.IsSearch} list={c.Menu.IsList} loading={c.Menu.Loading}"))}");
 if (pageSearch is not null && TopLevel.GetTopLevel(pageSearch) is { } searchPopup) Shot("35-raw-log-ctrl-f", searchPopup);
 Press(Key.Escape);
-vm.ZoneChoice = NetLogEyes.App.Services.Zones.Local;
+vm.ZoneChoice = NetLogEyes.Service.Zones.Local;
 vm.Settings.ZoneSearch = "";
 
 // Masking: chips and the Excluded addresses list.
@@ -924,7 +925,7 @@ Check(fallApplied && vm.RawLog.FromUtc == new DateTime(2026, 11, 1, 5, 30, 0) &&
       && vm.RawLog.TimeRangeText?.Contains("UTC-04:00") == true && vm.RawLog.TimeRangeText.Contains("UTC-05:00"),
     $"01:30 to 01:45 on fall-back day takes in both repeated hours: {vm.RawLog.FromUtc:u} to {vm.RawLog.ToUtc:u}; {vm.RawLog.TimeRangeText}");
 vm.RawLog.ClearTimeRange();
-vm.ZoneChoice = NetLogEyes.App.Services.Zones.Local;
+vm.ZoneChoice = NetLogEyes.Service.Zones.Local;
 Pump(vm.RefreshNowAsync(), 300);
 
 // One bad item in the app's own filter file: the rest load, the banner
