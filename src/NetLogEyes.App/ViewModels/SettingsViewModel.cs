@@ -11,19 +11,14 @@ using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
 
-/// <summary>A third-party part in About: name, what it does, licence.</summary>
-public sealed record Credit(string Name, string Use, string Licence);
-
 /// <summary>
 /// The Settings screen (REQUIREMENTS 11): theme, time zone, default scope,
-/// masking, where files live, and About. The values themselves live on
+/// masking and where files live (About has its own screen). The values themselves live on
 /// <see cref="MainViewModel"/> (they drive every screen); this holds the
 /// time zone picker and the rest of the page.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject
 {
-    public const string RepoUrl = "https://github.com/davewkennedy/netlogeyes";
-
     private readonly MainViewModel _main;
     private IReadOnlyList<ZoneOption>? _all;
 
@@ -214,38 +209,5 @@ public sealed partial class SettingsViewModel : ObservableObject
             CveStatus = "Couldn't update; the signatures you have are kept. "
                 + (e is OperationCanceledException ? "The download took too long." : e.Message);
         }
-    }
-
-    // ---------------------------------------------------------------- about
-
-    public string Version { get; } = ReadVersion();
-
-    private static string ReadVersion()
-    {
-        var asm = typeof(SettingsViewModel).Assembly;
-        var v = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-                ?? asm.GetName().Version?.ToString() ?? "unknown";
-        // "1.0.0+<commit hash>": the hash is for bug reports, shortened.
-        int plus = v.IndexOf('+');
-        return plus > 0 && v.Length > plus + 8 ? v[..(plus + 8)] : v;
-    }
-
-    public IReadOnlyList<Credit> Credits { get; } = new Credit[]
-    {
-        new("Avalonia", "user interface", "MIT"),
-        new("CommunityToolkit.Mvvm", "view models", "MIT"),
-        new("Microsoft.Data.Sqlite", "database access", "MIT"),
-        new("SQLite", "database", "public domain"),
-        new("PDFsharp and MigraDoc", "PDF export", "MIT"),
-        new("Nuclei templates", "CVE signatures", "MIT"),
-        new("YamlDotNet", "reading the templates", "MIT"),
-        new("Inter", "typeface", "SIL Open Font License 1.1"),
-        new(".NET", "runtime", "MIT"),
-    };
-
-    [RelayCommand]
-    private async Task OpenRepo()
-    {
-        if (_main.OpenUrl is { } open) await open(RepoUrl);
     }
 }

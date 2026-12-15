@@ -117,28 +117,6 @@
                      Text="The app log only records start-up and shutdown times and export errors; no log lines or addresses."/>
         </StackPanel>
       </Border>
-
-      <Border Classes="panel">
-        <StackPanel Spacing="8">
-          <TextBlock Classes="h" Text="About NetLogEyes"/>
-          <TextBlock Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap">
-            <Run Text="Version "/><Run Text="{Binding Version}"/><Run Text=". Free and open source under the MIT licence. Everything stays on this computer."/>
-          </TextBlock>
-          <Button Content="Source code on GitHub" Command="{Binding OpenRepoCommand}" HorizontalAlignment="Left"
-                  ToolTip.Tip="{x:Static vm:SettingsViewModel.RepoUrl}"/>
-          <TextBlock Classes="muted" Text="Built with" Margin="0,4,0,0"/>
-          <ItemsControl ItemsSource="{Binding Credits}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate DataType="vm:Credit">
-                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
-                  <Run Text="{Binding Name}" FontWeight="SemiBold"/><Run Text=" - "/><Run Text="{Binding Use}"/>
-                  <Run Text="(" Foreground="{DynamicResource MutedBrush}"/><Run Text="{Binding Licence}" Foreground="{DynamicResource MutedBrush}"/><Run Text=")" Foreground="{DynamicResource MutedBrush}"/>
-                </TextBlock>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </StackPanel>
-      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

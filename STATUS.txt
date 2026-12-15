@@ -4,6 +4,24 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+About screen and date versions (Hank, David's call)          DONE 2026-12-14
+-----------------------------------------------------------------------------
+
+[new]  About has its own screen below Settings (REQUIREMENTS 11.11): the
+       version with its commit, the build date and time, the licence name
+       with a link to LICENSE on GitHub, and the third-party credits. The
+       About panel left Settings.
+[new]  Versions are YYYY.MM.DD.N (David first said 1.0.0.x, then chose
+       this). tools/publish.sh counts the day's published builds in
+       dist/build-count.txt and passes BuildNumber; every other build is
+       .0. Windows file versions drop leading zeros (2026.12.4.1); the
+       version people see keeps them (2026.12.04.1).
+[note] The build date is the moment of the build, so the generated
+       assembly info changes every build and incremental builds always
+       recompile. Accepted: a few seconds.
+[note] Parked by David: a CHANGELOG.txt (Added / Changed / Fixed /
+       Removed / Security, stamped on a real publish).
+
 Faster with logs on a network share (Hank)                   DONE 2026-12-14
 -----------------------------------------------------------------------------
 

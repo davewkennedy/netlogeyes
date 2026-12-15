@@ -1,0 +1,59 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             x:Class="NetLogEyes.App.Views.AboutView"
+             x:DataType="vm:AboutViewModel">
+  <!-- REQUIREMENTS 11.11: version, build date and licence. -->
+  <ScrollViewer>
+    <StackPanel Margin="24,18" Spacing="14" MaxWidth="900" HorizontalAlignment="Left">
+      <TextBlock Text="About NetLogEyes" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="See who visits your website, straight from its own log files. Everything stays on this computer."/>
+
+      <Border Classes="panel">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="24" RowSpacing="10">
+          <TextBlock Classes="muted" Text="Version"/>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <SelectableTextBlock Text="{Binding Version}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+            <SelectableTextBlock Text="{Binding Commit, StringFormat='(commit {0})'}" IsVisible="{Binding HasCommit}"
+                                 Foreground="{DynamicResource MutedBrush}"/>
+          </StackPanel>
+          <TextBlock Grid.Row="1" Classes="muted" Text="Build date"/>
+          <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding BuildDate}" Foreground="{DynamicResource TextBrush}"/>
+          <TextBlock Grid.Row="2" Classes="muted" Text="Licence" VerticalAlignment="Center"/>
+          <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="12">
+            <TextBlock Text="{x:Static vm:AboutViewModel.LicenseName}" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"/>
+            <Button Content="Read the licence" Command="{Binding OpenLicenseCommand}"
+                    ToolTip.Tip="{x:Static vm:AboutViewModel.LicenseUrl}"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Free and open source"/>
+          <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"
+                     Text="NetLogEyes is free to use, change and share under the MIT License. The source code is on GitHub."/>
+          <Button Content="Source code on GitHub" Command="{Binding OpenRepoCommand}" HorizontalAlignment="Left"
+                  ToolTip.Tip="{x:Static vm:AboutViewModel.RepoUrl}"/>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Built with"/>
+          <ItemsControl ItemsSource="{Binding Credits}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="vm:Credit">
+                <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                  <Run Text="{Binding Name}" FontWeight="SemiBold"/><Run Text=" - "/><Run Text="{Binding Use}"/>
+                  <Run Text="(" Foreground="{DynamicResource MutedBrush}"/><Run Text="{Binding Licence}" Foreground="{DynamicResource MutedBrush}"/><Run Text=")" Foreground="{DynamicResource MutedBrush}"/>
+                </TextBlock>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -49,6 +49,8 @@
                   Command="{Binding ShowSourcesCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsSettings}" Content="Settings"
                   Command="{Binding ShowSettingsCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsAbout}" Content="About"
+                  Command="{Binding ShowAboutCommand}"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -486,6 +488,11 @@
     <!-- Settings -->
     <Panel Grid.Column="1" IsVisible="{Binding IsSettings}">
       <v:SettingsView x:Name="SettingsPage" DataContext="{Binding Settings}"/>
+    </Panel>
+
+    <!-- About: version, build date, licence (REQUIREMENTS 11.11) -->
+    <Panel Grid.Column="1" IsVisible="{Binding IsAbout}">
+      <v:AboutView DataContext="{Binding About}"/>
     </Panel>
 
     <!-- Long jobs (exports, copies, imports) report here, bottom right on

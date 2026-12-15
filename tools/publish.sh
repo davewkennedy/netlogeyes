@@ -21,13 +21,28 @@ cd "$(dirname "$0")/.."
 rids=("$@")
 [ ${#rids[@]} -eq 0 ] && rids=(win-x64 linux-x64)
 
+# Version YYYY.MM.DD.N (see Directory.Build.props): N counts this machine's
+# published builds today, 1 for the first. The count lives in
+# dist/build-count.txt ("YYYY-MM-DD N"), which is never committed. Every
+# platform in one run shares the same number.
+mkdir -p dist
+today=$(date +%Y-%m-%d)
+count=0
+if [ -f dist/build-count.txt ]; then
+    read -r day n < dist/build-count.txt || true
+    [ "${day:-}" = "$today" ] && count=${n:-0}
+fi
+count=$((count + 1))
+echo "$today $count" > dist/build-count.txt
+echo "Version $(date +%Y.%m.%d).$count"
+
 publish() { # project folder, output name, runtime id
     local out="dist/$2-$3"
     rm -rf "$out"
     echo "== $out"
     dotnet publish "src/$1" -c Release -r "$3" --self-contained true \
         -p:PublishSingleFile=false -p:DebugType=none -p:GenerateDocumentationFile=false \
-        -o "$out" --nologo -v quiet
+        -p:BuildNumber="$count" -o "$out" --nologo -v quiet
 }
 
 for rid in "${rids[@]}"; do

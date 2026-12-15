@@ -106,6 +106,8 @@ never leave your computer.
 - Settings: dark, light or match the system theme; local time, UTC or
   any time zone; where new filters apply; the scope each run starts
   with. Settings are saved as you change them.
+- **About**, below Settings: the version, when this copy was built, and
+  the licence, with the third-party parts and theirs.
 - **Tables fit your data**: drag a heading's edge to resize a column,
   double-click it to fit the text, right-click the headings to reset.
   The app remembers the widths.
@@ -178,6 +180,15 @@ dotnet run --project src/NetLogEyes.Cli -- generate <folder> --days 30
 ```
 
 `generate` writes realistic invented logs for trying the app out.
+
+### Versions
+
+Versions are the build's date plus a count: `YYYY.MM.DD.N`, for example
+`2026.12.14.1` for the first published build of that day and
+`2026.12.14.2` for the second. `tools/publish.sh` keeps the count (in
+`dist/build-count.txt`, never committed); any other build, including
+development builds, tests and CI, is `.0`. About shows the version, the
+commit it was built from, and the build date and time.
 
 ### A build for a machine without .NET
 

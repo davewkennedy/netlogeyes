@@ -331,6 +331,15 @@ the merge-on-import review.)
 11.10.3 Going back or forward shall never edit, delete or bring back a
         saved filter or profile. An On Demand filter saved since then
         shall be off; an Always On one shall stay on.
+11.11 About (added 2026-12-14 by David)
+11.11.1 The application shall have an About screen, below Settings.
+11.11.2 About shall show the version, in the form YYYY.MM.DD.N: the
+        build's date, and N = which published build of that day it is.
+        Development builds shall have N = 0.
+11.11.3 About shall show the date and time the application was built.
+11.11.4 About shall show the licence's name, with a link to the licence
+        file on GitHub, and list the third-party parts with their
+        licences.
 
 12. Export
 ----------

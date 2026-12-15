@@ -45,6 +45,7 @@ public sealed partial class MainViewModel : ObservableObject
         Pdf = new PdfExportViewModel(this, data);
         FiltersScreen = new FiltersViewModel(this);
         Settings = new SettingsViewModel(this);
+        About = new AboutViewModel(this);
         ApplyTheme();
     }
 
@@ -65,6 +66,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The Filters screen: profiles and saved filters (REQUIREMENTS 9).</summary>
     public FiltersViewModel FiltersScreen { get; }
     public SettingsViewModel Settings { get; }
+    /// <summary>The About screen: version, build date, licence (REQUIREMENTS 11.11).</summary>
+    public AboutViewModel About { get; }
 
     /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
     [RelayCommand]
@@ -75,13 +78,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", ErrorsPage = "Errors",
         BotsPage = "Bots", IpAddressesPage = "IP Addresses",
-        RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters";
+        RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters", AboutPage = "About";
     private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, IpAddressesPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsIpAddresses), nameof(IsRawLog),
-        nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsDataPage), nameof(CanExportPdf),
+        nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsAbout), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
 
@@ -95,8 +98,9 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsSources => Page == SourcesPage;
     public bool IsSettings => Page == SettingsPage;
     public bool IsFilters => Page == FiltersPage;
+    public bool IsAbout => Page == AboutPage;
     /// <summary>Pages that share the top bar and filter chips.</summary>
-    public bool IsDataPage => !IsSources && !IsSettings && !IsFilters;
+    public bool IsDataPage => !IsSources && !IsSettings && !IsFilters && !IsAbout;
 
     [RelayCommand] private void ShowOverview() => Page = OverviewPage;
     [RelayCommand] private void ShowAudience() => Page = AudiencePage;
@@ -108,6 +112,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
     [RelayCommand] private void ShowSettings() => Page = SettingsPage;
     [RelayCommand] private void ShowFilters() => Page = FiltersPage;
+    [RelayCommand] private void ShowAbout() => Page = AboutPage;
 
     partial void OnPageChanged(string value)
     {
@@ -1208,7 +1213,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private async Task RefreshPageAsync(string page, int version, bool keepPlace = false)
     {
-        if (page is SourcesPage or SettingsPage or FiltersPage) return;
+        if (page is SourcesPage or SettingsPage or FiltersPage or AboutPage) return;
         var inputs = CaptureScope();
         if (inputs is null) { HasData = false; return; }
         Status = "Working...";

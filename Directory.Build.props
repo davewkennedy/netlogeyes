@@ -8,6 +8,23 @@
     <Deterministic>true</Deterministic>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
   </PropertyGroup>
+  <!-- Version YYYY.MM.DD.N (David, 2026-12-14): the build's date, and N =
+       which published build of the day. tools/publish.sh counts builds and
+       passes BuildNumber; every other build (development, tests, CI) is 0.
+       BuildDate (the moment of the build) is shown on the About screen. -->
+  <PropertyGroup>
+    <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
+    <!-- Windows version numbers drop leading zeros (2026.12.4.1); the
+         version people see keeps them (2026.12.04.1). -->
+    <Version>$([System.DateTime]::Now.ToString('yyyy.M.d')).$(BuildNumber)</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
+    <FileVersion>$(Version)</FileVersion>
+    <InformationalVersion>$([System.DateTime]::Now.ToString('yyyy.MM.dd')).$(BuildNumber)</InformationalVersion>
+    <BuildDate>$([System.DateTime]::Now.ToString('yyyy-MM-dd HH:mm'))</BuildDate>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BuildDate" Value="$(BuildDate)" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'NetLogEyes.Core'">
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>

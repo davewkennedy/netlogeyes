@@ -603,6 +603,24 @@ if (tokyo is not null) vm.Settings.SelectedZone = tokyo;
 Check(tokyo is not null && vm.Zone.BaseUtcOffset == TimeSpan.FromHours(9) && settings.TimeZone == tokyo.Id && !tokyo.Id.Contains(' '),
     $"a chosen zone is used and saved by its IANA id: {settings.TimeZone} ({tokyo?.Name})");
 Shot("33-settings-time-zone");
+
+// About (REQUIREMENTS 11.11): its own screen below Settings.
+vm.ShowAboutCommand.Execute(null);
+Pump(ms: 300);
+var aboutBtn = win.GetVisualDescendants().OfType<Button>().Select(b => b.Content as string).ToList();
+int iSettings = aboutBtn.IndexOf("Settings"), iAbout = aboutBtn.IndexOf("About");
+Check(vm.IsAbout && !vm.IsSettings && !vm.IsDataPage && iAbout == iSettings + 1,
+    $"About has its own screen, right below Settings (Settings {iSettings}, About {iAbout})");
+Check(System.Text.RegularExpressions.Regex.IsMatch(vm.About.Version, @"^20\d\d\.\d\d\.\d\d\.\d+$"),
+    "About shows the version as YYYY.MM.DD.N: " + vm.About.Version);
+Check(DateTime.TryParseExact(vm.About.BuildDate, "yyyy-MM-dd HH:mm", null, System.Globalization.DateTimeStyles.None, out var built)
+      && vm.About.Version.StartsWith(built.ToString("yyyy.MM.dd")),
+    $"About shows the build date, the same day as the version: {vm.About.BuildDate}");
+Check(NetLogEyes.App.ViewModels.AboutViewModel.LicenseUrl.EndsWith("/blob/main/LICENSE") && vm.About.Credits.Count >= 9,
+    "About links the licence on GitHub and lists the third-party parts");
+Check(NetLogEyes.App.ViewModels.AboutViewModel.SplitVersion("2026.12.04.2+0123456789abcdef") == ("2026.12.04.2", "0123456"),
+    "the commit hash is split off the version and shortened");
+Shot("71-about");
 Page(() => vm.ShowRawLogCommand.Execute(null));
 var firstRow = vm.RawLog.Rows.FirstOrDefault();
 var tokyoTime = firstRow is null ? null
