@@ -55,6 +55,9 @@ public sealed partial class LogStore : IDisposable
         _db.CreateFunction<string?, byte[]?>("ip_key", s => s is null ? null : IpRange.SortKey(s), isDeterministic: true);
         Exec(Schema.Create);
         Exec($"INSERT OR IGNORE INTO meta(key, value) VALUES ('schema', '{Schema.Version}');");
+        // A new (or empty) database gets the attack index now, at no cost;
+        // one with lines gets it from EnsureAttackIndex, which takes a while.
+        if (!AnyLines) Exec(Schema.AttackIndex);
         Migrate();
     }
 
@@ -221,6 +224,11 @@ public sealed partial class LogStore : IDisposable
         if (_unthreatIndex) return;
         Exec("CREATE INDEX IF NOT EXISTS ix_uris_unthreat ON uris(id) WHERE threat IS NULL");
         Exec("CREATE INDEX IF NOT EXISTS ix_queries_unthreat ON queries(id) WHERE threat IS NULL");
+        // And the few that are threats, so the Attacks screen and the Threat
+        // filter find them without reading every query string (0.2 s on
+        // half a million).
+        Exec("CREATE INDEX IF NOT EXISTS ix_uris_threat ON uris(threat) WHERE threat <> ''");
+        Exec("CREATE INDEX IF NOT EXISTS ix_queries_threat ON queries(threat) WHERE threat <> ''");
         _unthreatIndex = true;
     }
 

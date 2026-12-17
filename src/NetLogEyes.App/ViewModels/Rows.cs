@@ -266,8 +266,8 @@ public sealed partial class FilterChip : ObservableObject
         + FilterDefinition.FieldName(Filter.Field).ToLowerInvariant() + ": "
         + (Filter.Label is { Length: > 0 } l ? _owner.Display(l) : DisplayValue);   // a label can name an address too
 
-    /// <summary>The value as shown: a single address is masked when Mask IP addresses is on (11.8).</summary>
-    public string DisplayValue => _owner.Display(Filter.Field, Filter.Value);
+    /// <summary>The value as shown: a single address is masked when Mask IP addresses is on (11.8); no value is "(empty)", as in the value lists.</summary>
+    public string DisplayValue => Filter.Value.Length == 0 ? "(empty)" : _owner.Display(Filter.Field, Filter.Value);
 
     /// <summary>Mask IP addresses was switched: the text follows.</summary>
     public void MaskChanged()

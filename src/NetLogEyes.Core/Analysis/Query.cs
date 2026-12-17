@@ -80,12 +80,23 @@ internal sealed partial class FilterSql
         // Show-only filters on the same field widen each other (OR); different
         // fields narrow (AND). Hide filters always narrow.
         _scope = q;
+        bool byIds = false;
         foreach (var group in active.Where(f => f.Action == FilterAction.ShowOnly)
                      .GroupBy(f => f.Field == FilterField.RawQuery ? (object)f : f.Field)) // queries each narrow
-            sb.Append(" AND (").Append(string.Join(" OR ", group.Select(f => Condition(f, args)))).Append(')');
+        {
+            var conditions = group.Select(f => Condition(f, args)).ToList();
+            // CVE and Threat filters are sets of line ids (AttackSql.cs): a
+            // group of them is one set, and the lines are read by their ids.
+            if (LineIdSets(conditions) is { } ids)
+            {
+                sb.Append($" AND r.id IN (SELECT id FROM {ids})");
+                byIds = true;
+            }
+            else sb.Append(" AND (").Append(string.Join(" OR ", conditions)).Append(')');
+        }
         foreach (var f in active.Where(f => f.Action == FilterAction.Hide))
             sb.Append(" AND NOT (").Append(Condition(f, args)).Append(')');
-        return (sb.ToString(), args);
+        return (byIds ? ReadByIds(sb.ToString()) : sb.ToString(), args);
     }
 
     private string Condition(FilterDefinition f, List<(string, object?)> args)
@@ -142,9 +153,10 @@ internal sealed partial class FilterSql
                 // Match the effective threat (the path's, or the query's if the
                 // path is clean) against the picked categories; '' is included,
                 // so a filter can pick the clean lines too.
-                var cats = ThreatSignals.All.Append("").Where(match).Select(P).ToList();
-                return cats.Count == 0 ? "0"
-                    : $"{ThreatExprSql} COLLATE NOCASE IN ({string.Join(", ", cats)})";
+                var cats = ThreatSignals.All.Append("").Where(match).ToList();
+                if (cats.Count == 0) return "0";
+                if (AttackIndex) return ThreatIdSql(cats);   // the same lines, found by lookup (AttackSql.cs)
+                return $"{ThreatExprSql} COLLATE NOCASE IN ({string.Join(", ", cats.Select(P))})";
             }
             case FilterField.Cve:
                 return CveSql("cves", match, P);
@@ -227,8 +239,10 @@ internal sealed partial class FilterSql
         using (var cmd = _store.Cmd($"SELECT DISTINCT {column} FROM cve_targets"))
         using (var r = cmd.ExecuteReader())
             while (r.Read()) values.Add(r.GetString(0));
-        var picked = values.Where(test).Select(param).ToList();
-        return picked.Count == 0 ? "0" : $"{CveExprSql(column)} IN ({string.Join(", ", picked)})";
+        var picked = values.Distinct().Where(test).ToList();
+        if (picked.Count == 0) return "0";
+        if (AttackIndex) return CveIdSql(column, values, picked);   // the same lines, found by lookup (AttackSql.cs)
+        return $"{CveExprSql(column)} IN ({string.Join(", ", picked.Select(param))})";
     }
 
     internal static string InsertJoins(string where, string joins)

@@ -219,6 +219,39 @@ public sealed class RemoveSiteTests : IDisposable
         foreach (var site in s.Sites()) Assert.False(s.NeedsRecheck(site.Id));
     }
 
+    /// <summary>The Attacks screen of a site, as text: every row and total.</summary>
+    private static string Attacks(LogStore s, string site)
+    {
+        var q = new QueryScope { SiteId = Site(s, site) };
+        var a = new Analytics(s).Attacks(q, q);
+        return string.Join("\n", a.Cves
+            .Select(c => $"{c.Cve} {c.Severity} {c.Requests} {c.Addresses} {c.Answered} {c.FirstUtc:O} {c.LastUtc:O} {string.Join(";", c.Cells)}")
+            .Concat(a.Threats.Select(t => $"{t.Threat} {t.Requests} {t.Addresses} {t.Answered} {t.FirstUtc:O} {t.LastUtc:O}"))
+            .Append($"{a.CveRequests} {a.SeveralCves} {a.ThreatRequests} {a.Hidden}"));
+    }
+
+    // The Attacks screen keeps nothing of its own to clean up: it reads the
+    // lines through an index on requests, which deleting keeps up to date
+    // and copying builds again with the others (Schema.RequestsIndexes).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_Attacks_screen_keeps_its_index_and_is_as_without_the_site(bool byCopy)
+    {
+        var s = With(Names);
+        s.RemoveByCopyForTests = byCopy;
+        s.RemoveSite(Site(s, "two.example"));
+        Assert.True(s.HasAttackIndex);
+        Assert.False(s.NeedsAttackIndex);
+        var never = With("one.example", "three.example");
+        foreach (var site in new[] { "one.example", "three.example" })
+        {
+            var left = Attacks(s, site);
+            Assert.Contains("CVE-2021-0030 High 1 1 0", left);   // its own probe of the shared door
+            Assert.Equal(Attacks(never, site), left);
+        }
+    }
+
     [Fact]
     public void A_site_with_most_of_the_lines_is_removed_by_copying_the_rest()
     {
