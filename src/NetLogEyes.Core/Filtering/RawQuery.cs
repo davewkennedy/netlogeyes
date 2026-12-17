@@ -146,6 +146,10 @@ public static class RawQuery
             new[] { "severity = Critical", "severity in (Critical, High)" },
             "The worst severity of the line's CVEs, empty if none: "
             + string.Join(", ", Signatures.CveMatcher.Severities) + "."),
+        // Which site the line is from, when the screens show several together (16.7).
+        new("site", RawColumn.Site, RawQueryType.Text, new[] { "site name" },
+            new[] { "site = 'example.com'", "site != 'example.com'" },
+            "The site the line was imported into, by its name on the Sites screen."),
     };
 
     /// <summary>The words of the language, for autocomplete.</summary>

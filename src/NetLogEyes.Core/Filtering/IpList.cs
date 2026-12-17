@@ -285,7 +285,7 @@ public static class IpList
         }
         return new QueryScope
         {
-            SiteId = baseScope.SiteId, FromUtc = baseScope.FromUtc, ToUtc = baseScope.ToUtc,
+            SiteId = baseScope.SiteId, SiteIds = baseScope.SiteIds, FromUtc = baseScope.FromUtc, ToUtc = baseScope.ToUtc,
             TimeZone = baseScope.TimeZone, ForRawLog = baseScope.ForRawLog,
             Group = applyFilters ? baseScope.Group : VisitorGroup.All,
             Filters = filters,

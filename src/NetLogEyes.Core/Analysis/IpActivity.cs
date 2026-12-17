@@ -37,11 +37,13 @@ public sealed partial class Analytics
         for (int i = 0; i < acc.Length; i++) acc[i] = new Acc();
 
         // All time, from visitors: first and last seen, and the fallback label.
+        // A visitor is one site's (16.3): shown together, each site's count.
+        var (visitorSites, visitorArgs) = FilterSql.SitesIn(range.Sites, "v.site_id", "@s");
         using (var cmd = _store.Cmd($"""
             SELECT e.entry, MIN(v.first_ts), MAX(v.last_ts), v.requests, COALESCE(v.override_label, v.label)
-            FROM {table} e JOIN visitors v ON v.ip_id = e.ip_id AND v.site_id = @s
+            FROM {table} e JOIN visitors v ON v.ip_id = e.ip_id AND {visitorSites}
             GROUP BY e.entry, v.id
-            """, ("@s", range.SiteId)))
+            """, visitorArgs))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
             {
@@ -65,12 +67,13 @@ public sealed partial class Analytics
                 if (!entriesOf.TryGetValue(r.GetInt64(0), out var l)) entriesOf[r.GetInt64(0)] = l = new List<int>();
                 l.Add(r.GetInt32(1));
             }
+        var (lineSites, lineArgs) = FilterSql.SitesIn(range.Sites, "r.site_id", "@s");
         using (var cmd = _store.Cmd($"""
             SELECT r.visitor_id, MIN(r.ip_id), COUNT(*), COUNT(DISTINCT r.visit_id), MIN(r.label)
             FROM requests r
-            WHERE r.site_id = @s AND r.ts >= @from AND r.ts < @to AND r.ip_id IN (SELECT ip_id FROM {table})
+            WHERE {lineSites} AND r.ts >= @from AND r.ts < @to AND r.ip_id IN (SELECT ip_id FROM {table})
             GROUP BY r.visitor_id
-            """, ("@s", range.SiteId), ("@from", from), ("@to", to)))
+            """, [.. lineArgs, ("@from", from), ("@to", to)]))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
             {
@@ -148,16 +151,20 @@ public sealed partial class Analytics
     }
 
     /// <summary>True if the entry has any request after <paramref name="sinceUtc"/> (14.11), all time.</summary>
-    public bool IpActiveSince(long siteId, IpEntry entry, DateTime sinceUtc)
+    public bool IpActiveSince(long siteId, IpEntry entry, DateTime sinceUtc) => IpActiveSince(new[] { siteId }, entry, sinceUtc);
+
+    /// <summary>The same, on any of several sites shown together (16.3).</summary>
+    public bool IpActiveSince(IReadOnlyList<long> siteIds, IpEntry entry, DateTime sinceUtc)
     {
         // Asked once per entry: the ids go in as one JSON parameter rather
         // than through the temp table, which costs a write each time.
         var ids = "[" + string.Join(",", EntryPairs(new[] { entry }).Select(p => p.Ip)) + "]";
-        using var cmd = _store.Cmd("""
+        var (sites, siteArgs) = FilterSql.SitesIn(siteIds, "v.site_id", "@s");
+        using var cmd = _store.Cmd($"""
             SELECT EXISTS (SELECT 1 FROM visitors v
-                           WHERE v.site_id = @s AND v.ip_id IN (SELECT value FROM json_each(@ids)) AND v.last_ts > @t)
-            """, ("@s", siteId), ("@ids", ids),
-            ("@t", new DateTimeOffset(DateTime.SpecifyKind(sinceUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()));
+                           WHERE {sites} AND v.ip_id IN (SELECT value FROM json_each(@ids)) AND v.last_ts > @t)
+            """, [.. siteArgs, ("@ids", ids),
+            ("@t", new DateTimeOffset(DateTime.SpecifyKind(sinceUtc, DateTimeKind.Utc)).ToUnixTimeSeconds())]);
         return (long)cmd.ExecuteScalar()! == 1;
     }
 

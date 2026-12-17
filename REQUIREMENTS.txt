@@ -487,7 +487,41 @@ match no CVE, were Hank's addition.)
       screen once, at start, with a banner while it works; stopped part
       way, it loses nothing, and the next start does it again.
 
-16. Future
+16. Sites
+---------
+(Added 2026-12-16 by David: a Sites screen whose sites can be ticked to
+see them together, and a Site column in the raw log.)
+
+16.1  The application shall have a "Sites" screen, beside Attacks,
+      listing every site with its name, its folders, its lines, the
+      dates its lines cover and when it last imported.
+16.2  The screen shall offer the site actions there already are: adding
+      a folder to a new or existing site (5.6), and removing a site
+      (5.9).
+16.3  The user shall be able to tick the sites the other screens show.
+      With more than one ticked, every screen shall count their lines
+      together, as if they were one site.
+16.4  At least one site shall stay ticked.
+16.5  Picking a site in a site box shall show that site alone, as
+      before.
+16.6  With more than one site shown, the site box at the top shall say
+      how many, and name them in its tooltip.
+16.7  The raw log shall have a Site column, shown when more than one
+      site is shown. It shall sort, list its values and take a query
+      (10.10) like the other columns.
+16.8  The sites shown shall be remembered between sessions, and Back and
+      Forward (11.10) shall bring back the sites a view showed.
+16.9  A visitor belongs to one site (7): with sites shown together, one
+      who visited two of them counts as two visitors. An address counts
+      once.
+16.10 The profile, the trap paths and the folders on Log sources shall
+      be those of the site picked in the site box; ticking others shall
+      not change them.
+16.11 Importing at start-up and Import new lines shall read the folders
+      of every site shown, and the IP Addresses alerts (14.11) shall
+      look at every site shown.
+
+17. Future
 ----------
 - Apache "combined" log support.
 - Country and city from an offline geolocation database.

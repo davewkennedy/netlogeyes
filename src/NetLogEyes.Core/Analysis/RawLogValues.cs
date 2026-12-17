@@ -84,7 +84,7 @@ public sealed class RawLogValues : IDisposable
     private static string Key(string kind, QueryScope s, RawColumn column)
     {
         var key = new StringBuilder();
-        key.Append(kind).Append('|').Append(column).Append('|').Append(s.SiteId)
+        key.Append(kind).Append('|').Append(column).Append('|').Append(string.Join(",", s.Sites.Order()))
             .Append('|').Append(s.FromUtc.Ticks).Append('|').Append(s.ToUtc.Ticks)
             .Append('|').Append(s.Group).Append('|').Append(s.ForRawLog).Append('|').Append(s.TimeZone.Id);
         // Each value with its length, so none can look like the start of another filter.

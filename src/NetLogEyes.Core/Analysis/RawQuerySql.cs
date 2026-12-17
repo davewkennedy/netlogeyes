@@ -29,6 +29,7 @@ internal sealed partial class FilterSql
         RawColumn.BrowserVersion => ("agents", "browser_version", "r.agent_id", false),
         RawColumn.Os => ("agents", "os", "r.agent_id", false),
         RawColumn.Device => ("agents", "device", "r.agent_id", false),
+        RawColumn.Site => ("sites", "name", "r.site_id", false),
         _ => null,
     };
 

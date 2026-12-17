@@ -241,7 +241,7 @@ public sealed partial class Analytics
                 GROUP BY k, ref),
             ok AS (
                 SELECT DISTINCT o.uri_id AS k FROM requests o
-                WHERE o.site_id = @site AND o.ts >= @from AND o.ts < @to
+                WHERE {FilterSql.SiteCondition(q, "o")} AND o.ts >= @from AND o.ts < @to
                   AND o.status BETWEEN 200 AND 399 AND o.uri_id IN (SELECT k FROM g))
             SELECT u.text, rr.text, g.n, g.last, g.k IN (SELECT k FROM ok) AS flaky
             FROM g JOIN uris u ON u.id = g.k JOIN referers rr ON rr.id = g.ref

@@ -137,6 +137,8 @@ public static class CsvExport
                     RawColumn.Threat => row.Threat,
                     RawColumn.Cve => row.Cve,
                     RawColumn.CveSeverity => row.CveSeverity,
+                    // Named by the user: text like any other.
+                    RawColumn.Site => Safe(row.Site),
                     _ => null,
                 };
                 AppendField(line, value);

@@ -152,12 +152,27 @@ public sealed partial class Analytics
     }
 
     /// <summary>The time span the data covers, or null if there is none.</summary>
-    public (DateTime First, DateTime Last)? DataRange(long siteId)
+    public (DateTime First, DateTime Last)? DataRange(long siteId) => DataRange(new[] { siteId });
+
+    /// <summary>
+    /// The time span of several sites' data together (REQUIREMENTS 16.3),
+    /// or null if none has any. Asked a site at a time: each is two steps
+    /// along the (site_id, ts) index, where one query over them all would
+    /// read their lines.
+    /// </summary>
+    public (DateTime First, DateTime Last)? DataRange(IReadOnlyList<long> siteIds)
     {
-        using var cmd = _store.Cmd("SELECT MIN(ts), MAX(ts) FROM requests WHERE site_id = @s", ("@s", siteId));
-        using var r = cmd.ExecuteReader();
-        if (!r.Read() || r.IsDBNull(0)) return null;
-        return (DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(0)).UtcDateTime,
-            DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)).UtcDateTime);
+        long? first = null, last = null;
+        using var cmd = _store.Cmd("SELECT MIN(ts), MAX(ts) FROM requests WHERE site_id = @s", ("@s", 0L));
+        foreach (var id in siteIds.Distinct())
+        {
+            cmd.Parameters["@s"].Value = id;
+            using var r = cmd.ExecuteReader();
+            if (!r.Read() || r.IsDBNull(0)) continue;
+            first = Math.Min(first ?? long.MaxValue, r.GetInt64(0));
+            last = Math.Max(last ?? long.MinValue, r.GetInt64(1));
+        }
+        if (first is not { } f || last is not { } l) return null;
+        return (DateTimeOffset.FromUnixTimeSeconds(f).UtcDateTime, DateTimeOffset.FromUnixTimeSeconds(l).UtcDateTime);
     }
 }

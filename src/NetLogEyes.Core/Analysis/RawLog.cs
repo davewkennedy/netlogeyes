@@ -23,6 +23,8 @@ public enum RawColumn
     Cve,
     /// <summary>The worst severity of those CVEs; empty if none.</summary>
     CveSeverity,
+    /// <summary>The site the line was imported into: told apart when several are shown together (REQUIREMENTS 16.7).</summary>
+    Site,
 }
 
 /// <summary>One log line as the raw log shows it.</summary>
@@ -62,6 +64,9 @@ public sealed record RawRow(
 
     /// <summary>The worst severity of those CVEs, or empty.</summary>
     public string CveSeverity { get; init; } = "";
+
+    /// <summary>The name of the site the line was imported into (REQUIREMENTS 16.7).</summary>
+    public string Site { get; init; } = "";
 }
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
@@ -276,14 +281,18 @@ public sealed class RawLog
     /// a file stopped logging part-way through is not listed (its values
     /// are still in Extra and Detail).
     /// </summary>
-    public IReadOnlyList<string> ExtraFields(long siteId)
+    public IReadOnlyList<string> ExtraFields(long siteId) => ExtraFields(new[] { siteId });
+
+    /// <summary>The same for several sites shown together (16.3): any of their fields.</summary>
+    public IReadOnlyList<string> ExtraFields(IReadOnlyList<long> siteIds)
     {
         var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        using var cmd = _store.Cmd("""
+        var (sites, siteArgs) = FilterSql.SitesIn(siteIds, "s.site_id", "@s");
+        using var cmd = _store.Cmd($"""
             SELECT f.fields FROM files f JOIN sources s ON s.id = f.source_id
-            WHERE s.site_id = @s AND f.fields IS NOT NULL ORDER BY f.id
-            """, ("@s", siteId));
+            WHERE {sites} AND f.fields IS NOT NULL ORDER BY f.id
+            """, siteArgs);
         using var r = cmd.ExecuteReader();
         while (r.Read())
             foreach (var n in r.GetString(0).Split(' ', StringSplitOptions.RemoveEmptyEntries))
@@ -295,8 +304,9 @@ public sealed class RawLog
 
     /// <summary>
     /// Every line in the query's scope and sort, ignoring Offset and Limit,
-    /// read as the caller goes. Time order (the default) streams straight
-    /// off the (site_id, ts) index. Any other order first collects the
+    /// read as the caller goes. Time order (the default) on one site streams
+    /// straight off the (site_id, ts) index. Any other order, and several
+    /// sites together (their lines are merged by time), first collects the
     /// sorted ids (8 bytes a line: about 10 MB for 1.3 M lines), then reads
     /// the rows in chunks. Nothing else may use the store until the
     /// enumeration ends, as with any open reader.
@@ -305,7 +315,7 @@ public sealed class RawLog
     {
         var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
         var dir = q.Descending ? "DESC" : "ASC";
-        if (q.SortBy == RawColumn.Time)
+        if (q.SortBy == RawColumn.Time && q.ScopeInRange.Sites.Count == 1)
         {
             using var cmd = _store.Cmd($"""
                 SELECT {RowColumns} {FilterSql.InsertJoins(where, RowJoins)}
@@ -434,9 +444,9 @@ public sealed class RawLog
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
         r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type,
-        u.threat, q.threat, ct.cves, ct.severity
+        u.threat, q.threat, ct.cves, ct.severity, sn.name
         """;
-    private const int RowColumnCount = 32;
+    private const int RowColumnCount = 33;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -445,6 +455,7 @@ public sealed class RawLog
         JOIN agents a ON a.id = r.agent_id LEFT JOIN queries q ON q.id = r.query_id
         LEFT JOIN referers rf ON rf.id = r.referer_id
         LEFT JOIN cve_targets ct ON ct.uri_id = r.uri_id AND ct.query_id = COALESCE(r.query_id, 0) AND ct.method = r.method
+        JOIN sites sn ON sn.id = r.site_id
         """;
 
     private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r)
@@ -465,6 +476,7 @@ public sealed class RawLog
             Threat = S(28) is { Length: > 0 } pt ? pt : (S(29) ?? ""),
             Cve = S(30) ?? "",
             CveSeverity = S(31) ?? "",
+            Site = r.GetString(32),
         };
     }
 
@@ -507,6 +519,7 @@ public sealed class RawLog
         RawColumn.CveSeverity => ($"CASE {FilterSql.CveExprSql("severity")} WHEN '' THEN -1 "
             + string.Concat(Signatures.CveMatcher.Severities.Select((s, i) => $"WHEN '{s}' THEN {Signatures.CveMatcher.Severities.Count - i} "))
             + "ELSE 0 END", null),
+        RawColumn.Site => ("ssn.name COLLATE NOCASE", "JOIN sites ssn ON ssn.id = r.site_id"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -546,6 +559,7 @@ public sealed class RawLog
         RawColumn.Threat => ("COALESCE(NULLIF(tu.threat, ''), NULLIF(tq.threat, ''), '')", "g.k", null),
         RawColumn.Cve => (FilterSql.CveExprSql("cves"), "g.k", null),
         RawColumn.CveSeverity => (FilterSql.CveExprSql("severity"), "g.k", null),
+        RawColumn.Site => ("r.site_id", "x.name", "JOIN sites x ON x.id = g.k"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 

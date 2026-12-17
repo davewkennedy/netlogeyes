@@ -9,7 +9,18 @@ namespace NetLogEyes.Core.Analysis;
 /// <summary>What the screens are asking about.</summary>
 public sealed class QueryScope
 {
+    /// <summary>The site; with several shown together, the one picked last (REQUIREMENTS 16).</summary>
     public long SiteId { get; init; }
+
+    /// <summary>
+    /// Every site the screens show together (REQUIREMENTS 16.3), SiteId
+    /// among them: their lines are counted as one. Empty: SiteId alone.
+    /// </summary>
+    public IReadOnlyList<long> SiteIds { get; init; } = Array.Empty<long>();
+
+    /// <summary>The sites asked about: SiteIds, or SiteId alone. Never empty.</summary>
+    public IReadOnlyList<long> Sites => SiteIds.Count > 0 ? SiteIds : new[] { SiteId };
+
     public DateTime FromUtc { get; init; } = DateTime.MinValue;
     public DateTime ToUtc { get; init; } = DateTime.MaxValue;
 
@@ -32,7 +43,7 @@ public sealed class QueryScope
     internal QueryScope With(VisitorGroup? group = null, bool? forRawLog = null,
         IReadOnlyList<FilterDefinition>? filters = null, DateTime? fromUtc = null, DateTime? toUtc = null) => new()
     {
-        SiteId = SiteId, FromUtc = fromUtc ?? FromUtc, ToUtc = toUtc ?? ToUtc,
+        SiteId = SiteId, SiteIds = SiteIds, FromUtc = fromUtc ?? FromUtc, ToUtc = toUtc ?? ToUtc,
         Group = group ?? Group,
         ForRawLog = forRawLog ?? ForRawLog,
         Filters = filters ?? Filters,
@@ -66,13 +77,14 @@ internal sealed partial class FilterSql
     /// </summary>
     public (string Sql, List<(string, object?)> Args) Where(QueryScope q)
     {
-        var args = new List<(string, object?)>
+        var (sites, siteArgs) = SitesIn(q.Sites, "r.site_id", "@site");
+        var args = new List<(string, object?)>(siteArgs)
         {
-            ("@site", q.SiteId),
             ("@from", q.FromUtc == DateTime.MinValue ? long.MinValue : new DateTimeOffset(DateTime.SpecifyKind(q.FromUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
             ("@to", q.ToUtc == DateTime.MaxValue ? long.MaxValue : new DateTimeOffset(DateTime.SpecifyKind(q.ToUtc, DateTimeKind.Utc)).ToUnixTimeSeconds()),
         };
-        var sb = new StringBuilder(" FROM requests r WHERE r.site_id = @site AND r.ts >= @from AND r.ts < @to");
+        // The site comes first: Head, and the joins put in before WHERE, rely on it.
+        var sb = new StringBuilder($" FROM requests r WHERE {sites} AND r.ts >= @from AND r.ts < @to");
         if (q.Group == VisitorGroup.People) sb.Append(" AND " + IsPerson);
         else if (q.Group == VisitorGroup.Bots) sb.Append(" AND " + IsBot);
 
@@ -301,4 +313,23 @@ internal sealed partial class FilterSql
         foreach (var (n, v) in args)
             if (!cmd.Parameters.Contains(n)) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
     }
+
+    /// <summary>
+    /// "column = @s" for one site, as it always was, or "column IN (@s,
+    /// @s1, ...)" for several shown together (REQUIREMENTS 16.3), with the
+    /// parameters to bind. Either way the (site_id, ts) index serves it,
+    /// newest first, a page at a time.
+    /// </summary>
+    internal static (string Sql, (string, object?)[] Args) SitesIn(IReadOnlyList<long> sites, string column, string name)
+    {
+        if (sites.Count == 0) throw new ArgumentException("No site.", nameof(sites));
+        var args = sites.Select((s, i) => (i == 0 ? name : name + i, (object?)s)).ToArray();
+        return (sites.Count == 1 ? $"{column} = {name}" : $"{column} IN ({string.Join(", ", args.Select(a => a.Item1))})", args);
+    }
+
+    /// <summary>
+    /// The scope's sites as a condition on another table's site_id (alias.site_id),
+    /// for a query that also uses <see cref="Where"/>, which binds them.
+    /// </summary>
+    internal static string SiteCondition(QueryScope q, string alias) => SitesIn(q.Sites, alias + ".site_id", "@site").Sql;
 }
