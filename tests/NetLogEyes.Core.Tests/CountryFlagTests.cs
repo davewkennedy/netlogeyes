@@ -116,7 +116,7 @@ public sealed class CountryFlagTests : IDisposable
     {
         var expected = Codes.Where(c => !NoFlag.ContainsKey(c)).Select(c => c.ToLowerInvariant() + ".png")
             .Append("LICENSE-flag-icons.txt").Order(StringComparer.Ordinal).ToList();
-        var found = Directory.GetFiles(Flags).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+        var found = Directory.GetFiles(Flags).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal).ToList();
         Assert.Equal(expected, found);
         long total = 0;
         foreach (var file in Directory.GetFiles(Flags, "*.png"))
