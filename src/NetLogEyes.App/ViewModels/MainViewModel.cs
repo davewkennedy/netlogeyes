@@ -987,11 +987,32 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>A folder's Remove: busy while it works, then says what went (as Remove site does, 5.9).</summary>
     [RelayCommand]
     private async Task RemoveSourceAsync(SourceInfo source)
     {
+        if (Busy) return;
         Unwatch(source.Id);
-        await _data.RunAsync(d => { d.Store.RemoveSource(source.Id); return 0; });
+        string what = SettingsViewModel.Short(source.Path) + (source.Lines > 0 ? $" and its {source.Lines:N0} lines" : "");
+        Busy = true;
+        ImportText = $"Removing {what}...";
+        Job(ImportText);
+        try
+        {
+            await _data.RunAsync(d => { d.Store.RemoveSource(source.Id); return 0; });
+            ImportText = $"Removed {what}. The log files are where they were.";
+            JobDone(ImportText);
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException
+                                       or Microsoft.Data.Sqlite.SqliteException)
+        {
+            ImportText = $"Couldn't remove {SettingsViewModel.Short(source.Path)}: {e.Message}";
+            JobDone("Couldn't remove the folder (see Log sources)");
+        }
+        finally
+        {
+            Busy = false;
+        }
         await LoadSourcesAsync();
         Refresh();
     }

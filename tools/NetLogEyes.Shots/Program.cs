@@ -202,6 +202,26 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_TRAPS") is not null)   // the t
     Console.WriteLine(failures == 0 ? "TRAP CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_REMOVE") is not null)   // the Remove site checks alone
+{
+    // As in the full run, another site is there too.
+    var home = vm.SelectedSite!.Name;
+    var extra = Path.Combine(Path.GetTempPath(), "nle-remove-extra-" + Guid.NewGuid().ToString("N")[..8]);
+    NetLogEyes.Core.Testing.FakeLogGenerator.Generate(extra, DateOnly.FromDateTime(DateTime.Today).AddDays(-1), 1, seed: 3,
+        siteHost: "extras.example");
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    vm.NewSiteName = "extras.example";
+    Pump(vm.AddFolderAsync(extra), 300);
+    vm.SelectedSite = vm.Sites.First(s => s.Name == home);
+    Pump(ms: 300);
+    RemoveSiteChecks();
+    Check(vm.Sites.Select(s => s.Name).Order().SequenceEqual(new[] { "extras.example", home }.Order()),
+        $"remove site: both sites are back afterwards ({string.Join(", ", vm.Sites.Select(s => s.Name))})");
+    Directory.Delete(extra, recursive: true);
+    vm.StopWatchers();
+    Console.WriteLine(failures == 0 ? "REMOVE SITE CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
 {
     IpChecks();
@@ -3598,6 +3618,175 @@ void AutoImportChecks()
     vm.IpAddresses.DismissAlertsCommand.Execute(null);
     vm.DismissJobCommand.Execute(null);
     vm.Group = VisitorGroup.People;
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
+RemoveSiteChecks();
+
+// ------------------------------------------------------- remove site
+// Remove site (REQUIREMENTS 5.9), by real clicks on Log sources. A second
+// site with a folder of its own is asked about, then removed while another
+// program holds the database for a moment, so the busy state can be seen.
+// The app says when it is done, shows the other site, and keeps nothing of
+// the removed one: no watcher, profile, or view in Back and Forward. Its log
+// files stay, and it comes back whole from them. A folder's Remove says the
+// same, an empty site goes at once, and the last site can go too (it then
+// comes back from its folders, for the checks after these).
+void RemoveSiteChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Button? Saying(string text) => win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == text && b.IsEffectivelyVisible);
+    Button? FolderRemove() => Shown("SourceList")?.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Remove");
+    long Lines(string site) => data.RunAsync(d => d.Store.Sites().Where(s => s.Name == site).SelectMany(s => d.Store.Sources(s.Id)).Sum(s => s.Lines))
+        .GetAwaiter().GetResult();
+    void Ask()
+    {
+        if (Shown("RemoveSiteButton") is not { } button) return;
+        button.BringIntoView();
+        Pump(ms: 100);
+        ClickOn(button);
+        WaitFor(() => vm.Confirm is not null);
+    }
+    void Yes(string site)
+    {
+        if (Saying("Remove " + site) is { } yes) ClickOn(yes);
+    }
+
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    var sample = vm.SelectedSite!;
+    var sampleFolders = data.RunAsync(d => d.Store.Sources(sample.Id).Select(s => s.Path).ToList()).GetAwaiter().GetResult();
+    long sampleLines = Lines(sample.Name);
+    int watchers = vm.WatcherCount;
+
+    // The second site, added as a person would: its name, then its folder.
+    var scratch = Path.Combine(Path.GetTempPath(), "nle-remove-" + Guid.NewGuid().ToString("N")[..8]);
+    var logs = Path.Combine(scratch, "two");
+    var files = NetLogEyes.Core.Testing.FakeLogGenerator.Generate(logs, DateOnly.FromDateTime(DateTime.Today).AddDays(-3), 3, seed: 7,
+        siteHost: "two.example");
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    vm.NewSiteName = "two.example";
+    Pump(vm.AddFolderAsync(logs), 300);
+    long lines = Lines("two.example");
+    Check(vm.SelectedSite?.Name == "two.example" && lines > 0 && !vm.Busy, $"remove site: a second site, {lines:N0} lines");
+    if (vm.SelectedSite?.Name != "two.example") return;
+    // Its folder imports automatically, it has a profile of its own, and
+    // Back and Forward have its views.
+    if (Shown("AutoImportBox") is CheckBox box) { ClickOn(box); WaitFor(() => vm.WatcherCount == watchers + 1, 15000); }
+    var profile = vm.ProfileNames.Contains("Two's") ? "Two's" : vm.CreateProfile("Two's");
+    vm.SwitchProfile(profile);
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    Page(() => vm.ShowAudienceCommand.Execute(null));
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    Check(vm.WatcherCount == watchers + 1 && settings.Profiles?.GetValueOrDefault("two.example") == profile && vm.HistoryViewsOf("two.example") >= 2,
+        $"remove site: before, it has a watcher ({vm.WatcherCount}), a profile ({settings.Profiles?.GetValueOrDefault("two.example")}) "
+        + $"and {vm.HistoryViewsOf("two.example")} views in Back and Forward");
+
+    // Asked first: what goes and what stays.
+    Ask();
+    var question = vm.Confirm?.Text ?? "";
+    Check(question.StartsWith("Remove two.example from NetLogEyes?") && question.Contains($"its folder, the {lines:N0} lines")
+          && question.Contains("log files themselves are not touched") && question.Contains("add the site again")
+          && Saying("Remove two.example") is not null,
+        "remove site: it asks first, with its folder and lines: " + question);
+    Shot("70-remove-site-ask");
+
+    // Yes, while another program holds the database for a moment: busy, and it says so.
+    using (var holder = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=" + args[0]))
+    {
+        holder.Open();
+        using var hold = holder.CreateCommand();
+        hold.CommandText = "BEGIN IMMEDIATE";
+        hold.ExecuteNonQuery();
+        Yes("two.example");
+        WaitFor(() => vm.Busy, 5000);
+        Pump(ms: 500);
+        Check(vm.Busy && vm.ImportText.StartsWith("Removing two.example") && vm.JobStatus == vm.ImportText
+              && Shown("RemoveSiteButton")?.IsEffectivelyEnabled == false && FolderRemove()?.IsEffectivelyEnabled == false,
+            $"remove site: busy while it works, with Remove site and the folder's Remove off: {vm.ImportText}");
+        Shot("71-remove-site-busy");
+        hold.CommandText = "ROLLBACK";
+        hold.ExecuteNonQuery();
+    }
+    WaitFor(() => !vm.Busy, 60000);
+    Pump(ms: 500);
+    Check(vm.Sites.All(s => s.Name != "two.example") && vm.SelectedSite?.Name == sample.Name
+          && vm.ImportText.StartsWith($"Removed two.example: its folder and {lines:N0} lines")
+          && vm.ImportText.EndsWith(". The log files are where they were.") && vm.JobStatus == vm.ImportText,
+        $"remove site: done, it says so, and {vm.SelectedSite?.Name} is shown: {vm.ImportText}");
+    Check(files.All(File.Exists) && Lines(sample.Name) == sampleLines,
+        "remove site: its log files are still there, and the other site is as it was");
+    Check(vm.WatcherCount == watchers && settings.Profiles?.ContainsKey("two.example") != true && vm.HistoryViewsOf("two.example") == 0,
+        $"remove site: no watcher ({vm.WatcherCount}), profile or view in Back and Forward is left of it ({vm.HistoryViewsOf("two.example")})");
+    Shot("72-remove-site-done");
+    vm.GoBack();
+    Pump(ms: 300);
+    Check(vm.SelectedSite?.Name == sample.Name, $"remove site: Back goes on from there ({vm.Page}, {vm.SelectedSite?.Name})");
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+
+    // Added again from its folder: all of it is back, with automatic import off.
+    vm.NewSiteName = "two.example";
+    Pump(vm.AddFolderAsync(logs), 300);
+    Check(vm.SelectedSite?.Name == "two.example" && Lines("two.example") == lines && vm.WatcherCount == watchers,
+        $"remove site: added again, it has its {Lines("two.example"):N0} lines back");
+
+    // A folder's Remove says the same; the site is then empty, and goes at once.
+    if (FolderRemove() is { } remove)
+    {
+        ClickOn(remove);
+        WaitFor(() => !vm.Busy && vm.ImportText.StartsWith("Removed "), 30000);
+    }
+    Check(vm.ImportText.StartsWith("Removed ") && vm.ImportText.EndsWith($" and its {lines:N0} lines. The log files are where they were.")
+          && Lines("two.example") == 0 && files.All(File.Exists),
+        "remove folder: busy, then it says what went: " + vm.ImportText);
+    Ask();
+    Check(vm.Confirm?.Text.Contains("It has no folders, so only the site and its settings go.") == true,
+        "remove site: an empty site: " + vm.Confirm?.Text);
+    Yes("two.example");
+    WaitFor(() => !vm.Busy && vm.ImportText == "Removed two.example.", 10000);
+    Check(vm.ImportText == "Removed two.example." && vm.Sites.All(s => s.Name != "two.example") && vm.SelectedSite?.Name == sample.Name,
+        "remove site: an empty site goes at once: " + vm.ImportText);
+
+    // The last site: Log sources is all there is to show. Then they come
+    // back from their folders. (Other checks may have added sites: those
+    // go first.)
+    List<string> FoldersOf(SiteInfo s) => data.RunAsync(d => d.Store.Sources(s.Id).Select(f => f.Path).ToList()).GetAwaiter().GetResult();
+    var others = vm.Sites.Where(s => s.Name != sample.Name).Select(s => (s.Name, Folders: FoldersOf(s))).ToList();
+    foreach (var (other, _) in others)
+    {
+        vm.SelectedSite = vm.Sites.First(s => s.Name == other);
+        Pump(ms: 300);
+        Ask();
+        Yes(other);
+        WaitFor(() => !vm.Busy && vm.ImportText.StartsWith("Removed " + other), 60000);
+    }
+    if (vm.Sites.FirstOrDefault(s => s.Name == sample.Name) is { } again && vm.SelectedSite != again)
+    {
+        vm.SelectedSite = again;
+        Pump(ms: 300);
+    }
+    Ask();
+    Yes(sample.Name);
+    WaitFor(() => !vm.Busy && vm.ImportText.StartsWith("Removed " + sample.Name), 120000);
+    Pump(ms: 500);
+    Check(vm.Sites.Count == 0 && vm.SelectedSite is null && vm.IsSources && vm.SiteHint.StartsWith("Type your site's name"),
+        $"remove site: the last site can go too ({vm.Sites.Count} sites, page {vm.Page}): {vm.ImportText}");
+    Shot("73-remove-site-last");
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    Check(!vm.HasData, "remove site: with no site, the screens have nothing to show");
+    Page(() => vm.ShowSourcesCommand.Execute(null));
+    foreach (var (other, folders) in others)
+    {
+        vm.NewSiteName = other;
+        foreach (var f in folders.Where(Directory.Exists)) Pump(vm.AddFolderAsync(f), 300);
+    }
+    vm.NewSiteName = sample.Name;
+    foreach (var f in sampleFolders.Where(Directory.Exists)) Pump(vm.AddFolderAsync(f), 300);
+    Check(vm.SelectedSite?.Name == sample.Name && Lines(sample.Name) > 0 && !vm.Busy,
+        $"remove site: and it comes back from its folders, {Lines(sample.Name):N0} lines ({vm.Sites.Count} sites)");
+    vm.SwitchProfile("Default");
+    vm.DismissJobCommand.Execute(null);
+    Directory.Delete(scratch, recursive: true);
     Pump(vm.RefreshNowAsync(), 300);
 }
 

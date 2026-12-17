@@ -331,6 +331,9 @@
                   </DataTemplate>
                 </ComboBox.ItemTemplate>
               </ComboBox>
+              <!-- 5.9: asks first; the log files are never touched. -->
+              <Button x:Name="RemoveSiteButton" Content="Remove site..." Command="{Binding AskRemoveSiteCommand}" IsEnabled="{Binding !Busy}"
+                      ToolTip.Tip="Remove this site and everything imported for it. The log files themselves are not touched."/>
             </StackPanel>
             <TextBlock Classes="muted" TextWrapping="Wrap" Text="{Binding SiteHint}"/>
             <ItemsControl x:Name="SourceList" ItemsSource="{Binding SourceRows}">
@@ -361,6 +364,7 @@
                       <Button Grid.Column="2" Content="Remove" Margin="8,0,0,0"
                               Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RemoveSourceCommand}"
                               CommandParameter="{Binding Info}"
+                              IsEnabled="{Binding !$parent[Window].((vm:MainViewModel)DataContext).Busy}"
                               ToolTip.Tip="Forget this folder and its imported lines. The log files themselves are not touched."/>
                     </Grid>
                   </Border>

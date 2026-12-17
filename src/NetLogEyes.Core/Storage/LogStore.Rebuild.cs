@@ -126,9 +126,10 @@ public sealed partial class LogStore
     // Renames the table to <name>_old (dropping its indexes, whose names the
     // new ones take), creates it from the fresh definition, and returns the
     // INSERT that copies the rows across in id order. Columns in "computed"
-    // get that expression (o = the old row) instead of the old value.
+    // get that expression (o = the old row) instead of the old value; only
+    // rows that pass "filter" are copied.
     private string CopyInto(Microsoft.Data.Sqlite.SqliteTransaction tx, string table, string definition,
-        Dictionary<string, string> computed, string join, bool batched)
+        Dictionary<string, string> computed, string join, bool batched, string? filter = null)
     {
         var oldColumns = ColumnsInOrder(table, tx).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var index in IndexNames(table, tx)) Exec($"DROP INDEX \"{index}\"", tx);
@@ -150,11 +151,14 @@ public sealed partial class LogStore
                 continue; // a new column with a default
             names.Add(c);
         }
+        var where = new List<string>();
+        if (batched) where.Add("o.id >= @lo AND o.id < @hi");
+        if (filter is not null) where.Add(filter);
         return $"""
             INSERT INTO {table} ({string.Join(", ", names)})
             SELECT {string.Join(", ", values)}
             FROM {table}_old o {join}
-            {(batched ? "WHERE o.id >= @lo AND o.id < @hi" : "")}
+            {(where.Count > 0 ? "WHERE " + string.Join(" AND ", where) : "")}
             ORDER BY o.id
             """;
     }

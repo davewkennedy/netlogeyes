@@ -4,7 +4,8 @@ using System.Text.Json;
 namespace NetLogEyes.Core.Storage;
 
 // Automatic import settings and status (REQUIREMENTS 5.8). Both live in
-// meta, keyed by source, so no schema change; RemoveSource deletes them.
+// meta, keyed by source, so no schema change; RemoveSource and RemoveSite
+// delete them.
 // The contract for the app is at the top of SourceWatcher.cs.
 public sealed partial class LogStore
 {
@@ -47,11 +48,14 @@ public sealed partial class LogStore
         }
     }
 
+    // Only for a folder that is there: an automatic import can finish after
+    // its folder was removed, and ids are used again.
     private void SetImportStatus(long sourceId, ImportStatus status)
     {
         var json = JsonSerializer.Serialize(new StoredStatus(
             status.Utc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture), status.NewLines, status.Error));
-        Exec("INSERT OR REPLACE INTO meta(key, value) VALUES (@k, @v)", ("@k", ImportStatusKey(sourceId)), ("@v", json));
+        Exec("INSERT OR REPLACE INTO meta(key, value) SELECT @k, @v WHERE EXISTS (SELECT 1 FROM sources WHERE id = @id)",
+            ("@k", ImportStatusKey(sourceId)), ("@v", json), ("@id", sourceId));
     }
 
     private sealed record StoredStatus(string Utc, long NewLines, string? Error);

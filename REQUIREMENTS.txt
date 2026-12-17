@@ -62,6 +62,23 @@ Session       One run of the application, from start to close.
        their place, filters or selection.
 5.8.6  The application shall show when each source was last imported and
        any import error.
+5.9  Removing a site (David, 2026-12-16)
+5.9.1  The user shall be able to remove a site with everything imported
+       for it: its folders, lines, visitors and settings. The log files
+       shall not be touched.
+5.9.2  The application shall ask first, saying how many folders and lines
+       go, that the log files are not touched, and that the site can be
+       added again while they are there.
+5.9.3  The application shall show that it is working until the site is
+       gone, then say what went.
+5.9.4  A removal that is stopped, fails or is cut short by a crash shall
+       leave the site whole.
+5.9.5  Afterwards the database shall hold what it would had the site
+       never been added: an address, page, query, agent or referrer only
+       the site had, and its CVE match, shall go too.
+5.9.6  Flags, filters and the IP Addresses list shall stay, as they are
+       for every site. The site's remembered profile and its views in
+       Back and Forward shall go.
 
 6. Analysis
 -----------

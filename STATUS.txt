@@ -4,6 +4,35 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Remove site (Hank, David's call)                              DONE 2026-12-16
+-----------------------------------------------------------------------------
+
+[new]  Remove site... beside the site box on Log sources (REQUIREMENTS
+       5.9). It asks first, with the site's folders and lines, and says
+       the log files are not touched. While it works the app is busy and
+       shows each step; then another site is shown and it says what went.
+       Its automatic imports stop first, and its remembered profile and
+       its views in Back and Forward go. The last site can go too.
+[new]  LogStore.RemoveSite, in one transaction: stopped, failed or killed
+       part-way, the site is whole. Addresses, pages, queries, agents and
+       referrers no other site has go too, with their CVE matches, so an
+       id used again carries nothing over. An empty site goes at once.
+[new]  A site with more than half of the lines is removed by copying the
+       other sites' lines into a new table (CopyInto, as the table
+       rebuild does); a smaller one has its lines deleted in id order.
+[fix]  A folder's Remove is off while the app is busy, shows the same
+       busy and finished text, and says if it fails.
+[fix]  An import that waited while its folder was removed stores nothing,
+       and no status is written for a folder that is gone.
+[note] Timed on a copy of a large real database: the site with most of
+       the lines took 28 s by copying (57 s deleting), one with a sixth of
+       them 17 s deleting (59 s copying), and a small one 11 s, most of
+       that finding the texts nobody else uses. The write-ahead log grew
+       to about 40% of the database's size at most. The database file
+       keeps its size; later imports reuse the space.
+[note] The first helper's comment said 14 s and 3 s, which a fresh
+       measurement didn't bear out; the numbers above are re-measured.
+
 Medium CVEs in amber (Hank, David's call)                     DONE 2026-12-16
 -----------------------------------------------------------------------------
 

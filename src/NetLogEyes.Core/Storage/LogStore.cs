@@ -421,6 +421,9 @@ public sealed partial class LogStore : IDisposable
 
     private ImportResult Import(long sourceId, PreparedImport? prepared, IProgress<ImportProgress>? progress, CancellationToken ct)
     {
+        // Before anything else: its folder may have been removed while this
+        // waited, and another folder may have its id by now.
+        ct.ThrowIfCancellationRequested();
         var started = DateTime.UtcNow;
         try
         {
@@ -621,7 +624,7 @@ public sealed partial class LogStore : IDisposable
     {
         using var cmd = Cmd("SELECT site_id, path, format FROM sources WHERE id = @id", ("@id", sourceId));
         using var r = cmd.ExecuteReader();
-        if (!r.Read()) throw new ArgumentException($"No source with id {sourceId}");
+        if (!r.Read()) throw new SourceGoneException(sourceId);
         return (r.GetInt64(0), r.GetString(1), r.GetString(2));
     }
 

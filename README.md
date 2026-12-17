@@ -42,6 +42,9 @@ never leave your computer.
   lines only), and the screens catch up without losing your place,
   filters or open line. Log sources shows each folder's last import
   and any problem.
+- **Remove site** on Log sources takes a site out with everything
+  imported for it, after saying what goes. The log files are never
+  touched, so it can be added again from them.
 - Exclude your own addresses so your visits never count; pick yours from
   the most recent visitors, with no network lookup.
 - **Audience**: visits by hour and weekday, new against returning

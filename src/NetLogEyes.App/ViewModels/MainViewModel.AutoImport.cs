@@ -151,6 +151,11 @@ public sealed partial class MainViewModel
             if (click != row.Clicks) return;              // a later click is on its way
             row.Update(info, click);
         }
+        catch (SourceGoneException)
+        {
+            row.Saving--;
+            Unwatch(id);   // removed meanwhile, with its site say: nothing to watch
+        }
         catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
             row.Saving--;

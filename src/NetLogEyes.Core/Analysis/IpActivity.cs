@@ -232,7 +232,7 @@ public sealed partial class Analytics
         return pairs;
     }
 
-    private sealed record AddressIndex(long Stamp,
+    private sealed record AddressIndex((long, int) Stamp,
         List<(long Id, string Text, byte[] Key)> ByKey, List<(long Id, string Text, byte[] Key)> ByText,
         Dictionary<string, List<long>> Exact);
 
@@ -240,13 +240,13 @@ public sealed partial class Analytics
 
     // Every stored address, sorted by sort key and by text, and by exact
     // text. Kept between calls (the screen asks once per entry for "new"
-    // marks) until an import adds addresses: rows in ips are only ever
-    // added, so the largest id tells.
+    // marks) until an import adds addresses, which the largest id tells, or
+    // a site is removed (others can get the same ids later).
     private (List<(long Id, string Text, byte[] Key)>, List<(long Id, string Text, byte[] Key)>, Dictionary<string, List<long>>) Addresses()
     {
-        long stamp;
+        (long, int) stamp;
         using (var cmd = _store.Cmd("SELECT COALESCE(MAX(id), 0) * 4294967296 + COUNT(*) FROM ips"))
-            stamp = (long)cmd.ExecuteScalar()!;
+            stamp = ((long)cmd.ExecuteScalar()!, _store.TextsRemoved);
         if (_addresses is not { } index || index.Stamp != stamp)
         {
             var ips = new List<(long Id, string Text, byte[] Key)>();
