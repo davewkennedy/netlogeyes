@@ -12,7 +12,7 @@ using NetLogEyes.App.ViewModels;
 namespace NetLogEyes.App.Controls;
 
 /// <summary>
-/// Country flags, in the raw log only (REQUIREMENTS 6.7.14): a small flag
+/// Country flags, in the raw log only (REQUIREMENTS 6.7.14-16): a small flag
 /// before a country's code in the Country column and in an opened line's
 /// Country. Every other list, the exports and copied text stay text.
 ///

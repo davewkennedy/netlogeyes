@@ -4,6 +4,90 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Country flags in the raw log (Hank's helper, David's ask)     DONE 2026-12-17
+-----------------------------------------------------------------------------
+
+[new]  Raw log: a small flag before each country's code in the Country
+       column ("[flag] US"), and in an opened line's Country, between
+       the word and "US (United States)" (REQUIREMENTS 6.7.14 to
+       6.7.16). LAN, no country and a code with no flag show the code
+       alone, in line with the others. The column stays 76 wide. A
+       click on the flag opens the line, a right-click offers Show only
+       and Hide, and its tooltip names the country, as before. An
+       address's lines on IP Addresses are the raw log too, so they have
+       flags. Every other screen, the CSV and PDF exports and copied
+       text keep the code alone.
+[new]  The flags are flag-icons 7.9.0 by Panayiotis Lipiridis (MIT):
+       one for each code DB-IP gives (the 249 ISO 3166-1 codes,
+       Kosovo's XK and the EU's), 251 in all; AP (Asia/Pacific) has
+       none. Each is a 32 x 24 PNG drawn at 16 x 12, so it stays sharp
+       at 100% and 200%: 101,897 bytes for all of them (406 each on
+       average, 2,026 at most). In src/NetLogEyes.App/Assets/flags with
+       their licence; credited in About, NOTICES.txt and the README.
+[new]  A thin line over a flag's edge, light on the dark theme and dark
+       on the light one, so a white flag (Japan's) or a dark one shows
+       where it ends.
+[note] Speed: a Country cell is still one control (the flag is drawn in
+       its left padding), and a flag is decoded the first time its code
+       is drawn, then kept (3 KB each). Timed headless (1360 x 900,
+       Release) on 1,058,842 generated lines, main's build and this one
+       taking turns, five runs each (Load more: nine each). Before ->
+       after, the medians of the runs:
+       - opening the raw log again 331 to 399 ms -> 341 to 373 ms (the
+         first time 597 to 704 ms -> 623 to 749 ms);
+       - with 1,000 or 1,000,000 lines, a wheel step 49 to 88 ms -> 54
+         to 91 ms, a jump (to the middle, the end and so on) 121 to 169
+         ms -> 124 to 186 ms, a 1-pixel repaint 11 to 15 ms both;
+       - Load more 500,000: 4.2 to 5.2 s both (and one 8.0 s run of
+         main's build); the screen's longest wait meanwhile 43 to 146 ms
+         -> 46 to 138 ms, a typical turn 14 to 24 ms -> 16 to 18 ms;
+       - memory with 1,000,000 lines 398 to 400 MB -> 399 to 401 MB
+         (managed), 7 flags decoded.
+       No difference beyond what runs of the same build differ by.
+[note] Tests: 6 new Core tests (862 in all): every code DB-IP gives
+       has a flag file or is on the no-flag list (AP, with why), a made-up
+       country file's codes find their flags, the folder holds a 32 x 24
+       PNG per code and the licence and nothing else, and the credits.
+       Shots: 17 new checks (shots 85 to 89): the Country cells' own
+       template, where the flag sits (before the code, centred, the
+       codes in line with LAN's and empty ones), the column's width and
+       a double-click fit, flags decoded as drawn, the pixels against
+       the files in both themes and at 200%, all 251 files, the About
+       credit, the tooltip, right-click and click on the flag, an
+       opened line with and without a flag, scrolled lines, IP
+       Addresses' lines, and no flags on the other screens. Full run:
+       473 checks, all pass. (In the run before it, the existing
+       edge double-click fit check read as two clicks three times
+       running, a stall on a busy machine; the next run passed it first
+       time.)
+[note] Shots' pointer checks: a DispatcherTimer can't be counted on to
+       tick in Shots' loop (a tooltip's 200 ms show delay ended within
+       2 s in 2 runs of 12), so the flag's tooltip check sets the cell's
+       delay to 0 and puts it back after.
+Judgement calls (for David):
+- The code stays after the flag ("[flag] US"): a flag alone is hard to
+  tell apart (Chad's and Romania's are almost the same), and sorting,
+  filters and copies still go by the code. The name is in the tooltip,
+  as before.
+- AP (Asia/Pacific) gets no flag: it's a registry's region, not a
+  country. LAN, no country and any code without a flag keep the flag's
+  room empty, so the codes line up.
+- An address's lines on IP Addresses have flags too: they're the raw
+  log, shown for one address. The IP Addresses list, Bots, the visitors
+  list, the recent visitors picker, the exports and copies don't.
+- One set of flags, 32 x 24, drawn at 16 x 12: sharp at 100% and 200%
+  (at 150%, scaled down smoothly). PNGs rather than the SVGs: the app
+  has no SVG drawing, and the PNGs are a sixteenth of the size (101,897
+  bytes against 1,666,049 for the same 251 SVGs).
+- The edge line: 35% white on the dark theme, 25% black on the light
+  one, one screen pixel wide. Without it Japan's white flag would have
+  no edge on the light theme's white lines, and the dark blue ones
+  (Australia's, New Zealand's) would melt into the dark theme.
+- REQUIREMENTS 6.7.14 to 6.7.16 are new, with your "Only on the raw
+  log."; change the wording if you'd put it otherwise.
+- The screenshots in docs/ aren't redone (as with Country and Load
+  more); Shots 85 to 89 show the flags.
+
 Load more (Hank, David's ask)                                 DONE 2026-12-17
 -----------------------------------------------------------------------------
 

@@ -123,9 +123,11 @@ Session       One run of the application, from start to close.
        query (10.10), like the other columns.
 6.7.14 The raw log shall show a small flag before each country's code,
        in the Country column and in an opened line (an address's lines
-       on IP Addresses are the raw log too); LAN and no country shall
-       have none. Other screens, exports and copies shall keep the code
-       alone. (Added 2026-12-17 by David: "Only on the raw log.")
+       on IP Addresses are the raw log too). (Added 2026-12-17 by David:
+       "Only on the raw log.")
+6.7.15 LAN, and an address with no country, shall show no flag.
+6.7.16 Other screens, exports and copied text shall show the code with
+       no flag.
 
 7. Bot detection
 ----------------

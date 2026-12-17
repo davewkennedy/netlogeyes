@@ -5,7 +5,7 @@ using NetLogEyes.Core.Testing;
 
 namespace NetLogEyes.Core.Tests;
 
-// Country flags in the raw log (REQUIREMENTS 6.7.14): a 32 x 24 PNG per
+// Country flags in the raw log (REQUIREMENTS 6.7.14-16): a 32 x 24 PNG per
 // code in the app's Assets/flags folder, from flag-icons (MIT). The codes a
 // country file gives are ISO 3166-1 two-letter codes and DB-IP's own few
 // (CountryTable keeps them as they are, with ZZ as no country and LAN for
