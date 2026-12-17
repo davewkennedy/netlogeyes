@@ -300,6 +300,10 @@ the merge-on-import review.)
         user asks for it in Settings, and shall send no log data.
 10.13.8 When the signatures change, lines already imported shall be
         matched again.
+10.13.9 A CVE shall show its severity by colour, in the columns and the
+        expanded line alike: Critical and High bold in the error colour,
+        Medium bold in the warning colour, Low and Info plain (added
+        2026-12-16 by David).
 
 11. Display
 -----------

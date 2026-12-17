@@ -1142,9 +1142,11 @@ void TableColumnChecks()
 }
 
 // ------------------------------------------------------- CVE columns
-// Two well-known probes are added to a generated log, as a scanner would
+// Four well-known probes are added to a generated log, as a scanner would
 // leave them: the raw log names their CVEs, and the column, the expanded
-// line, a query and the Settings refresh work.
+// line, a query and the Settings refresh work. Their colours follow the
+// severity (10.13.9; David, 2026-12-16), as drawn, in both themes, and
+// readable on the row's red tint.
 void CveChecks()
 {
     vm.ClearAllFilters();
@@ -1153,10 +1155,10 @@ void CveChecks()
     var log = Directory.GetFiles(source.Path, "*.log").OrderBy(f => f).Last();
     var old = File.ReadAllLines(log);
     var names = old.Last(l => l.StartsWith("#Fields:")).Split(' ')[1..];
-    string Probe(string method, string page)
+    string Probe(string method, string page, string query = "-")
     {
         var f = old.Last(l => !l.StartsWith('#')).Split(' ');
-        foreach (var (name, value) in new[] { ("cs-method", method), ("cs-uri-stem", page), ("cs-uri-query", "-"), ("sc-status", "404"),
+        foreach (var (name, value) in new[] { ("cs-method", method), ("cs-uri-stem", page), ("cs-uri-query", query), ("sc-status", "404"),
                      ("c-ip", "198.51.100.77"), ("cs(User-Agent)", "Mozilla/5.0+zgrab/0.x") })
             if (Array.IndexOf(names, name) is var i and >= 0) f[i] = value;
         return string.Join(' ', f);
@@ -1165,6 +1167,8 @@ void CveChecks()
     {
         Probe("POST", "/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php"),
         Probe("GET", "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd"),
+        Probe("GET", "/wp-content/plugins/wp-easycart/inc/admin/phpinfo.php"),   // CVE-2014-4942, Medium
+        Probe("GET", "/login/", "next=https://interact.sh"),                     // CVE-2024-53995, Low
     });
     data.RunAsync(d => d.Store.Import(source.Id)).GetAwaiter().GetResult();
     Page(() => vm.ShowRawLogCommand.Execute(null));
@@ -1173,16 +1177,21 @@ void CveChecks()
     var rows = vm.RawLog.Rows.ToList();
     Check(rows.Count >= 2 && rows.Any(r => r.Row.Cve.Contains("CVE-2017-9841")) && rows.Any(r => r.Row.Cve.Contains("CVE-2021-41773")),
         "cve != '' shows the probes, each with its CVE: " + string.Join(" | ", rows.Take(4).Select(r => r.Row.Cve)));
-    var cell = rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Column.Column == RawColumn.Cve);
+    var cell = rows.Where(r => CveColour.High(r.Row.CveSeverity)).SelectMany(r => r.Cells).FirstOrDefault(c => c.Column.Column == RawColumn.Cve);
     Check(cell is { Cve: true, Text.Length: > 0 } && cell.Column.HeaderTip.Contains("not that it worked"),
         $"the CVE column is on by default, in the error colour, and says what it doesn't mean: {cell?.Text} / {cell?.Column.HeaderTip}");
     if (cell is null) return;
+    CveColourChecks(rows);
     var text = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.DataContext is RawCellVM c && c.Row == cell.Row && c.Column.Column == RawColumn.Page);
     if (text is not null) ClickOn(text);
     WaitFor(() => cell.Row.Detail is not null);
     Check(cell.Row.Detail is { HasCves: true } d1 && d1.Cves.All(c => c.Name.Length > 0 && c.Severity.Length > 0),
         "the expanded line names what matched: " + string.Join(" | ", cell.Row.Detail?.Cves.Select(c => $"{c.Cve} {c.Severity} {c.Name}") ?? Array.Empty<string>()));
     Shot("68-raw-log-cve");
+    vm.IsLight = true;
+    Shot("68b-raw-log-cve-light");
+    vm.IsLight = false;
+    Pump(ms: 300);
     vm.ClearAllFilters();
 
     // Settings: a failed download says so and keeps what there is. The
@@ -1199,6 +1208,95 @@ void CveChecks()
     Shot("69-settings-cve");
     vm.Settings.MakeHttp = realHttp;
     vm.Settings.CveStatus = null;
+}
+
+// The CVE cells and the expanded line, by severity, as drawn: Critical
+// and High red, Medium amber, both bold; Low plain. The row's tint stays.
+void CveColourChecks(List<RawRowVM> rows)
+{
+    win.MouseMove(new Point(1, 1));   // no row under the pointer: its hover colour would hide the tint
+    Pump(ms: 300);
+    RawRowVM? Row(string sev) => rows.FirstOrDefault(r => r.Row.CveSeverity == sev);
+    var (critical, medium, low) = (Row("Critical"), Row("Medium"), Row("Low"));
+    Check(critical is not null && medium is not null && low is not null,
+        "a Critical, a Medium and a Low probe are listed: " + string.Join(" | ", rows.Select(r => $"{r.Row.Cve} {r.Row.CveSeverity}")));
+    if (critical is null || medium is null || low is null) return;
+    TextBlock? CveText(RawRowVM r) => win.GetVisualDescendants().OfType<TextBlock>()
+        .FirstOrDefault(t => t.DataContext is RawCellVM c && c.Row == r && c.Column.Column == RawColumn.Cve);
+    Avalonia.Media.Color Res(Control c, string key) =>
+        c.TryFindResource(key, c.ActualThemeVariant, out var v) && v is Avalonia.Media.ISolidColorBrush b ? b.Color : default;
+    Avalonia.Media.Color Fg(Avalonia.Media.IBrush? b) => b is Avalonia.Media.ISolidColorBrush s ? s.Color : default;
+    // What sits behind a control: its own and its ancestors' backgrounds,
+    // blended down to the first opaque one.
+    Avalonia.Media.Color Behind(Visual v)
+    {
+        var layers = new List<Avalonia.Media.Color>();
+        for (var x = v; x is not null && (layers.Count == 0 || layers[^1].A < 255); x = x.GetVisualParent())
+            if ((x switch
+                {
+                    Border b => b.Background,
+                    Avalonia.Controls.Panel p => p.Background,
+                    Avalonia.Controls.Presenters.ContentPresenter cp => cp.Background,
+                    Avalonia.Controls.Primitives.TemplatedControl t => t.Background,
+                    _ => null,
+                }) is Avalonia.Media.ISolidColorBrush { Color.A: > 0, Opacity: > 0 } s)
+                layers.Add(Avalonia.Media.Color.FromArgb((byte)Math.Round(s.Color.A * s.Opacity), s.Color.R, s.Color.G, s.Color.B));
+        double r = 0, g = 0, bl = 0;
+        for (int i = layers.Count - 1; i >= 0; i--)
+        {
+            var c = layers[i];
+            double a = c.A / 255.0;
+            (r, g, bl) = (c.R * a + r * (1 - a), c.G * a + g * (1 - a), c.B * a + bl * (1 - a));
+        }
+        return Avalonia.Media.Color.FromRgb((byte)Math.Round(r), (byte)Math.Round(g), (byte)Math.Round(bl));
+    }
+    // WCAG 2 contrast ratio: 4.5 or more is readable at this size.
+    double Contrast(Avalonia.Media.Color a, Avalonia.Media.Color b)
+    {
+        static double Lum(Avalonia.Media.Color c)
+        {
+            static double L(byte v) { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); }
+            return 0.2126 * L(c.R) + 0.7152 * L(c.G) + 0.0722 * L(c.B);
+        }
+        double la = Lum(a), lb = Lum(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+    foreach (var light in new[] { false, true })
+    {
+        vm.IsLight = light;
+        Pump(ms: 400);
+        string theme = light ? "light" : "dark";
+        var (tc, tm, tl) = (CveText(critical), CveText(medium), CveText(low));
+        if (tc is null || tm is null || tl is null) { Check(false, $"CVE colours ({theme}): the cells are on screen"); continue; }
+        var (err, warn, text) = (Res(tm, "ErrBrush"), Res(tm, "WarnFgBrush"), Res(tm, "TextBrush"));
+        var mc = (RawCellVM)tm.DataContext!;
+        Check(Fg(tc.Foreground) == err && tc.FontWeight == Avalonia.Media.FontWeight.Bold
+              && mc is { CveMedium: true, Cve: false } && Fg(tm.Foreground) == warn && tm.FontWeight == Avalonia.Media.FontWeight.Bold
+              && Fg(tl.Foreground) != err && Fg(tl.Foreground) != warn && tl.FontWeight == Avalonia.Media.FontWeight.Normal,
+            $"CVE cells ({theme}): Critical {Fg(tc.Foreground)} {tc.FontWeight}, Medium {Fg(tm.Foreground)} {tm.FontWeight} (amber {warn}), "
+            + $"Low {Fg(tl.Foreground)} {tl.FontWeight}");
+        var row = tm.GetVisualAncestors().OfType<Border>().FirstOrDefault(b => b.Classes.Contains("rawrow"));
+        var back = Behind(tm);
+        double cm = Contrast(Fg(tm.Foreground), back), cc = Contrast(Fg(tc.Foreground), Behind(tc));
+        Check(row?.Classes.Contains("threat") == true && back != Res(tm, "PanelBrush") && back != Res(tm, "BgBrush") && cm >= 4.5,
+            $"Medium on the tinted row ({theme}): {Fg(tm.Foreground)} on {back}, contrast {cm:N2}:1 (Critical's red {cc:N2}:1)");
+        // The expanded line: the CVE in its colour, Low plain.
+        foreach (var (r, want, bold) in new[] { (critical, err, true), (medium, warn, true), (low, text, false) })
+        {
+            if (!r.IsExpanded) Pump(vm.RawLog.ToggleAsync(r), 300);
+            Pump(ms: 300);
+            var run = win.GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.DataContext is CveItem item && r.Detail?.Cves.Contains(item) == true)
+                .SelectMany(t => t.Inlines?.OfType<Avalonia.Controls.Documents.Run>() ?? Enumerable.Empty<Avalonia.Controls.Documents.Run>())
+                .FirstOrDefault(x => x.Text?.StartsWith("CVE-") == true);
+            Check(run is not null && Fg(run.Foreground) == want
+                  && run.FontWeight == (bold ? Avalonia.Media.FontWeight.Bold : Avalonia.Media.FontWeight.Normal),
+                $"expanded {r.Row.CveSeverity} line ({theme}): \"Looks like a probe for {run?.Text}\" in {Fg(run?.Foreground)} {run?.FontWeight}, wanted {want}");
+            Pump(vm.RawLog.ToggleAsync(r), 300);
+        }
+    }
+    vm.IsLight = false;
+    Pump(ms: 300);
 }
 
 // ------------------------------------------------------- type column

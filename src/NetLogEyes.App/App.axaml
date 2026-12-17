@@ -185,7 +185,11 @@
     <Style Selector="Grid:pointerover > Thumb.tablegrip"><Setter Property="Opacity" Value="1"/></Style>
     <Style Selector="Thumb.tablegrip /template/ Border.gripline"><Setter Property="Background" Value="{DynamicResource MutedBrush}"/></Style>
     <Style Selector="Thumb.tablegrip:pointerover /template/ Border.gripline"><Setter Property="Background" Value="{DynamicResource AccBrush}"/><Setter Property="Width" Value="2"/></Style>
+    <!-- A CVE by its severity (CveColour): Critical and High red, Medium amber; also the expanded line's Run. -->
     <Style Selector="TextBlock.cve"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.cvemedium"><Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="Run.cve"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="Run.cvemedium"><Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
     <Style Selector="TextBlock.threat"><Setter Property="Foreground" Value="{DynamicResource ErrBrush}"/><Setter Property="FontWeight" Value="Bold"/></Style>
 
     <!-- Labels as text and as pills. -->

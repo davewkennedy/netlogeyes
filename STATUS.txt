@@ -4,6 +4,19 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Medium CVEs in amber (Hank, David's call)                     DONE 2026-12-16
+-----------------------------------------------------------------------------
+
+[fix]  A Medium CVE showed in plain white on its red-tinted row: only
+       Critical and High were coloured. Medium is now bold amber (the
+       warning colour) in the CVE and severity cells and in the expanded
+       line, which had shown every CVE in red whatever its severity.
+       Critical and High stay bold red, Low and Info plain, and the row's
+       tint is unchanged (REQUIREMENTS 10.13.9).
+[note] Amber on the tinted row: 10.1:1 in the dark theme, 4.95:1 in
+       the light one (WCAG asks at least 4.5:1; the red is 5.7:1 and
+       4.6:1). A Shots check measures it as drawn, in both themes.
+
 About screen and date versions (Hank, David's call)          DONE 2026-12-14
 -----------------------------------------------------------------------------
 

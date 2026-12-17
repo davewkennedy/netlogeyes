@@ -124,8 +124,11 @@ public sealed class RawCellVM
     public bool S5 => Column.Column == RawColumn.Status && Status >= 500;
     /// <summary>The Threat cell of a flagged line: shown in the error colour.</summary>
     public bool Threat => Column.Column == RawColumn.Threat && Row.Row.Threat.Length > 0;
-    /// <summary>The CVE and severity cells of a line that matches one: bold, in the error colour when it's Critical or High.</summary>
-    public bool Cve => Column.Column is RawColumn.Cve or RawColumn.CveSeverity && Row.Row.CveSeverity is "Critical" or "High";
+    private bool IsCve => Column.Column is RawColumn.Cve or RawColumn.CveSeverity;
+    /// <summary>The CVE and severity cells of a line whose worst match is Critical or High: bold, in the error colour (CveColour).</summary>
+    public bool Cve => IsCve && CveColour.High(Row.Row.CveSeverity);
+    /// <summary>The same cells when the worst match is Medium: bold, in the warning colour.</summary>
+    public bool CveMedium => IsCve && CveColour.Medium(Row.Row.CveSeverity);
     private bool IsLabel => Column.Column == RawColumn.Label;
     public bool LUnsure => IsLabel && Row.Row.Label == VisitorLabel.Unsure;
     public bool LLikely => IsLabel && Row.Row.Label == VisitorLabel.LikelyBot;
@@ -198,7 +201,25 @@ public sealed class RawDetailVM
 }
 
 /// <summary>One matched signature in the expanded line: "CVE-2021-41773", "Critical", what it is.</summary>
-public sealed record CveItem(string Cve, string Severity, string Name);
+public sealed record CveItem(string Cve, string Severity, string Name)
+{
+    /// <summary>Its CVE in the error colour, as in the CVE column.</summary>
+    public bool High => CveColour.High(Severity);
+    /// <summary>Its CVE in the warning colour.</summary>
+    public bool Medium => CveColour.Medium(Severity);
+}
+
+/// <summary>
+/// How a CVE shows by its severity, everywhere it is shown (REQUIREMENTS
+/// 10.13.9; David, 2026-12-16): Critical and High bold in the error colour,
+/// Medium bold in the warning colour, Low, Info and Unknown plain. The
+/// row's red tint doesn't depend on it.
+/// </summary>
+public static class CveColour
+{
+    public static bool High(string severity) => severity is "Critical" or "High";
+    public static bool Medium(string severity) => severity is "Medium";
+}
 
 /// <summary>Column names, headings, widths and the defaults (REQUIREMENTS 10.5).</summary>
 public static class RawColumns
