@@ -507,8 +507,9 @@ see them together, and a Site column in the raw log.)
 16.6  With more than one site shown, the site box at the top shall say
       how many, and name them in its tooltip.
 16.7  The raw log shall have a Site column, shown when more than one
-      site is shown. It shall sort, list its values and take a query
-      (10.10) like the other columns.
+      site is shown. It shall sort and take a query (10.10) like the
+      other columns; its heading's menu shall say how to see fewer
+      sites (16.3, 16.5) rather than list them.
 16.8  The sites shown shall be remembered between sessions, and Back and
       Forward (11.10) shall bring back the sites a view showed.
 16.9  A visitor belongs to one site (7): with sites shown together, one

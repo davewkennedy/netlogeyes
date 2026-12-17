@@ -39,6 +39,7 @@ public sealed partial class MainViewModel : ObservableObject
         Errors = new ErrorsViewModel(this, data);
         Bots = new BotsViewModel(this, data);
         Attacks = new AttacksViewModel(this, data);
+        SitesScreen = new SitesViewModel(this, data);
         Flags = new FlagsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         IpAddresses = new IpAddressesViewModel(this, data, settings);
@@ -56,6 +57,8 @@ public sealed partial class MainViewModel : ObservableObject
     public BotsViewModel Bots { get; }
     /// <summary>The Attacks screen (REQUIREMENTS 15).</summary>
     public AttacksViewModel Attacks { get; }
+    /// <summary>The Sites screen (REQUIREMENTS 16).</summary>
+    public SitesViewModel SitesScreen { get; }
     /// <summary>The labels the user gave visitors, for every site (REQUIREMENTS 7.8).</summary>
     public FlagsViewModel Flags { get; }
     public RawLogViewModel RawLog { get; }
@@ -80,13 +83,13 @@ public sealed partial class MainViewModel : ObservableObject
     // ---------------------------------------------------------------- pages
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", ErrorsPage = "Errors",
-        BotsPage = "Bots", AttacksPage = "Attacks", IpAddressesPage = "IP Addresses",
+        BotsPage = "Bots", AttacksPage = "Attacks", SitesPage = "Sites", IpAddressesPage = "IP Addresses",
         RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters", AboutPage = "About";
     private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, AttacksPage, IpAddressesPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsAttacks), nameof(IsIpAddresses), nameof(IsRawLog),
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsAttacks), nameof(IsSites), nameof(IsIpAddresses), nameof(IsRawLog),
         nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsAbout), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
@@ -97,6 +100,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsErrors => Page == ErrorsPage;
     public bool IsBots => Page == BotsPage;
     public bool IsAttacks => Page == AttacksPage;
+    public bool IsSites => Page == SitesPage;
     public bool IsIpAddresses => Page == IpAddressesPage;
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
@@ -104,7 +108,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsFilters => Page == FiltersPage;
     public bool IsAbout => Page == AboutPage;
     /// <summary>Pages that share the top bar and filter chips.</summary>
-    public bool IsDataPage => !IsSources && !IsSettings && !IsFilters && !IsAbout;
+    public bool IsDataPage => !IsSources && !IsSites && !IsSettings && !IsFilters && !IsAbout;
 
     [RelayCommand] private void ShowOverview() => Page = OverviewPage;
     [RelayCommand] private void ShowAudience() => Page = AudiencePage;
@@ -112,6 +116,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowErrors() => Page = ErrorsPage;
     [RelayCommand] private void ShowBots() => Page = BotsPage;
     [RelayCommand] private void ShowAttacks() => Page = AttacksPage;
+    [RelayCommand] private void ShowSites() => Page = SitesPage;
     [RelayCommand] private void ShowIpAddresses() => Page = IpAddressesPage;
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
@@ -124,6 +129,7 @@ public sealed partial class MainViewModel : ObservableObject
         // Screens refresh when shown; ones changed while hidden catch up now.
         if (!_starting && _stale.Remove(value)) _ = RefreshPageAsync(value, _refreshVersion, keepPlace: _keepPlace.Remove(value));
         if (value == SourcesPage) foreach (var r in SourceRows) r.Tick();
+        if (value == SitesPage) _ = SitesScreen.RefreshAsync();
         if (value == FiltersPage) FiltersScreen?.Shown();
         NoteView();
     }
@@ -266,6 +272,11 @@ public sealed partial class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(SiteWatermark));
         OnPropertyChanged(nameof(SiteHint));
         _settings.Site = value?.Name;
+        // Picked in a site box, it is shown alone (16.5); a tick, a removal
+        // or Back that makes it the current site keeps the others.
+        if (!_keepShown) _alsoShown.Clear();
+        else if (value is not null) _alsoShown.Remove(value.Name);
+        NoteShown();
         if (!_starting) SiteProfile(value?.Name);
         _ = LoadSourcesAsync();
         _ = Traps.LoadAsync(value);
@@ -770,7 +781,8 @@ public sealed partial class MainViewModel : ObservableObject
         RecentText = "Loading...";
         try
         {
-            var list = await _data.RunAsync(d => d.Analytics.RecentAddresses(site.Id, 15));
+            var ids = ShownSiteIds;
+            var list = await _data.RunAsync(d => d.Analytics.RecentAddresses(ids, 15));
             var now = DateTime.UtcNow;
             // Addresses an Exclude (or another Hide filter that's on) already
             // covers say "hidden", so they aren't excluded twice.
@@ -891,6 +903,8 @@ public sealed partial class MainViewModel : ObservableObject
                     SourceRows.Add(row);
                 }
             }
+            // Lines came in or folders changed: the Sites screen's numbers too, if it is up.
+            if (IsSites) _ = SitesScreen.RefreshAsync();
         });
     }
 
@@ -974,10 +988,14 @@ public sealed partial class MainViewModel : ObservableObject
         return found;
     }
 
+    /// <summary>Import new lines: the folders on Log sources, then those of the other sites shown (16.11).</summary>
     [RelayCommand]
     private async Task ImportAllAsync()
     {
-        foreach (var s in LogSources.ToList()) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(s.Id); }
+        var others = ShownSites.Skip(1).Select(s => s.Id).ToList();
+        var more = others.Count == 0 ? new List<SourceInfo>()
+            : await _data.RunAsync(d => others.SelectMany(id => d.Store.Sources(id)).ToList());
+        foreach (var s in LogSources.ToList().Concat(more)) { if (_shutdown.IsCancellationRequested) break; await ImportAsync(s.Id); }
         await CheckWatchAlertsAsync();
     }
 
@@ -985,7 +1003,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CheckWatchAlertsAsync(bool automatic = false)
     {
         if (_shutdown.IsCancellationRequested) return;
-        try { await IpAddresses.CheckAlertsAsync(SelectedSite, automatic); }
+        try { await IpAddresses.CheckAlertsAsync(SelectedSite, ShownSiteIds, automatic); }
         catch (Exception e) when (e is IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
         {
             // An alert is a convenience: the IP Addresses screen still shows what is new.
@@ -1058,12 +1076,31 @@ public sealed partial class MainViewModel : ObservableObject
         Refresh();
     }
 
+    /// <summary>
+    /// Reads the sites again and makes <paramref name="select"/> the current
+    /// one. One already shown keeps the others shown with it (a folder
+    /// added, the start); one that wasn't is shown alone (16.5).
+    /// </summary>
     private async Task ReloadSitesAsync(string? select)
     {
         var sites = await _data.RunAsync(d => d.Store.Sites());
-        Sites.Clear();
-        foreach (var s in sites) Sites.Add(s);
-        SelectedSite = Sites.FirstOrDefault(s => s.Name == select) ?? Sites.FirstOrDefault();
+        bool keep = _starting || select is null || select == SelectedSite?.Name || _alsoShown.Contains(select);
+        _keepShown = true;
+        try
+        {
+            Sites.Clear();
+            foreach (var s in sites) Sites.Add(s);
+            var next = Sites.FirstOrDefault(s => s.Name == select) ?? Sites.FirstOrDefault();
+            if (!keep) _alsoShown.Clear();
+            _alsoShown.RemoveAll(n => n == next?.Name || Sites.All(s => s.Name != n));
+            SelectedSite = next;
+        }
+        finally
+        {
+            _keepShown = false;
+        }
+        NoteShown();
+        _ = SitesScreen.RefreshAsync();
     }
 
     // ------------------------------------------------------------ startup
@@ -1072,6 +1109,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         LoadFilterFile();
         RawLog.FiltersChanged();
+        _alsoShown.AddRange((_settings.SitesAlso ?? new List<string>()).Distinct());
         await ReloadSitesAsync(_settings.Site);
         await Flags.StartAsync();
         _starting = false;
@@ -1087,8 +1125,8 @@ public sealed partial class MainViewModel : ObservableObject
         if (_shutdown.IsCancellationRequested) return;
         // Importing ends with the watch alerts; with nothing to import, data
         // added since the last session (the command line, say) still counts.
-        if (LogSources.Count > 0) await ImportAllAsync();
-        else await CheckWatchAlertsAsync();
+        // (With nothing to import, ImportAllAsync only does the alerts.)
+        await ImportAllAsync();
         // Then the folders with automatic import on are watched (5.8.2).
         if (!_shutdown.IsCancellationRequested) await StartWatchersAsync();
     }
@@ -1195,6 +1233,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The scope every screen queries with, captured now (UI thread). Null = no site.</summary>
     public ScopeInputs? CaptureScope() => SelectedSite is { } site
         ? new ScopeInputs(site, Filters.Select(c => c.Filter.Clone()).ToList(), Zone, SelectedRange.Days, Group)
+        {
+            SiteIds = SeveralSites ? ShownSiteIds : Array.Empty<long>(),
+        }
         : null;
 
     /// <summary>Recalculates the screen on show; the others when they are next shown (REQUIREMENTS 8.5).</summary>
@@ -1236,13 +1277,14 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>For the screenshot tool: refreshes the current page and waits for it.</summary>
     public Task RefreshNowAsync()
     {
+        if (Page == SitesPage) return SitesScreen.RefreshAsync();
         _stale.Remove(Page);
         return RefreshPageAsync(Page, ++_refreshVersion);
     }
 
     private async Task RefreshPageAsync(string page, int version, bool keepPlace = false)
     {
-        if (page is SourcesPage or SettingsPage or FiltersPage or AboutPage) return;
+        if (page is SourcesPage or SitesPage or SettingsPage or FiltersPage or AboutPage) return;
         var inputs = CaptureScope();
         if (inputs is null) { HasData = false; return; }
         Status = "Working...";

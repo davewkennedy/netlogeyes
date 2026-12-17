@@ -4,6 +4,45 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Sites screen (Hank, David's ask)                              DONE 2026-12-16
+-----------------------------------------------------------------------------
+
+[new]  A Sites screen after Attacks (REQUIREMENTS 16): each site with
+       its folders, lines, the dates its lines cover and its last
+       import. Add a site (its name, then its log folder) and Remove...
+       work as on Log sources, the question first.
+[new]  Tick sites to see them together: every screen then counts their
+       lines as if they were one site. One always stays ticked. The top
+       bar's site box says "2 sites" and names them in its tooltip;
+       picking a site there, or on Log sources, shows it alone again.
+       The sites shown are kept for next time, and Back and Forward
+       bring them back.
+[new]  A Site column in the raw log, after the time, shown only while
+       more than one site is shown (ticked in Columns... by default; an
+       older saved layout gets it once). It sorts, takes a query
+       (site = 'example.com') and goes into the CSV export; its
+       heading's menu points to the ticks instead of listing sites.
+[new]  The start-up import and Import new lines read every site shown,
+       and the IP Addresses alerts look at all of them.
+[note] Core: one site is queried with the same SQL as before; several
+       with site_id IN (...). Timings on a large real-world log
+       database, its busiest site alone against all of its sites
+       together: the newest 1,000 lines 0.001 s both; a count over all
+       time 0.26 s against 0.27 s; over 30 days 0.015 s against
+       0.016 s.
+[note] Tests: 9 new Core tests (838 in all). Shots: 17 new checks for
+       the Sites screen (shots 74 to 78), and the table column check now
+       expects thirteen tables. Full run: 420 checks, all pass.
+Judgement calls (for David):
+- The site picked in the site box stays the current one: its profile,
+  trap paths and Log sources folders are the ones in use. Unticking it
+  makes the next site shown the current one.
+- Visitors are counted per site: someone who visits two of the sites
+  counts twice. An address counts once.
+- Pages, referrers and the like add up by name across sites: "/" on two
+  sites is one row.
+- A site added from the Sites screen is shown alone, as from Log sources.
+
 Attacks screen (Hank, David's call)                           DONE 2026-12-16
 -----------------------------------------------------------------------------
 

@@ -420,11 +420,11 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         _settings.IpLastOpened = map;
     }
 
-    /// <summary>The entry's latest line over all time, on the site, becomes its watermark.</summary>
+    /// <summary>The entry's latest line over all time, on the sites shown (16.11), becomes its watermark.</summary>
     private async Task WatermarkAsync(IpEntry entry)
     {
         if (_main.SelectedSite is not { } site) return;
-        var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
+        var scope = new QueryScope { SiteId = site.Id, SiteIds = _main.ShownSiteIds, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
         try
         {
             var s = await _data.RunAsync(d => Panel.Try(() => d.Analytics.IpSummaries(scope, new[] { entry })));
@@ -769,9 +769,11 @@ public sealed partial class IpAddressesViewModel : ObservableObject
     /// <param name="automatic">An automatic import: entries dismissed this
     /// session stay quiet however busy they are, until opened. A click on
     /// Import still names them when they have lines past the dismissal.</param>
-    public async Task CheckAlertsAsync(SiteInfo? site, bool automatic = false)
+    public async Task CheckAlertsAsync(SiteInfo? site, IReadOnlyList<long> shown, bool automatic = false)
     {
         if (site is null) return;
+        // The sites shown, the current one among them (16.11).
+        var sites = shown.Count > 0 ? shown : new[] { site.Id };
         await Dispatcher.UIThread.InvokeAsync(EnsureLoaded);
         int round = await Dispatcher.UIThread.InvokeAsync(() => _alertRound);
         var opened = Fold(_settings.IpLastOpened);
@@ -788,9 +790,9 @@ public sealed partial class IpAddressesViewModel : ObservableObject
         // banner showed (Peggy's round 4 follow-up).
         var (back, seenUpTo) = await _data.RunAsync(d =>
         {
-            var b = watch.Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(site.Id, x.Entry, x.Since)) == true)
+            var b = watch.Where(x => Panel.TryValue(() => d.Analytics.IpActiveSince(sites, x.Entry, x.Since)) == true)
                 .Select(x => x.Entry).ToList();
-            var scope = new QueryScope { SiteId = site.Id, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
+            var scope = new QueryScope { SiteId = site.Id, SiteIds = sites, FromUtc = DateTime.MinValue, ToUtc = DateTime.MaxValue };
             var seen = b.Count == 0 ? null : Panel.Try(() => d.Analytics.IpSummaries(scope, b));
             return (b.Select(e => e.Address).ToList(),
                     (seen ?? new List<IpSummary>()).Where(s => s.LastSeenUtc is not null)

@@ -38,6 +38,8 @@
                   Command="{Binding ShowBotsCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsAttacks}" Content="Attacks"
                   Command="{Binding ShowAttacksCommand}"/>
+          <Button Classes="nav" Classes.on="{Binding IsSites}" Content="Sites"
+                  Command="{Binding ShowSitesCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsIpAddresses}" Content="IP Addresses"
                   Command="{Binding ShowIpAddressesCommand}"/>
           <Button Classes="nav" Classes.on="{Binding IsRawLog}" Content="Raw log"
@@ -78,7 +80,9 @@
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
           <TextBlock Classes="title" Text="{Binding Page}" VerticalAlignment="Center" MinWidth="96"/>
-          <ComboBox ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite}" MinWidth="180"
+          <!-- Several sites shown (16.6): the box says how many, and picking one shows it alone. -->
+          <ComboBox x:Name="TopSiteBox" ItemsSource="{Binding Sites}" SelectedItem="{Binding TopSite}" MinWidth="180"
+                    PlaceholderText="{Binding SitesShownText}" ToolTip.Tip="{Binding SitesShownTip}"
                     VerticalAlignment="Center">
             <ComboBox.ItemTemplate>
               <DataTemplate DataType="core:SiteInfo">
@@ -486,6 +490,11 @@
 
       </StackPanel>
     </ScrollViewer>
+
+    <!-- Sites: every site, and the ones the screens show (REQUIREMENTS 16) -->
+    <Panel Grid.Column="1" IsVisible="{Binding IsSites}">
+      <v:SitesView x:Name="SitesPage" DataContext="{Binding SitesScreen}"/>
+    </Panel>
 
     <!-- Filters: profiles and saved filters (REQUIREMENTS 9) -->
     <Panel Grid.Column="1" IsVisible="{Binding IsFilters}" Margin="24,18">

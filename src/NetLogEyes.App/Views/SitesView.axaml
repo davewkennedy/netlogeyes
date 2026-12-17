@@ -1,0 +1,80 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
+             x:Class="NetLogEyes.App.Views.SitesView"
+             x:DataType="vm:SitesViewModel">
+  <!-- Sites (REQUIREMENTS 16): every site, the ones shown ticked, and the site actions there already are. -->
+  <UserControl.Styles>
+    <Style Selector="TextBlock.problem"><Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/></Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel Margin="24,18" Spacing="14" MaxWidth="1100" HorizontalAlignment="Left">
+      <TextBlock Text="Sites" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
+      <TextBlock Classes="muted" TextWrapping="Wrap"
+                 Text="The sites NetLogEyes reads logs for. Tick the ones the other screens show: with more than one ticked, every screen counts them together, and the raw log says which site each line is from. Picking a site in the site box shows it alone again."/>
+
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" VerticalAlignment="Center" Text="{Binding SummaryText}"/>
+            <TextBlock Classes="h" Text="Your sites"/>
+          </DockPanel>
+          <c:ResizableTable x:Name="SiteTable" TableKey="sites.list" IsVisible="{Binding HasRows}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="64,*,70,110,220,150,100" Margin="8,0">
+                <TextBlock Classes="th" Text="Shown" ToolTip.Tip="{x:Static vm:SitesViewModel.ShownTip}"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Site"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Folders" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Lines" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Dates" Margin="16,0,0,0" ToolTip.Tip="The first and last line, all of them"/>
+                <TextBlock Grid.Column="5" Classes="th" Text="Last import"/>
+              </Grid>
+              <ItemsControl x:Name="SiteRows" ItemsSource="{Binding Rows}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:SiteRow">
+                    <Border Classes="row" Padding="8,4" CornerRadius="4">
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="64,*,70,110,220,150,100">
+                        <CheckBox x:Name="ShownBox" IsChecked="{Binding Shown}" IsEnabled="{Binding CanChange}"
+                                  VerticalAlignment="Center" ToolTip.Tip="{Binding ShownTip}"/>
+                        <TextBlock Grid.Column="1" Classes="td" FontWeight="SemiBold" Text="{Binding Name}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Name}"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding FoldersText}" HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" ToolTip.Tip="{Binding FoldersTip}"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding LinesText}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding DatesText}" Margin="16,0,0,0" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastImportText}" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding LastImportTip}"
+                                   Classes.problem="{Binding HasProblem}"/>
+                        <Button Grid.Column="6" Content="Remove..." HorizontalAlignment="Right" Padding="8,2"
+                                Command="{Binding RemoveCommand}"
+                                IsEnabled="{Binding !$parent[Window].((vm:MainViewModel)DataContext).Busy}"
+                                ToolTip.Tip="Remove this site and everything imported for it. The log files themselves are not touched."/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
+          <TextBlock Classes="muted" Text="{Binding SummaryText}" IsVisible="{Binding !HasRows}" Margin="0,6"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Adding a site is adding its first folder (5.6); a name that is there already gives that site another. -->
+      <Border Classes="panel">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="h" Text="Add a site"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox x:Name="NewSiteBox" Text="{Binding Main.NewSiteName}" Watermark="Its name, e.g. example.com" Width="220"
+                     ToolTip.Tip="A new site's name. An existing site's name adds the folder to that site."/>
+            <Button x:Name="AddSiteButton" Content="Choose its log folder..." Click="AddFolder_Click" IsEnabled="{Binding CanAdd}"/>
+            <ProgressBar IsIndeterminate="True" Width="120" IsVisible="{Binding Main.Busy}" VerticalAlignment="Center"/>
+          </StackPanel>
+          <TextBlock Classes="muted" Text="{Binding Main.ImportText}" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

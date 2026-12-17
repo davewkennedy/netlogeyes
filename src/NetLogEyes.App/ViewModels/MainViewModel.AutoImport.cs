@@ -188,7 +188,7 @@ public sealed partial class MainViewModel
                     AutoImports++;
                     if (r is not null && SourceRows.FirstOrDefault(x => x.Id == source.Id) is { } done) done.Failure = null;
                     await LoadSourcesAsync();
-                    if (r is { NewLines: > 0 } && SelectedSite?.Id == source.SiteId)
+                    if (r is { NewLines: > 0 } && ShownSites.Any(s => s.Id == source.SiteId))
                     {
                         RefreshKeepingPlace();
                         await CheckWatchAlertsAsync(automatic: true);

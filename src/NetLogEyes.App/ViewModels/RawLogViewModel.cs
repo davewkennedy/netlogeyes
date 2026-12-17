@@ -226,7 +226,8 @@ public static class RawColumns
 {
     public static readonly IReadOnlyList<RawColumn> Defaults = new[]
     {
-        RawColumn.Time, RawColumn.Ip, RawColumn.Method, RawColumn.Page, RawColumn.Query, RawColumn.Status,
+        // Site is only shown with several sites shown (16.7): next to the time.
+        RawColumn.Time, RawColumn.Site, RawColumn.Ip, RawColumn.Method, RawColumn.Page, RawColumn.Query, RawColumn.Status,
         RawColumn.TimeTaken, RawColumn.Referrer, RawColumn.Agent, RawColumn.Label,
         // On by default (David, 2026-12-11), at the right-hand end.
         RawColumn.Type,
@@ -239,9 +240,15 @@ public static class RawColumns
     /// <summary>
     /// Default columns that came after layouts could be saved: a saved
     /// layout gets each one on its right-hand end once, the first time it
-    /// is opened by a version that has it.
+    /// is opened by a version that has it (Site after Time, see After).
     /// </summary>
-    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat, RawColumn.Cve };
+    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat, RawColumn.Cve, RawColumn.Site };
+
+    /// <summary>The column a later one goes after in a saved layout that has it, rather than on the end.</summary>
+    public static RawColumn? After(RawColumn c) => c == RawColumn.Site ? RawColumn.Time : null;
+
+    /// <summary>A column shown only while more than one site is (16.7); ticked, it waits until then.</summary>
+    public static bool OnlyWithSeveralSites(RawColumn c) => c == RawColumn.Site;
 
     public static string Header(RawColumn c) => c switch
     {
@@ -280,6 +287,7 @@ public static class RawColumns
         RawColumn.Threat => "Threat (attack signals)",
         RawColumn.Cve => "CVE (known vulnerability)",
         RawColumn.CveSeverity => "CVE severity",
+        RawColumn.Site => "Site (when several are shown)",
         _ => c.ToString(),
     };
 
@@ -290,6 +298,7 @@ public static class RawColumns
         RawColumn.Threat => ThreatSignals.Explanation,
         RawColumn.Cve => CveMatcher.Explanation,
         RawColumn.CveSeverity => "The worst severity of the line's CVEs, as the Nuclei templates rate them.",
+        RawColumn.Site => "The site the line is from. Shown when more than one site is ticked on the Sites screen.",
         _ => null,
     };
 
@@ -317,6 +326,7 @@ public static class RawColumns
         RawColumn.Type => 80,
         RawColumn.Cve => 130,
         RawColumn.Threat => 150,   // room for "Cross-site scripting"
+        RawColumn.Site => 130,
         _ => 90,
     };
 
@@ -353,6 +363,7 @@ public static class RawColumns
         RawColumn.Threat => r.Threat,
         RawColumn.Cve => r.Cve,
         RawColumn.CveSeverity => r.CveSeverity,
+        RawColumn.Site => r.Site,
         _ => "",
     };
 
@@ -463,15 +474,25 @@ public sealed partial class RawLogViewModel : ObservableObject
         var late = RawColumns.AddedLater.Where(c => !offered.Contains(c.ToString())).ToList();
         if (saved.Count > 0)
             foreach (var c in late.Where(c => !saved.Any(s => !s.IsExtra && s.Column == c)))
-                saved.Add(new RawColumnVM(this, c) { IsVisible = true });
+            {
+                int after = RawColumns.After(c) is { } a ? saved.FindIndex(s => !s.IsExtra && s.Column == a) : -1;
+                saved.Insert(after >= 0 ? after + 1 : saved.Count, new RawColumnVM(this, c) { IsVisible = true });
+            }
         if (late.Count > 0)
         {
             _settings.RawColumnsOffered = offered.Concat(late.Select(c => c.ToString())).ToList();
             // Added to the saved list as it is: extra-field columns in it may
             // not be loaded yet (the site's fields come later).
             if (_settings.RawColumns is { Count: > 0 } list)
-                _settings.RawColumns = list.Concat(late.Select(c => c.ToString())
-                    .Where(k => !list.Any(x => RawColumnVM.ParseSaved(x).Key == k))).ToList();
+            {
+                var upgraded = list.ToList();
+                foreach (var c in late.Where(c => !upgraded.Any(x => RawColumnVM.ParseSaved(x).Key == c.ToString())))
+                {
+                    int after = RawColumns.After(c) is { } a ? upgraded.FindIndex(x => RawColumnVM.ParseSaved(x).Key == a.ToString()) : -1;
+                    upgraded.Insert(after >= 0 ? after + 1 : upgraded.Count, c.ToString());
+                }
+                _settings.RawColumns = upgraded;
+            }
         }
         if (saved.Count == 0) saved = RawColumns.Defaults.Select(c => new RawColumnVM(this, c) { IsVisible = true }).ToList();
         AllColumns.Clear();
@@ -489,37 +510,54 @@ public sealed partial class RawLogViewModel : ObservableObject
     private void SetExtraFields(IReadOnlyList<string> names)
     {
         if (names.SequenceEqual(_extraFields)) return;
-        // Keep what's on screen now (the saved list may not have been written yet).
-        _settings.RawColumns = Columns.Select(c => c.SavedKey).Concat(
+        // Keep what's ticked now (the saved list may not have been written yet).
+        var ticked = Ticked;
+        _settings.RawColumns = ticked.Select(c => c.SavedKey).Concat(
             (_settings.RawColumns ?? new List<string>()).Where(k => k.StartsWith("extra:", StringComparison.Ordinal)
-                && !Columns.Any(c => c.Key == RawColumnVM.ParseSaved(k).Key))).ToList();
+                && !ticked.Any(c => c.Key == RawColumnVM.ParseSaved(k).Key))).ToList();
         _extraFields = names;
         LoadColumns();
         FiltersChanged();
     }
 
+    /// <summary>The columns ticked in the chooser, in order: what is saved. Site among them waits for several sites.</summary>
+    private List<RawColumnVM> Ticked => AllColumns.Where(c => c.IsVisible).ToList();
+
+    /// <summary>More than one site is in the scope: a ticked Site column shows (16.7).</summary>
+    private bool _severalSites;
+
     /// <summary>A column was shown, hidden or moved (REQUIREMENTS 10.3, 10.4).</summary>
     public void ColumnsChanged(bool save = true)
     {
         if (_loadingColumns) return;
-        if (!AllColumns.Any(c => c.IsVisible))
+        if (!AllColumns.Any(c => c.IsVisible && Shows(c)))
         {
             // Keep at least one column so the table can't vanish.
             _loadingColumns = true;
-            AllColumns[0].IsVisible = true;
+            AllColumns.First(Shows).IsVisible = true;
             _loadingColumns = false;
         }
-        Columns = AllColumns.Where(c => c.IsVisible).ToList();
+        Columns = AllColumns.Where(c => c.IsVisible && Shows(c)).ToList();
         TableWidth = Columns.Sum(c => c.Width) + 8;
-        if (save) _settings.RawColumns = Columns.Select(c => c.SavedKey).ToList();
+        if (save) _settings.RawColumns = Ticked.Select(c => c.SavedKey).ToList();
         RebuildCells();
+    }
+
+    private bool Shows(RawColumnVM c) => c.IsExtra || !RawColumns.OnlyWithSeveralSites(c.Column) || _severalSites;
+
+    /// <summary>The scope covers one site or several: the Site column comes or goes (16.7).</summary>
+    private void SetSeveralSites(bool several)
+    {
+        if (several == _severalSites) return;
+        _severalSites = several;
+        ColumnsChanged(save: false);
     }
 
     /// <summary>A column was resized: the table and the saved setting follow (the cells bind to the column's width).</summary>
     public void WidthsChanged()
     {
         TableWidth = Columns.Sum(c => c.Width) + 8;
-        _settings.RawColumns = Columns.Select(c => c.SavedKey).ToList();
+        _settings.RawColumns = Ticked.Select(c => c.SavedKey).ToList();
     }
 
     public void Move(RawColumnVM column, int by)
@@ -579,7 +617,7 @@ public sealed partial class RawLogViewModel : ObservableObject
     [ObservableProperty] private bool _sortDescending = true;
     public bool IsSorted => !(SortBy == RawColumn.Time && SortDescending);
     public string SortText => IsSorted
-        ? $"Sorted by {RawColumns.Name(SortBy).ToLowerInvariant()}, {(SortDescending ? "descending" : "ascending")} (raw log only)"
+        ? $"Sorted by {(SortBy == RawColumn.Site ? "site" : RawColumns.Name(SortBy).ToLowerInvariant())}, {(SortDescending ? "descending" : "ascending")} (raw log only)"
         : "Newest first";
 
     /// <summary>Sorts the raw log only; shown, not saved (REQUIREMENTS 10.9.1, 10.9.9).</summary>
@@ -809,6 +847,17 @@ public sealed partial class RawLogViewModel : ObservableObject
     public async Task RefreshAsync(ScopeInfo info, bool resetPage, bool keepPlace = false)
     {
         _info = info;
+        // Back to one site, the Site column goes (16.7), and a sort on it
+        // with it: newest first again.
+        if (SortBy == RawColumn.Site && info.Scope.Sites.Count == 1)
+        {
+            SortBy = RawColumn.Time;
+            SortDescending = true;
+            foreach (var c in AllColumns) c.SortGlyph = !c.IsExtra && c.Column == RawColumn.Time ? "▼" : "";
+            OnPropertyChanged(nameof(IsSorted));
+            OnPropertyChanged(nameof(SortText));
+            resetPage = true;
+        }
         if (resetPage) Offset = 0;
         int version = ++_version;
         // Keeping the place (new lines came in, 5.8.5): the line the user
@@ -823,7 +872,7 @@ public sealed partial class RawLogViewModel : ObservableObject
         var scope = info.RawLog;
         var everyone = Query(info.RawLogEveryone, 0, 1);
         var group = scope.Group;
-        long siteId = info.Scope.SiteId;
+        var sites = info.Scope.Sites;
         var (rows, total, all, extras, newOffset) = await _data.RunAsync(d =>
         {
             var total = Panel.TryValue(() => d.RawLog.Count(Query(scope, offset, PageSize)));
@@ -838,12 +887,13 @@ public sealed partial class RawLogViewModel : ObservableObject
             return (Panel.Try(() => d.RawLog.Rows(Query(scope, at, PageSize))), total,
                 // People only and Bots only hide lines here too: say how many.
                 group != VisitorGroup.All ? Panel.TryValue(() => d.RawLog.Count(everyone)) : null,
-                Panel.Try(() => d.RawLog.ExtraFields(siteId)), at);
+                Panel.Try(() => d.RawLog.ExtraFields(sites)), at);
         });
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             if (version != _version) return;
             Offset = newOffset;
+            SetSeveralSites(sites.Count > 1);
             SetExtraFields(extras ?? Array.Empty<string>());
             Total = total;
             long hidden = total is { } shown && all is { } every ? every - shown : 0;

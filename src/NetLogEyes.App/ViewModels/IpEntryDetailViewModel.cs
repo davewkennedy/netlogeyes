@@ -171,7 +171,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         {
             Scope = new QueryScope
             {
-                SiteId = s.SiteId, FromUtc = s.FromUtc, ToUtc = s.ToUtc, Group = s.Group,
+                SiteId = s.SiteId, SiteIds = s.SiteIds, FromUtc = s.FromUtc, ToUtc = s.ToUtc, Group = s.Group,
                 ForRawLog = s.ForRawLog, TimeZone = s.TimeZone,
                 Filters = s.Filters.Append(new FilterDefinition { Field = n.Field, Value = n.Value, Action = FilterAction.ShowOnly }).ToList(),
             },

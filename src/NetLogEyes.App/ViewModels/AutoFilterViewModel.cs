@@ -44,6 +44,8 @@ public sealed partial class AutoFilterViewModel : ObservableObject
         IsTime = column.Column == RawColumn.Time;
         if (IsTime) StartTimeRange();
         else if (column.IsExtra) Message = "This field is shown as the log wrote it; it can't be sorted or filtered.";
+        else if (column.Column == RawColumn.Site)
+            Message = "To see fewer sites, untick them on the Sites screen, or pick one in the site box.";
         else if (column.Field is null) Message = "This column can't be filtered yet; sort it instead.";
         else _ = LoadAsync();
     }

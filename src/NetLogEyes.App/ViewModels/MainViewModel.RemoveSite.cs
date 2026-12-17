@@ -9,11 +9,14 @@ namespace NetLogEyes.App.ViewModels;
 // too. The log files are never touched.
 public sealed partial class MainViewModel
 {
-    /// <summary>Remove site...: says what goes and what stays, and removes it on Yes.</summary>
+    /// <summary>
+    /// Remove site...: says what goes and what stays, and removes it on Yes.
+    /// The site on Log sources, or a row's on the Sites screen (16.2).
+    /// </summary>
     [RelayCommand]
-    private async Task AskRemoveSiteAsync()
+    private async Task AskRemoveSiteAsync(SiteInfo? which)
     {
-        if (SelectedSite is not { } site || Busy) return;
+        if ((which ?? SelectedSite) is not { } site || Busy) return;
         var folders = await _data.RunAsync(d => d.Store.Sources(site.Id));
         Ask(RemoveSiteQuestion(site.Name, folders.Count, folders.Sum(f => f.Lines)),
             "Remove " + site.Name, () => _ = RemoveSiteAsync(site));
@@ -72,7 +75,12 @@ public sealed partial class MainViewModel
             Busy = false;
         }
         ForgetSite(site.Name);
-        await ReloadSitesAsync(Sites.FirstOrDefault(s => s.Id != site.Id)?.Name);
+        // The current site stays, unless it went: then the next one shown,
+        // with the others still shown, or the first site there is.
+        var next = SelectedSite is { } current && current.Id != site.Id ? current
+            : ShownSites.FirstOrDefault(s => s.Id != site.Id) ?? Sites.FirstOrDefault(s => s.Id != site.Id);
+        _alsoShown.Remove(site.Name);
+        await ReloadSitesAsync(next?.Name);
         if (SelectedSite is null) Page = SourcesPage;
         // The time only when it was long enough to notice.
         string took = r.Elapsed.TotalSeconds >= 1 ? $", in {r.Elapsed.TotalSeconds:N1} s" : "";
@@ -84,17 +92,17 @@ public sealed partial class MainViewModel
     }
 
     // What the app keeps about a site by its name: its profile (9.7) and
-    // its views in Back and Forward (11.10). A site added again under the
-    // name starts afresh.
+    // its views in Back and Forward (11.10), those that showed it with
+    // others too (16.8). A site added again under the name starts afresh.
     private void ForgetSite(string name)
     {
         if (_settings.Profiles is { } map && map.ContainsKey(name))
             _settings.Profiles = map.Where(p => p.Key != name).ToDictionary(p => p.Key, p => p.Value);
-        _back.RemoveAll(v => v.Site == name);
-        _forward.RemoveAll(v => v.Site == name);
+        _back.RemoveAll(v => v.Shows(name));
+        _forward.RemoveAll(v => v.Shows(name));
         _view = null;   // the view on screen was of it too: not a step back
     }
 
-    /// <summary>For the screenshot tool: Back and Forward views that name the site.</summary>
-    public int HistoryViewsOf(string site) => _back.Concat(_forward).Count(v => v.Site == site);
+    /// <summary>For the screenshot tool: Back and Forward views that show the site.</summary>
+    public int HistoryViewsOf(string site) => _back.Concat(_forward).Count(v => v.Shows(site));
 }

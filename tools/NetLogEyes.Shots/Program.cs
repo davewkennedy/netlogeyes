@@ -238,6 +238,13 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REMOVE") is not null)   // the 
     Console.WriteLine(failures == 0 ? "REMOVE SITE CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_SITES") is not null)   // the Sites screen checks alone
+{
+    SitesChecks();
+    vm.StopWatchers();
+    Console.WriteLine(failures == 0 ? "SITES CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_SCROLL") is not null)   // the raw log scroll bar checks alone
 {
     ScrollBarChecks();
@@ -1129,7 +1136,7 @@ void TableColumnChecks()
              {
                  ("bots", WithFlag), ("audience", () => vm.ShowAudienceCommand.Execute(null)),
                  ("errors", () => vm.ShowErrorsCommand.Execute(null)), ("ip-addresses", WithRange),
-                 ("attacks", () => vm.ShowAttacksCommand.Execute(null)),
+                 ("attacks", () => vm.ShowAttacksCommand.Execute(null)), ("sites", () => vm.ShowSitesCommand.Execute(null)),
              })
     {
         Page(show);
@@ -1182,7 +1189,7 @@ void TableColumnChecks()
                   && !settings.TableColumns!.ContainsKey(key), $"{key}: Reset goes back to filling the width: " + string.Join(",", Now(head).Select(x => x.ToString("0"))) + $" ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
         }
     }
-    Check(seen.Count == 12, $"all twelve tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
+    Check(seen.Count == 13, $"all thirteen tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
 }
 
 // ------------------------------------------------------- CVE columns
@@ -1533,10 +1540,12 @@ void TypeColumnChecks()
     settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
     settings.RawColumnsOffered = null;
     var upgraded = new RawLogViewModel(vm, data, settings);
+    // (Site goes after Time instead, shown only with several sites.)
     Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat", "Cve" })
-          && settings.RawColumns.SequenceEqual(new[] { "Time", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
-          && settings.RawColumnsOffered?.Contains("Type") == true,
-        $"an older saved layout gets Type, Threat and CVE on its end, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+          && upgraded.AllColumns.Where(c => c.IsVisible).Select(c => c.Key).Take(2).SequenceEqual(new[] { "Time", "Site" })
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Site", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
+          && settings.RawColumnsOffered?.Contains("Type") == true && settings.RawColumnsOffered?.Contains("Site") == true,
+        $"an older saved layout gets Type, Threat and CVE on its end, and Site after Time, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
     settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
     var later = new RawLogViewModel(vm, data, settings);
     Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
@@ -3808,6 +3817,7 @@ void AutoImportChecks()
 }
 
 RemoveSiteChecks();
+SitesChecks();
 ScrollBarChecks();
 
 // ------------------------------------------------------- raw log scroll bar
@@ -3986,6 +3996,225 @@ void ScrollBarChecks()
 // files stay, and it comes back whole from them. A folder's Remove says the
 // same, an empty site goes at once, and the last site can go too (it then
 // comes back from its folders, for the checks after these).
+// ------------------------------------------------------- sites
+// The Sites screen (REQUIREMENTS 16; David, 2026-12-16): each site with
+// its folders, lines, dates and last import. The ones ticked are shown
+// together, the raw log says which site a line is from, and picking a site
+// in the site box shows it alone again.
+void SitesChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Button? Saying(string text) => win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == text && b.IsEffectivelyVisible);
+    SiteRow? RowOf(string name) => vm.SitesScreen.Rows.FirstOrDefault(r => r.Name == name);
+    // A control in a site's row on the screen.
+    T? InRow<T>(string name, Func<T, bool>? which = null) where T : Control =>
+        Shown("SitesPage")?.GetVisualDescendants().OfType<T>()
+            .FirstOrDefault(c => c.DataContext is SiteRow r && r.Name == name && c.IsEffectivelyVisible && (which?.Invoke(c) ?? true));
+    void Click(Control? c)
+    {
+        if (c is null) return;
+        c.BringIntoView();
+        Pump(ms: 100);
+        ClickOn(c);
+        Pump(ms: 300);
+    }
+    long Lines(string name) => data.RunAsync(d => d.Store.Sites().Where(s => s.Name == name).SelectMany(s => d.Store.Sources(s.Id)).Sum(s => s.Lines))
+        .GetAwaiter().GetResult();
+    string Dates(SiteInfo s)
+    {
+        var r = data.RunAsync(d => d.Analytics.DataRange(s.Id)).GetAwaiter().GetResult();
+        string Day(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), vm.Zone)
+            .ToString("MMM d, yyyy", System.Globalization.CultureInfo.CurrentCulture);
+        return r is { } x ? $"{Day(x.First)} to {Day(x.Last)}" : "No lines yet";
+    }
+    long RawTotal()
+    {
+        Page(() => vm.ShowRawLogCommand.Execute(null));
+        Pump(vm.RefreshNowAsync(), 300);
+        return vm.RawLog.Total ?? -1;
+    }
+    bool SiteColumn() => vm.RawLog.Columns.Any(c => !c.IsExtra && c.Column == RawColumn.Site);
+    string Names() => string.Join(" + ", vm.ShownSites.Select(s => s.Name));
+
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    var rangeWas = vm.SelectedRange;
+    var groupWas = vm.Group;
+    vm.SelectedRange = vm.Ranges.First(r => r.Days == 0);   // all time: every line of each site
+    vm.Group = VisitorGroup.All;
+    var home = vm.SelectedSite!;
+    int folders = data.RunAsync(d => d.Store.Sources(home.Id).Count).GetAwaiter().GetResult();
+
+    // The screen: one row per site, with what it holds.
+    Page(() => vm.ShowSitesCommand.Execute(null));
+    WaitFor(() => RowOf(home.Name) is not null);
+    var homeRow = RowOf(home.Name);
+    string oneSummary = vm.Sites.Count == 1 ? "1 site." : $"{vm.Sites.Count:N0} sites, 1 shown.";
+    Check(vm.IsSites && Shown("SitesPage") is not null && vm.SitesScreen.Rows.Count == vm.Sites.Count && homeRow is not null
+          && homeRow.FoldersText == folders.ToString("N0") && homeRow.LinesText == Lines(home.Name).ToString("N0")
+          && homeRow.DatesText == Dates(home) && homeRow.LastImportText != "Not yet" && !homeRow.HasProblem
+          && homeRow.Shown && !homeRow.CanChange && vm.SitesScreen.SummaryText == oneSummary,
+        $"sites: a row per site with its folders, lines, dates and last import: {homeRow?.Name} | {homeRow?.FoldersText} | "
+        + $"{homeRow?.LinesText} | {homeRow?.DatesText} | {homeRow?.LastImportText} ({vm.SitesScreen.SummaryText})");
+    Check(InRow<CheckBox>(home.Name) is { IsChecked: true, IsEffectivelyEnabled: false },
+        "sites: the one site shown is ticked, and can't be unticked: one is always shown");
+    Shot("74-sites");
+
+    // A second site, added here as a person would: its name, then its folder.
+    var scratch = Path.Combine(Path.GetTempPath(), "nle-sites-" + Guid.NewGuid().ToString("N")[..8]);
+    var logs = Path.Combine(scratch, "second");
+    NetLogEyes.Core.Testing.FakeLogGenerator.Generate(logs, DateOnly.FromDateTime(DateTime.Today).AddDays(-3), 3, seed: 9,
+        siteHost: "second.example");
+    vm.NewSiteName = "";
+    Pump(ms: 100);
+    bool offWithoutName = Shown("AddSiteButton")?.IsEffectivelyEnabled == false;
+    vm.NewSiteName = "second.example";
+    Pump(ms: 100);
+    bool onWithName = Shown("AddSiteButton")?.IsEffectivelyEnabled == true;
+    Pump(vm.AddFolderAsync(logs), 300);
+    WaitFor(() => RowOf("second.example") is { } r && r.LinesText != "0", 15000);
+    var second = vm.Sites.FirstOrDefault(s => s.Name == "second.example");
+    var secondRow = RowOf("second.example");
+    long secondLines = Lines("second.example");
+    Check(offWithoutName && onWithName && second is not null && secondLines > 0 && vm.SelectedSite?.Name == "second.example"
+          && !vm.SeveralSites && vm.IsSites && secondRow is { Shown: true, CanChange: false } && RowOf(home.Name) is { Shown: false, CanChange: true }
+          && secondRow.LinesText == secondLines.ToString("N0") && secondRow.FoldersText == "1" && secondRow.FoldersTip.Contains(logs)
+          && secondRow.DatesText == Dates(second) && secondRow.LastImportText == "just now",
+        $"sites: a site added here is shown alone, as from Log sources ({secondRow?.LinesText} lines, {secondRow?.DatesText}, "
+        + $"{secondRow?.LastImportText}); Add needs a name first (off {offWithoutName}, on {onWithName})");
+    if (second is null || secondRow is null) { Directory.Delete(scratch, recursive: true); return; }
+
+    // Ticked, the first site is shown with it (a real click on its box).
+    Click(InRow<CheckBox>(home.Name));
+    WaitFor(() => vm.SeveralSites);
+    Check(vm.SeveralSites && Names() == $"second.example + {home.Name}" && vm.SelectedSite?.Id == second.Id
+          && settings.SitesAlso?.SequenceEqual(new[] { home.Name }) == true
+          && RowOf(home.Name) is { Shown: true, CanChange: true } && RowOf("second.example") is { Shown: true, CanChange: true }
+          && vm.SitesScreen.SummaryText == $"2 of {vm.Sites.Count:N0} sites shown, together.",
+        $"sites: ticking another shows both, the picked one still first ({Names()}; {vm.SitesScreen.SummaryText}; "
+        + $"kept for next time: {string.Join(", ", settings.SitesAlso ?? new())})");
+    Shot("75-sites-two-shown");
+
+    // The top bar's box says how many, and its tip names them (16.6).
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+    var topBox = win.GetVisualDescendants().OfType<ComboBox>().FirstOrDefault(c => c.Name == "TopSiteBox");
+    string? tip = topBox is null ? null : ToolTip.GetTip(topBox) as string;
+    Check(topBox is { SelectedItem: null, PlaceholderText: "2 sites" } && tip?.Contains(home.Name) == true && tip.Contains("second.example")
+          && vm.HasData,
+        $"sites: the top bar's site box says \"{topBox?.PlaceholderText}\" and its tip names them: {tip}");
+    Shot("76-sites-overview-together");
+
+    // The raw log: both sites' lines, with the Site column (16.7).
+    long together = RawTotal();
+    var siteCol = vm.RawLog.AllColumns.FirstOrDefault(c => !c.IsExtra && c.Column == RawColumn.Site);
+    var keys = vm.RawLog.Columns.Select(c => c.Key).ToList();
+    var first = vm.RawLog.Rows.FirstOrDefault();
+    var cell = first?.Cells.FirstOrDefault(c => !c.Column.IsExtra && c.Column.Column == RawColumn.Site);
+    Check(SiteColumn() && keys.IndexOf("Site") == keys.IndexOf("Time") + 1 && cell is not null && cell.Text == first!.Row.Site
+          && first.Row.Site is { Length: > 0 } && win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == "SITE" && t.IsEffectivelyVisible),
+        $"sites: with both shown, the raw log has a Site column after the time ({string.Join(",", keys)}), first line {cell?.Text}");
+    var names = new[] { home.Name, "second.example" }.OrderBy(n => n, StringComparer.Ordinal).ToArray();
+    vm.RawLog.Sort(RawColumn.Site, false);
+    bool upFirst = WaitFor(() => vm.RawLog.Rows.FirstOrDefault()?.Row.Site == names[0]);
+    vm.RawLog.Sort(RawColumn.Site, true);
+    bool downFirst = WaitFor(() => vm.RawLog.Rows.FirstOrDefault()?.Row.Site == names[1]);
+    Pump(ms: 300);
+    Check(upFirst && downFirst && vm.RawLog.Total == together && vm.RawLog.SortText == "Sorted by site, descending (raw log only)",
+        $"sites: the Site column sorts both ways ({names[0]} first, then {names[1]}): {vm.RawLog.SortText}");
+    Shot("77-sites-raw-log-together");
+    // Its heading's menu sorts; for fewer sites it points to the ticks.
+    var siteHead = Heading(RawColumn.Site);
+    if (siteHead is not null) ClickOn(siteHead);
+    WaitFor(() => siteCol?.Menu is not null);
+    Check(siteHead is not null && siteCol?.Menu?.Message?.Contains("untick them on the Sites screen") == true
+          && ToolTip.GetTip(siteHead) as string == siteCol.HeaderTip,
+        "sites: the Site heading's menu says how to see fewer sites: " + siteCol?.Menu?.Message);
+    CloseMenus();
+
+    // Picked in the top bar's box, a site is shown alone again (16.5): the
+    // Site column goes, still ticked in the chooser for next time.
+    int Index(SiteInfo s) => vm.Sites.ToList().FindIndex(x => x.Id == s.Id);
+    if (topBox is not null) topBox.SelectedIndex = Index(home);
+    Pump(ms: 300);
+    long homeAlone = RawTotal();
+    Check(!vm.SeveralSites && vm.SelectedSite?.Id == home.Id && topBox?.SelectedItem is SiteInfo picked && picked.Id == home.Id
+          && settings.SitesAlso is null && !SiteColumn() && siteCol?.IsVisible == true && vm.RawLog.SortBy == RawColumn.Time
+          && homeAlone > 0 && homeAlone < together,
+        $"sites: picked in the site box, {home.Name} is shown alone ({homeAlone:N0} of {together:N0} lines), without the Site column "
+        + $"(ticked {siteCol?.IsVisible}) or its sort ({vm.RawLog.SortBy})");
+
+    // Back shows both again; Forward the one (16.8).
+    vm.GoBack();
+    Pump(vm.RefreshNowAsync(), 300);
+    bool backBoth = vm.SeveralSites && Names() == $"second.example + {home.Name}" && SiteColumn() && vm.RawLog.Total == together;
+    string backWas = Names();
+    vm.GoForward();
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(backBoth && !vm.SeveralSites && vm.SelectedSite?.Id == home.Id && vm.RawLog.Total == homeAlone,
+        $"sites: Back shows both again ({backWas}), Forward the one ({Names()})");
+
+    // Each alone adds up to both together.
+    if (topBox is not null) topBox.SelectedIndex = Index(second);
+    Pump(ms: 300);
+    long secondAlone = RawTotal();
+    Check(vm.SelectedSite?.Id == second.Id && !vm.SeveralSites && secondAlone > 0 && homeAlone + secondAlone == together,
+        $"sites: shown together, the lines add up: {homeAlone:N0} + {secondAlone:N0} = {together:N0}");
+
+    // Unticking the current site: the next one shown becomes current (16.4).
+    Page(() => vm.ShowSitesCommand.Execute(null));
+    Click(InRow<CheckBox>(home.Name));
+    WaitFor(() => vm.SeveralSites);
+    Click(InRow<CheckBox>("second.example"));
+    WaitFor(() => !vm.SeveralSites);
+    Check(!vm.SeveralSites && vm.SelectedSite?.Id == home.Id && RowOf(home.Name) is { Shown: true, CanChange: false }
+          && RowOf("second.example") is { Shown: false, CanChange: true } && settings.SitesAlso is null,
+        $"sites: unticking the current site leaves the other shown, now current ({Names()})");
+    // The last one shown stays: its box is off, and a click does nothing.
+    var last = InRow<CheckBox>(home.Name);
+    Click(last);
+    Check(last is { IsChecked: true, IsEffectivelyEnabled: false } && vm.SelectedSite?.Id == home.Id && !vm.SeveralSites,
+        "sites: the last site shown can't be unticked");
+
+    // Import new lines covers every site shown (16.11): a new line in the
+    // second site's folder comes in while the first is the current one.
+    Click(InRow<CheckBox>("second.example"));
+    WaitFor(() => vm.SeveralSites);
+    var newest = Directory.GetFiles(logs, "u_ex*.log").OrderBy(f => f, StringComparer.Ordinal).Last();
+    var header = File.ReadLines(newest).TakeWhile(l => l.StartsWith('#')).ToList();
+    var lastLine = File.ReadLines(newest).Last(l => !l.StartsWith('#') && l.Length > 0);
+    var grownFile = Path.Combine(logs, $"u_ex{DateTime.UtcNow:yyMMdd}_sites.log");
+    File.WriteAllText(grownFile, string.Join("\r\n", header.Append(lastLine)) + "\r\n");
+    Pump(vm.ImportAllCommand.ExecuteAsync(null), 300);
+    WaitFor(() => RowOf("second.example")?.LinesText == (secondLines + 1).ToString("N0"));
+    Check(vm.SelectedSite?.Id == home.Id && vm.SeveralSites && Lines("second.example") == secondLines + 1
+          && RowOf("second.example")?.LinesText == (secondLines + 1).ToString("N0"),
+        $"sites: Import new lines reads the other site shown too ({Lines("second.example"):N0} lines, was {secondLines:N0})");
+    vm.IsLight = true;
+    win.MouseMove(new Point(w - 5, h - 5));   // no tooltip over the screen
+    Shot("78-sites-light");
+    vm.IsLight = false;
+
+    // Remove... on its row asks first, as on Log sources, and removes it.
+    Click(InRow<Button>("second.example", b => b.Content as string == "Remove..."));
+    WaitFor(() => vm.Confirm is not null);
+    var question = vm.Confirm?.Text ?? "";
+    Check(question.StartsWith("Remove second.example from NetLogEyes?") && Saying("Remove second.example") is not null,
+        "sites: Remove... on a row asks first: " + question);
+    if (Saying("Remove second.example") is { } yes) ClickOn(yes);
+    WaitFor(() => !vm.Busy && vm.ImportText.StartsWith("Removed second.example"), 60000);
+    WaitFor(() => RowOf("second.example") is null);
+    Check(vm.Sites.All(s => s.Name != "second.example") && vm.SelectedSite?.Id == home.Id && !vm.SeveralSites
+          && settings.SitesAlso is null && RowOf("second.example") is null && RowOf(home.Name) is { Shown: true }
+          && vm.HistoryViewsOf("second.example") == 0 && File.Exists(grownFile),
+        $"sites: removed from its row, it goes from the list, from what is shown and from Back ({Names()}): {vm.ImportText}");
+
+    vm.DismissJobCommand.Execute(null);
+    vm.SelectedRange = rangeWas;
+    vm.Group = groupWas;
+    Directory.Delete(scratch, recursive: true);
+    Page(() => vm.ShowOverviewCommand.Execute(null));
+}
+
 void RemoveSiteChecks()
 {
     Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);

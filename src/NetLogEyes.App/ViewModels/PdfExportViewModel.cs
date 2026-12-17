@@ -146,7 +146,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
     private async Task SaveAsync()
     {
         if (!AllPanels.Any(p => p.Selected) || _main.PickSavePath is not { } pick) return;
-        string site = _main.SelectedSite?.Name ?? "site";
+        string site = _main.SelectedSite is null ? "site" : string.Join("+", _main.ShownSites.Select(s => s.Name));
         var path = await pick("Save the PDF", $"netlogeyes-{Safe(site)}-{DateTime.Now:yyyy-MM-dd}.pdf", "pdf");
         if (path is null) return;
         IsOpen = false;
@@ -234,7 +234,7 @@ public sealed partial class PdfExportViewModel : ObservableObject
             // The cover's "Generated" line is in the report's zone too.
             var now = DateTime.UtcNow;
             string zoneText = "Times in " + ScopeInfo.ZoneName(info.Zone);
-            var report = new PdfReport(title, _main.SelectedSite?.Name ?? "", info.RangeText,
+            var report = new PdfReport(title, _main.ShownSitesName, info.RangeText,
                 zoneText, filters,
                 kpis.Select(k => new KeyValuePair<string, string>(k.Title, k.Value)).ToList(),
                 panels, paper, now) { Zone = info.Zone };

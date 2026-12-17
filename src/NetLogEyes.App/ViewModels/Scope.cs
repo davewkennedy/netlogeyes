@@ -11,7 +11,11 @@ namespace NetLogEyes.App.ViewModels;
 /// <see cref="ScopeInfo"/> on the data thread.
 /// </summary>
 public sealed record ScopeInputs(
-    SiteInfo Site, IReadOnlyList<FilterDefinition> Filters, TimeZoneInfo Zone, int RangeDays, VisitorGroup Group);
+    SiteInfo Site, IReadOnlyList<FilterDefinition> Filters, TimeZoneInfo Zone, int RangeDays, VisitorGroup Group)
+{
+    /// <summary>Every site shown when there are several (REQUIREMENTS 16.3), Site first; else empty.</summary>
+    public IReadOnlyList<long> SiteIds { get; init; } = Array.Empty<long>();
+}
 
 /// <summary>The resolved scope: the query every panel runs with, and the days it covers.</summary>
 public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly FirstDay, DateOnly LastDay, string RangeText)
@@ -42,6 +46,7 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         IReadOnlyList<FilterDefinition>? filters = null) => new()
     {
         SiteId = Scope.SiteId,
+        SiteIds = Scope.SiteIds,
         FromUtc = Scope.FromUtc,
         ToUtc = Scope.ToUtc,
         Group = group ?? Scope.Group,
@@ -70,10 +75,12 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         return TimeZoneInfo.ConvertTimeToUtc(t, zone);
     }
 
-    /// <summary>Turns the inputs into a query. Null if the site has no data. Data thread only.</summary>
+    /// <summary>Turns the inputs into a query. Null if the sites shown have no data. Data thread only.</summary>
     public static ScopeInfo? Resolve(DataService d, ScopeInputs i)
     {
-        var range = d.Analytics.DataRange(i.Site.Id);
+        // Several sites shown: their dates together, the range ending on the latest line of any.
+        var sites = i.SiteIds.Count > 1 ? i.SiteIds : Array.Empty<long>();
+        var range = sites.Count > 0 ? d.Analytics.DataRange(sites) : d.Analytics.DataRange(i.Site.Id);
         if (range is null) return null;
         var zone = i.Zone;
         var lastDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(range.Value.Last, zone));
@@ -84,7 +91,7 @@ public sealed record ScopeInfo(QueryScope Scope, TimeZoneInfo Zone, DateOnly Fir
         var toUtc = MidnightUtc(lastDay.AddDays(1), zone);
         var q = new QueryScope
         {
-            SiteId = i.Site.Id, FromUtc = fromUtc, ToUtc = toUtc, Group = i.Group, Filters = i.Filters,
+            SiteId = i.Site.Id, SiteIds = sites, FromUtc = fromUtc, ToUtc = toUtc, Group = i.Group, Filters = i.Filters,
             TimeZone = zone,   // typed times in a query (Where time > ...) are in the app's zone
         };
         int span = lastDay.DayNumber - firstDay.DayNumber + 1;

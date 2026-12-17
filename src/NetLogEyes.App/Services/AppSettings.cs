@@ -33,6 +33,12 @@ public sealed class AppSettings
     public int RangeDays { get; set; } = 30;
     public string? Site { get; set; }
 
+    /// <summary>
+    /// Other sites shown with <see cref="Site"/>, ticked on the Sites screen
+    /// (REQUIREMENTS 16.3), by name; null = Site alone.
+    /// </summary>
+    public List<string>? SitesAlso { get; set; }
+
     /// <summary>Raw log columns in display order (RawColumn names); null = the defaults (REQUIREMENTS 10.4).</summary>
     public List<string>? RawColumns { get; set; }
 
