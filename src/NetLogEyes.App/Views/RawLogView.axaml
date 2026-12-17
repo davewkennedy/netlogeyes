@@ -385,10 +385,14 @@
         <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="6,10" Text="{Binding Message}"
                    IsVisible="{Binding HasMessage}"/>
 
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-          <DockPanel Width="{Binding TableWidth}" HorizontalAlignment="Left">
+        <!-- The table. The lines scroll both ways, and their up-and-down bar
+             stays at the right of the view, always shown (David, 2026-12-16).
+             The headings stay on top, in a scroller of their own with no bar
+             that follows the lines sideways (RawLogView.axaml.cs). -->
+        <Grid RowDefinitions="Auto,*">
+          <ScrollViewer x:Name="HeadScroller" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
             <!-- Headings: click for sort and autofilter -->
-            <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Columns}">
+            <ItemsControl x:Name="HeadItems" ItemsSource="{Binding Columns}" Width="{Binding TableWidth}" HorizontalAlignment="Left">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
               </ItemsControl.ItemsPanel>
@@ -430,114 +434,115 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+          </ScrollViewer>
 
-            <ScrollViewer x:Name="LinesScroller" HorizontalScrollBarVisibility="Disabled">
-              <ItemsControl x:Name="LinesItems" ItemsSource="{Binding Rows}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate DataType="vm:RawRowVM">
-                    <Border Classes="rawrow" Classes.open="{Binding IsExpanded}" Classes.threat="{Binding IsThreat}">
-                      <StackPanel>
-                        <ItemsControl ItemsSource="{Binding Cells}" Background="Transparent" Cursor="Hand"
-                                      TextElement.Foreground="{DynamicResource TextBrush}"
-                                      PointerPressed="Line_Pressed" ContextRequested="Cell_ContextRequested">
-                          <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
-                          </ItemsControl.ItemsPanel>
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="vm:RawCellVM">
-                              <TextBlock Classes="cell" Width="{Binding Column.Width}" Text="{Binding Text}"
-                                         Classes.mono="{Binding Mono}" Background="Transparent"
-                                         Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
-                                         Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
-                                         Classes.threat="{Binding Threat}" Classes.cve="{Binding Cve}" Classes.cvemedium="{Binding CveMedium}"
-                                         Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
-                                         Classes.lknown="{Binding LKnown}"
-                                         TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
-                                         ToolTip.Tip="{Binding ToolTip}"/>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+          <ScrollViewer x:Name="LinesScroller" Grid.Row="1" HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollBarVisibility="Visible" AllowAutoHide="False" ScrollChanged="Lines_ScrollChanged">
+            <ItemsControl x:Name="LinesItems" ItemsSource="{Binding Rows}" Width="{Binding TableWidth}" HorizontalAlignment="Left">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="vm:RawRowVM">
+                  <Border Classes="rawrow" Classes.open="{Binding IsExpanded}" Classes.threat="{Binding IsThreat}">
+                    <StackPanel>
+                      <ItemsControl ItemsSource="{Binding Cells}" Background="Transparent" Cursor="Hand"
+                                    TextElement.Foreground="{DynamicResource TextBrush}"
+                                    PointerPressed="Line_Pressed" ContextRequested="Cell_ContextRequested">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate DataType="vm:RawCellVM">
+                            <TextBlock Classes="cell" Width="{Binding Column.Width}" Text="{Binding Text}"
+                                       Classes.mono="{Binding Mono}" Background="Transparent"
+                                       Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
+                                       Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
+                                       Classes.threat="{Binding Threat}" Classes.cve="{Binding Cve}" Classes.cvemedium="{Binding CveMedium}"
+                                       Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
+                                       Classes.lknown="{Binding LKnown}"
+                                       TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
+                                       ToolTip.Tip="{Binding ToolTip}"/>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
 
-                        <!-- The full line (10.7) -->
-                        <Border IsVisible="{Binding IsExpanded}" Padding="8,2,8,12" Background="Transparent" PointerPressed="Detail_Pressed">
-                          <StackPanel Spacing="10">
-                            <TextBlock Classes="muted" Text="{Binding DetailMessage}"
-                                       IsVisible="{Binding DetailMessage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
-                            <StackPanel Spacing="10" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}">
-                              <Border Background="{DynamicResource CodeBgBrush}" CornerRadius="6" Padding="10,8"
-                                      BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
-                                <SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Detail.OriginalLine}"
-                                                     Foreground="{DynamicResource TextBrush}"/>
-                              </Border>
-                              <WrapPanel>
-                                <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.FilePath}">
-                                  <Run Text="File " Foreground="{DynamicResource MutedBrush}"/>
-                                  <Run Text="{Binding Detail.FileText}" Foreground="{DynamicResource TextBrush}"/>
-                                </TextBlock>
-                                <TextBlock Margin="0,0,28,4">
-                                  <Run Text="Time " Foreground="{DynamicResource MutedBrush}"/>
-                                  <Run Text="{Binding Detail.TimeText}" Foreground="{DynamicResource TextBrush}"/>
-                                </TextBlock>
-                                <TextBlock Margin="0,0,28,4">
-                                  <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
-                                  <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
-                                </TextBlock>
-                                <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
-                                  <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
-                                  <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>
-                                </TextBlock>
-                                <TextBlock Margin="0,0,28,4" IsVisible="{Binding Detail.HasThreat}" ToolTip.Tip="{Binding Detail.ThreatTip}">
-                                  <Run Text="Threat " Foreground="{DynamicResource MutedBrush}"/>
-                                  <Run Text="{Binding Detail.ThreatText}" Foreground="{DynamicResource ErrBrush}" FontWeight="Bold"/>
-                                </TextBlock>
-                              </WrapPanel>
-                              <ItemsControl ItemsSource="{Binding Detail.Cves}" IsVisible="{Binding Detail.HasCves}"
-                                            ToolTip.Tip="{Binding Detail.CveTip}">
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate DataType="vm:CveItem">
-                                    <!-- The CVE's colour comes from its severity (CveColour); plain is the text colour. -->
-                                    <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
-                                      <Run Text="Looks like a probe for " Foreground="{DynamicResource MutedBrush}"/>
-                                      <Run Text="{Binding Cve}" Classes.cve="{Binding High}" Classes.cvemedium="{Binding Medium}"/>
-                                      <Run Text="{Binding Severity}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
-                                      <Run Text="{Binding Name}" Foreground="{DynamicResource TextBrush}"/>
-                                    </TextBlock>
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                              <TextBlock TextWrapping="Wrap">
-                                <Run Text="Why this label " Foreground="{DynamicResource MutedBrush}"/>
-                                <Run Text="{Binding Detail.Reason}" Foreground="{DynamicResource TextBrush}"/>
+                      <!-- The full line (10.7) -->
+                      <Border IsVisible="{Binding IsExpanded}" Padding="8,2,8,12" Background="Transparent" PointerPressed="Detail_Pressed">
+                        <StackPanel Spacing="10">
+                          <TextBlock Classes="muted" Text="{Binding DetailMessage}"
+                                     IsVisible="{Binding DetailMessage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                          <StackPanel Spacing="10" IsVisible="{Binding Detail, Converter={x:Static ObjectConverters.IsNotNull}}">
+                            <Border Background="{DynamicResource CodeBgBrush}" CornerRadius="6" Padding="10,8"
+                                    BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+                              <SelectableTextBlock Classes="mono" TextWrapping="Wrap" Text="{Binding Detail.OriginalLine}"
+                                                   Foreground="{DynamicResource TextBrush}"/>
+                            </Border>
+                            <WrapPanel>
+                              <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.FilePath}">
+                                <Run Text="File " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.FileText}" Foreground="{DynamicResource TextBrush}"/>
                               </TextBlock>
-                              <ItemsControl ItemsSource="{Binding Detail.Fields}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate DataType="vm:RawFieldItem">
-                                    <Grid ColumnDefinitions="120,*" Width="340" Margin="0,2,16,2">
-                                      <TextBlock Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
-                                                 Text="{Binding Name}"/>
-                                      <SelectableTextBlock Grid.Column="1" Classes="mono" FontSize="11.5" TextWrapping="Wrap"
-                                                           Foreground="{DynamicResource TextBrush}" Text="{Binding Value}"/>
-                                    </Grid>
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                            </StackPanel>
+                              <TextBlock Margin="0,0,28,4">
+                                <Run Text="Time " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.TimeText}" Foreground="{DynamicResource TextBrush}"/>
+                              </TextBlock>
+                              <TextBlock Margin="0,0,28,4">
+                                <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
+                              </TextBlock>
+                              <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
+                                <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>
+                              </TextBlock>
+                              <TextBlock Margin="0,0,28,4" IsVisible="{Binding Detail.HasThreat}" ToolTip.Tip="{Binding Detail.ThreatTip}">
+                                <Run Text="Threat " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.ThreatText}" Foreground="{DynamicResource ErrBrush}" FontWeight="Bold"/>
+                              </TextBlock>
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding Detail.Cves}" IsVisible="{Binding Detail.HasCves}"
+                                          ToolTip.Tip="{Binding Detail.CveTip}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:CveItem">
+                                  <!-- The CVE's colour comes from its severity (CveColour); plain is the text colour. -->
+                                  <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}">
+                                    <Run Text="Looks like a probe for " Foreground="{DynamicResource MutedBrush}"/>
+                                    <Run Text="{Binding Cve}" Classes.cve="{Binding High}" Classes.cvemedium="{Binding Medium}"/>
+                                    <Run Text="{Binding Severity}" Foreground="{DynamicResource TextBrush}" FontWeight="SemiBold"/>
+                                    <Run Text="{Binding Name}" Foreground="{DynamicResource TextBrush}"/>
+                                  </TextBlock>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock TextWrapping="Wrap">
+                              <Run Text="Why this label " Foreground="{DynamicResource MutedBrush}"/>
+                              <Run Text="{Binding Detail.Reason}" Foreground="{DynamicResource TextBrush}"/>
+                            </TextBlock>
+                            <ItemsControl ItemsSource="{Binding Detail.Fields}">
+                              <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                              </ItemsControl.ItemsPanel>
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="vm:RawFieldItem">
+                                  <Grid ColumnDefinitions="120,*" Width="340" Margin="0,2,16,2">
+                                    <TextBlock Classes="mono" FontSize="11.5" Foreground="{DynamicResource MutedBrush}"
+                                               Text="{Binding Name}"/>
+                                    <SelectableTextBlock Grid.Column="1" Classes="mono" FontSize="11.5" TextWrapping="Wrap"
+                                                         Foreground="{DynamicResource TextBrush}" Text="{Binding Value}"/>
+                                  </Grid>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                           </StackPanel>
-                        </Border>
-                      </StackPanel>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </DockPanel>
-        </ScrollViewer>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
       </DockPanel>
     </Border>
   </DockPanel>

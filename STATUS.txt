@@ -4,6 +4,21 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Raw log scroll bar (Hank, David's call)                       DONE 2026-12-16
+-----------------------------------------------------------------------------
+
+[fix]  The raw log's up-and-down scroll bar sat at the right end of the
+       table, out of sight whenever the table was wider than the window.
+       It now always shows at the right edge of the view, scrolled
+       sideways or not (REQUIREMENTS 10.14).
+[new]  The lines scroll both ways in one scroller. The headings sit in
+       one of their own above it, with no bar, and follow the lines
+       sideways. A wheel over the headings scrolls the lines, and a
+       heading tabbed to brings the lines with it.
+[note] Still as before: the place kept through new lines (now sideways
+       too), column resizing and the bottom Older lines. Shots checks a
+       narrow and a wide window.
+
 Remove site (Hank, David's call)                              DONE 2026-12-16
 -----------------------------------------------------------------------------
 

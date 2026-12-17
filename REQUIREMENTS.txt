@@ -321,6 +321,12 @@ the merge-on-import review.)
         expanded line alike: Critical and High bold in the error colour,
         Medium bold in the warning colour, Low and Info plain (added
         2026-12-16 by David).
+10.14  Scrolling (added 2026-12-16 by David)
+10.14.1 The raw log's up-and-down scroll bar shall always show at the
+        right edge of the view, also when the table is wider than the
+        window and is scrolled sideways.
+10.14.2 The column headings shall stay above the lines and move sideways
+        with them.
 
 11. Display
 -----------

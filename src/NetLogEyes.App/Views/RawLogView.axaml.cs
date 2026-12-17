@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Input;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using NetLogEyes.App.ViewModels;
 
@@ -31,6 +32,16 @@ public partial class RawLogView : UserControl
                 QueryText.CaretIndex = q.Caret;
             }
         }, RoutingStrategies.Bubble, handledEventsToo: true);
+        // The lines are the one place that scrolls; the headings only follow
+        // them sideways. A wheel over the headings scrolls the lines, a
+        // heading brought into view (a Tab to it) moves the lines to it, and
+        // anything else that moves the headings is put back in step.
+        HeadScroller.AddHandler(PointerWheelChangedEvent, HeadWheel, RoutingStrategies.Tunnel);
+        HeadItems.AddHandler(RequestBringIntoViewEvent, HeadIntoView);
+        HeadScroller.ScrollChanged += (_, _) =>
+        {
+            if (Math.Abs(HeadScroller.Offset.X - LinesScroller.Offset.X) > 0.1) Dispatcher.UIThread.Post(FollowLines, DispatcherPriority.Loaded);
+        };
         // New lines came in (5.8.5): the line the user was on stays put.
         DataContextChanged += (_, _) =>
         {
@@ -102,9 +113,12 @@ public partial class RawLogView : UserControl
     /// <summary>Puts a line back at the height it was (new lines came in, 5.8.5).</summary>
     private void ShowRowAt(long id, double top)
     {
+        // Sideways it stays where it was (bringing a line into view would
+        // scroll to the line's left end).
+        double x = LinesScroller.Offset.X;
         void Place()
         {
-            if (TopOf(id) is { } now) LinesScroller.Offset = new Vector(LinesScroller.Offset.X, Math.Max(0, now - top));
+            if (TopOf(id) is { } now) LinesScroller.Offset = new Vector(x, Math.Max(0, now - top));
         }
         int index = Vm?.Rows.ToList().FindIndex(r => r.Row.Id == id) ?? -1;
         if (index >= 0) LinesItems.ScrollIntoView(index);
@@ -212,6 +226,45 @@ public partial class RawLogView : UserControl
         }
     }
 
+
+    // ------------------------------------------------ scrolling
+
+    // The lines scroll both ways and the headings follow them sideways. The
+    // headings' view is kept as wide as the lines' (their up-and-down bar
+    // takes room on the right), so the two line up even scrolled to the end.
+    private void Lines_ScrollChanged(object? sender, ScrollChangedEventArgs e) => FollowLines();
+
+    private void FollowLines()
+    {
+        double bar = Math.Max(0, LinesScroller.Bounds.Width - LinesScroller.Viewport.Width);
+        if (Math.Abs(HeadScroller.Margin.Right - bar) > 0.5)
+        {
+            HeadScroller.Margin = new Thickness(0, 0, bar, 0);
+            Dispatcher.UIThread.Post(FollowLines, DispatcherPriority.Loaded);   // its view narrows at the next layout
+        }
+        if (Math.Abs(HeadScroller.Offset.X - LinesScroller.Offset.X) > 0.1)
+            HeadScroller.Offset = new Vector(LinesScroller.Offset.X, 0);
+    }
+
+    /// <summary>A wheel over the headings scrolls the lines, as over the lines (Shift: sideways).</summary>
+    private void HeadWheel(object? sender, PointerWheelEventArgs e)
+    {
+        var d = e.Delta;
+        if (e.KeyModifiers == KeyModifiers.Shift && Math.Abs(d.X) < 1e-9) d = new Vector(d.Y, d.X);
+        LinesScroller.Offset = new Vector(LinesScroller.Offset.X - d.X * 50, LinesScroller.Offset.Y - d.Y * 50);
+        e.Handled = true;
+    }
+
+    /// <summary>A heading asked to be shown (focus): the lines scroll to it, and the headings follow.</summary>
+    private void HeadIntoView(object? sender, RequestBringIntoViewEventArgs e)
+    {
+        if (e.TargetObject is not Visual target || target.TranslatePoint(e.TargetRect.TopLeft, HeadItems) is not { } at) return;
+        e.Handled = true;
+        double x = LinesScroller.Offset.X, view = LinesScroller.Viewport.Width;
+        if (at.X + e.TargetRect.Width > x + view) x = at.X + e.TargetRect.Width - view;
+        if (at.X < x) x = at.X;
+        LinesScroller.Offset = new Vector(x, LinesScroller.Offset.Y);
+    }
 
     // ------------------------------------------------ column resizing
 

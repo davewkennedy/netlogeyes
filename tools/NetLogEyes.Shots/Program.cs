@@ -222,6 +222,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_REMOVE") is not null)   // the 
     Console.WriteLine(failures == 0 ? "REMOVE SITE CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_SCROLL") is not null)   // the raw log scroll bar checks alone
+{
+    ScrollBarChecks();
+    Console.WriteLine(failures == 0 ? "SCROLL BAR CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
 {
     IpChecks();
@@ -3622,6 +3628,174 @@ void AutoImportChecks()
 }
 
 RemoveSiteChecks();
+ScrollBarChecks();
+
+// ------------------------------------------------------- raw log scroll bar
+// The raw log's up-and-down bar (David, 2026-12-16) is always shown at the
+// right of the view, even when the table is wider than the window and it is
+// scrolled sideways. The headings stay on top, over their columns, and move
+// sideways with the lines. A resized column, the place kept through new
+// lines, a heading tabbed to and the bottom Older lines still work. A narrow
+// window, then a wide one.
+void ScrollBarChecks()
+{
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    var raw = vm.RawLog;
+    ScrollViewer? Scroller(string name) => win.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == name && s.IsEffectivelyVisible);
+    ItemsControl? Items(string name) => win.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(i => i.Name == name && i.IsEffectivelyVisible);
+    double oldWidth = win.Width;
+    win.Width = 1000;
+    Pump(ms: 500);
+    var lines = Scroller("LinesScroller");
+    var heads = Scroller("HeadScroller");
+    var headItems = Items("HeadItems");
+    var lineItems = Items("LinesItems");
+    if (lines is null || heads is null || headItems is null || lineItems is null || raw.Rows.Count < 60)
+    {
+        Check(false, $"scroll bar: the raw log's headings and lines are on screen ({raw.Rows.Count} lines)");
+        win.Width = oldWidth;
+        return;
+    }
+    var top = TopLevel.GetTopLevel(lines)!;
+    Rect InWindow(Visual v) => v.TranslatePoint(default, top) is { } p ? new Rect(p, v.Bounds.Size) : default;
+    var vbar = lines.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+        .First(b => b.Orientation == Avalonia.Layout.Orientation.Vertical);
+    var hbar = lines.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
+        .First(b => b.Orientation == Avalonia.Layout.Orientation.Horizontal);
+    // Where each heading and each cell of the first line on screen start.
+    double[] Gaps()
+    {
+        var heading = headItems.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("colhead")).Select(b => InWindow(b).X).ToArray();
+        var view = InWindow(lines);
+        var row = lineItems.GetRealizedContainers().Select(c => (C: c, R: InWindow(c))).Where(t => t.R.Bottom > view.Y + 1)
+            .OrderBy(t => t.R.Y).Select(t => t.C).FirstOrDefault();
+        var cells = row?.GetVisualDescendants().OfType<TextBlock>().Where(t => t.DataContext is RawCellVM && t.Classes.Contains("cell"))
+            .Select(t => InWindow(t).X).ToArray() ?? Array.Empty<double>();
+        return heading.Length > 0 && heading.Length == cells.Length ? heading.Zip(cells, (h, c) => h - c).ToArray() : Array.Empty<double>();
+    }
+    bool Lined(double[] was) => Gaps() is { Length: > 0 } now && now.Length == was.Length && now.Zip(was).All(p => Math.Abs(p.First - p.Second) < 1);
+    bool InStep() => Math.Abs(heads.Offset.X - lines.Offset.X) < 0.5;
+    (long Id, double Top)? FirstShown()
+    {
+        double y = lines.Offset.Y;
+        return lineItems.GetRealizedContainers()
+            .Select(c => (Row: c.DataContext as RawRowVM, Top: c.TranslatePoint(default, lineItems)?.Y ?? double.NaN, H: c.Bounds.Height))
+            .Where(t => t.Row is not null && t.Top + t.H > y).OrderBy(t => t.Top)
+            .Select(t => ((long Id, double Top)?)(t.Row!.Row.Id, t.Top - y)).FirstOrDefault();
+    }
+
+    // Narrow: wider than the view. The bar is at the view's right edge, full width (no auto-hide).
+    lines.Offset = default;
+    Pump(ms: 300);
+    var gaps = Gaps();
+    var view0 = InWindow(lines);
+    var bar0 = InWindow(vbar);
+    Check(lines.Extent.Width > lines.Viewport.Width + 1 && !lines.AllowAutoHide && vbar.IsEffectivelyVisible && bar0.Width >= 8
+          && Math.Abs(bar0.Right - view0.Right) < 1 && bar0.Right <= top.ClientSize.Width && hbar.IsEffectivelyVisible
+          && gaps.Length > 0 && gaps.All(g => Math.Abs(g - gaps[0]) < 1),
+        $"scroll bar: a narrow window, the table wider than the view ({lines.Extent.Width:N0} > {lines.Viewport.Width:N0}): "
+        + $"the up-and-down bar is at the view's right edge, {bar0.Width:N0} px wide and not hiding ({bar0.Right:N0} of {top.ClientSize.Width:N0}); "
+        + "each heading is over its column");
+
+    // Sideways to the far end: the bar stays put, the headings come along.
+    double end = lines.Extent.Width - lines.Viewport.Width;
+    lines.Offset = new Vector(end, 0);
+    Pump(ms: 300);
+    var bar1 = InWindow(vbar);
+    Check(Math.Abs(lines.Offset.X - end) < 1 && InStep() && Math.Abs(bar1.X - bar0.X) < 0.5 && vbar.IsEffectivelyVisible && Lined(gaps),
+        $"scroll bar: scrolled sideways to the end ({lines.Offset.X:N0}), the bar is where it was ({bar1.X:N0}) "
+        + $"and the headings moved with the lines ({heads.Offset.X:N0})");
+
+    // Down as well: the headings stay on top.
+    double headTop = InWindow(heads).Y;
+    lines.Offset = new Vector(end, 900);
+    Pump(ms: 300);
+    Check(lines.Offset.Y > 0 && Math.Abs(InWindow(heads).Y - headTop) < 0.5 && InStep() && Lined(gaps),
+        $"scroll bar: scrolled down too ({lines.Offset.Y:N0}), the headings stay on top, over their columns");
+    Shot("74-raw-log-narrow-scrolled");
+
+    // The wheel over the headings scrolls the lines.
+    double y0 = lines.Offset.Y;
+    var spot = InWindow(heads).Center;
+    top.MouseMove(spot);
+    top.MouseWheel(spot, new Vector(0, -1));
+    Pump(ms: 200);
+    Check(lines.Offset.Y > y0 + 10 && InStep(), $"scroll bar: the wheel over the headings scrolls the lines ({y0:N0} -> {lines.Offset.Y:N0})");
+
+    // A column at the right end made wider, and back: still lined up.
+    var last = raw.Columns[^1];
+    bool custom = last.HasCustomWidth;
+    double w0 = last.Width;
+    last.SetWidth(w0 + 80);
+    Pump(ms: 300);
+    lines.Offset = new Vector(lines.Extent.Width - lines.Viewport.Width, lines.Offset.Y);
+    Pump(ms: 300);
+    bool wider = InStep() && Lined(gaps) && Math.Abs(InWindow(vbar).X - bar0.X) < 0.5;
+    last.SetWidth(w0);
+    if (!custom)
+    {
+        typeof(RawColumnVM).GetMethod("LoadWidth", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(last, new object?[] { null });
+        last.WidthChanged();
+        raw.WidthsChanged();
+    }
+    Pump(ms: 300);
+    Check(wider && InStep() && Lined(gaps) && last.Width == w0,
+        $"scroll bar: the last column resized and back ({w0:N0} px): the headings and lines still line up, the bar where it was");
+
+    // New lines (keeping the place): the same line at the same height, and sideways where it was.
+    lines.Offset = new Vector(end / 2, 700);
+    Pump(ms: 300);
+    var anchor = FirstShown();
+    double x0 = lines.Offset.X;
+    Pump(raw.RefreshAsync(raw.Info!, resetPage: false, keepPlace: true), 500);
+    var now = FirstShown();
+    Check(anchor is { } a && now is { } n && a.Id == n.Id && Math.Abs(a.Top - n.Top) < 2 && Math.Abs(lines.Offset.X - x0) < 1 && InStep(),
+        $"scroll bar: keeping the place through a refresh, the same line stays at the same height ({anchor} -> {now}) and sideways ({x0:N0} -> {lines.Offset.X:N0})");
+
+    // A heading tabbed to (brought into view) moves the lines to it.
+    lines.Offset = new Vector(0, lines.Offset.Y);
+    Pump(ms: 200);
+    var lastHead = headItems.GetVisualDescendants().OfType<Button>().Last(b => b.Classes.Contains("colhead"));
+    lastHead.BringIntoView();
+    Pump(ms: 300);
+    Check(lines.Offset.X > 0 && InStep() && Lined(gaps) && InWindow(lastHead).Right <= InWindow(lines).X + lines.Viewport.Width + 1,
+        $"scroll bar: a heading brought into view (a Tab to it) moves the lines to it ({lines.Offset.X:N0})");
+
+    // The bottom Older lines, below the lines and on screen, still pages.
+    // (The job note at the bottom right sits over it while it shows.)
+    vm.DismissJobCommand.Execute(null);
+    Pump(ms: 200);
+    var older = win.GetVisualDescendants().OfType<Button>().Where(b => b.Content as string == "Older lines" && b.IsEffectivelyVisible)
+        .OrderByDescending(b => InWindow(b).Y).FirstOrDefault();
+    int offset0 = raw.Offset;
+    if (older is { IsEffectivelyEnabled: true })
+    {
+        ClickOn(older);
+        WaitFor(() => raw.Offset > offset0);
+        Pump(ms: 300);
+    }
+    Check(older is not null && InWindow(older).Y >= InWindow(lines).Bottom - 1 && InWindow(older).Bottom <= top.ClientSize.Height
+          && raw.Offset == offset0 + RawLogViewModel.PageSize,
+        $"scroll bar: the bottom Older lines is below the lines, on screen, and pages ({raw.PageText})");
+    raw.NewerCommand.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+
+    // Wide: the table fits. No sideways bar; the up-and-down bar is still at the view's right edge.
+    win.Width = Math.Max(1900, raw.TableWidth + 500);
+    Pump(ms: 500);
+    lines.Offset = default;
+    Pump(ms: 300);
+    var view2 = InWindow(lines);
+    var bar2 = InWindow(vbar);
+    Check(lines.Extent.Width <= lines.Viewport.Width + 1 && !hbar.IsEffectivelyVisible && vbar.IsEffectivelyVisible
+          && Math.Abs(bar2.Right - view2.Right) < 1 && bar2.X > InWindow(lineItems).Right && Lined(gaps),
+        $"scroll bar: a wide window ({win.Width:N0}), the table fits: no sideways bar, and the up-and-down bar is at the view's right edge "
+        + $"({bar2.Right:N0}), past the table ({InWindow(lineItems).Right:N0})");
+    Shot("75-raw-log-wide");
+    win.Width = oldWidth;
+    Pump(ms: 500);
+}
 
 // ------------------------------------------------------- remove site
 // Remove site (REQUIREMENTS 5.9), by real clicks on Log sources. A second
