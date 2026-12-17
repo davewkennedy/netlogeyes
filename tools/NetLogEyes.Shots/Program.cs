@@ -262,6 +262,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_COUNTRY") is not null)   // the
     Console.WriteLine(failures == 0 ? "COUNTRY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_FLAGS") is not null)   // the country flag checks alone
+{
+    CountryFlagChecks();
+    Console.WriteLine(failures == 0 ? "FLAG CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_SCROLL") is not null)   // the raw log scroll bar checks alone
 {
     ScrollBarChecks();
@@ -3859,6 +3865,7 @@ SitesChecks();
 CountryChecks();
 ScrollBarChecks();
 LoadMoreChecks();
+CountryFlagChecks();
 
 // ------------------------------------------------------- raw log scroll bar
 // The raw log's up-and-down bar (David, 2026-12-16) is always shown at the
@@ -4485,6 +4492,396 @@ void CountryChecks()
     vm.SelectedRange = rangeWas;
     vm.MaskIps = maskWas;
     vm.DismissJobCommand.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
+// ------------------------------------------------------- country flags
+// Flags in the raw log only (6.7.14, David). The Country column's cells
+// have a template of their own (FlagTextBlock: the flag, then the code), and
+// an opened line's Country has the flag before the name. A flag is decoded
+// the first time it is drawn, then kept. LAN, empty and unknown codes get
+// none, and their text lines up with the codes'. On screen a flag is its
+// file's pixels scaled 2 to 1 on whole pixels, with a thin line over its
+// edge in either theme; at 200% it is the file's pixels one for one. A click
+// on the flag still opens the line, a right-click still offers Show only and
+// Hide, and its tooltip still names the country. No other screen has flags,
+// but an address's lines on IP Addresses (the raw log again) do.
+// Shots 85 to 89: dark and light, closed and opened, and 200%.
+void CountryFlagChecks()
+{
+    var raw = vm.RawLog;
+    string Label(string code) => NetLogEyes.Core.Geo.CountryTable.Label(code);
+    Rect InWindow(Visual v) => v.TranslatePoint(default, win) is { } p ? new Rect(p, v.Bounds.Size) : default;
+    Avalonia.Media.Color Res(Control c, string key) =>
+        c.TryFindResource(key, c.ActualThemeVariant, out var v) && v is Avalonia.Media.ISolidColorBrush b ? b.Color : default;
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    var groupWas = vm.Group;
+    var rangeWas = vm.SelectedRange;
+    bool maskWas = vm.MaskIps;
+    vm.Group = VisitorGroup.All;
+    vm.SelectedRange = vm.Ranges.First(r => r.Days == 0);   // all time
+    vm.MaskIps = false;
+    vm.IsLight = false;
+    int decodedBefore = NetLogEyes.App.Controls.CountryFlags.Decoded;
+
+    // The newest lines, so they are on top: one from this machine (::1, a
+    // LAN address), then one from each country in the made-up file and one
+    // from its gap (no country).
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    if (raw.IsSorted) raw.Sort(RawColumn.Time, true);
+    Pump(vm.RefreshNowAsync(), 300);
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    var newest = new[] { raw.Rows.Count > 0 ? raw.Rows[0].Row.TimestampUtc : DateTime.UtcNow, DateTime.UtcNow }.Max().AddSeconds(20);
+    var folder = vm.LogSources.First().Path;
+    var lastLog = Directory.GetFiles(folder, "u_ex*.log").OrderByDescending(f => f, StringComparer.Ordinal).First();
+    var header = File.ReadLines(lastLog).TakeWhile(l => l.StartsWith('#')).ToList();
+    var fields = header.Last(l => l.StartsWith("#Fields:")).Split(' ').Skip(1).ToList();
+    var template = File.ReadLines(lastLog).First(l => !l.StartsWith('#'));
+    string[] newcomers = { "::1", "192.0.2.201", "192.0.2.150", "203.0.113.20", "203.0.113.200", "2001:db8::5", "203.0.113.60" };
+    var added = newcomers.Select((ip, i) =>
+    {
+        var line = template.Split(' ');
+        var t = newest.AddSeconds(-i);
+        line[fields.IndexOf("date")] = t.ToString("yyyy-MM-dd", inv);
+        line[fields.IndexOf("time")] = t.ToString("HH:mm:ss", inv);
+        line[fields.IndexOf("c-ip")] = ip;
+        return string.Join(' ', line);
+    });
+    var lanFile = Path.Combine(folder, $"u_ex{newest.ToString("yyMMdd", inv)}_flags.log");
+    File.WriteAllLines(lanFile, header.Concat(added));
+    foreach (var s in vm.LogSources.ToList()) Pump(data.ImportAsync(s.Id, null, CancellationToken.None), 100);
+    Pump(vm.RefreshNowAsync(), 300);
+    win.MouseMove(new Point(1, 1));   // no line under the pointer
+    var scroller = win.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == "LinesScroller" && s.IsEffectivelyVisible);
+    var lines = scroller?.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(i => i.Name == "LinesItems");
+    if (scroller is not null) scroller.Offset = default;
+    Pump(ms: 600);
+
+    // The cells on screen: each line's Country cell is a FlagTextBlock, every other cell a plain TextBlock.
+    List<TextBlock> CellsShown() => lines is null || scroller is null ? new()
+        : lines.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.DataContext is RawCellVM && t.IsEffectivelyVisible && InWindow(t).Intersects(InWindow(scroller))).ToList();
+    var cells = CellsShown();
+    var country = cells.OfType<NetLogEyes.App.Controls.FlagTextBlock>().ToList();
+    int linesShown = cells.Select(t => ((RawCellVM)t.DataContext!).Row).Distinct().Count();
+    var topCodes = raw.Rows.Take(newcomers.Length).Select(r => r.Row.Country).ToList();
+    Check(topCodes.SequenceEqual(newcomers.Select(vm.CountryOf)) && topCodes[0] == "LAN" && topCodes[^1] == ""
+          && country.Count == linesShown && linesShown > 10
+          && country.All(t => t.DataContext is RawCellVM { IsCountry: true } c && t.Code == c.Text && t.Text == c.Text)
+          && cells.Where(t => t is not NetLogEyes.App.Controls.FlagTextBlock).All(t => t.DataContext is RawCellVM { IsCountry: false }),
+        $"flags: each line's Country cell has a template of its own ({country.Count} for {linesShown} lines on screen); the other cells are text "
+        + $"(the newest lines: {string.Join(",", topCodes.Select(c => c.Length == 0 ? "(none)" : c))})");
+
+    // Where the flags are drawn: before the code, where the other cells'
+    // text starts, centred on the line; none for LAN and empty, whose text
+    // starts where the codes' does.
+    double textLeft = cells.First(t => t is not NetLogEyes.App.Controls.FlagTextBlock).Padding.Left;
+    var flagged = country.Where(t => NetLogEyes.App.Controls.CountryFlags.For(t.Code) is not null).ToList();
+    var lan = country.FirstOrDefault(t => t.Text == "LAN");
+    var empty = country.FirstOrDefault(t => string.IsNullOrEmpty(t.Text));
+    bool Centred(NetLogEyes.App.Controls.FlagTextBlock t) =>
+        Math.Abs(t.FlagBounds.Center.Y - (t.Padding.Top + t.TextLayout.Height / 2)) <= 0.5;
+    var codesShown = flagged.Select(t => t.Code).Distinct().ToList();
+    Check(flagged.Count > 0 && codesShown.Count >= 5 && codesShown.Contains("JP")
+          && flagged.All(t => t.FlagBounds is { Width: 16, Height: 12 } fb && fb.X == textLeft && Centred(t))
+          && lan is { FlagBounds.Width: 0 } && empty is { FlagBounds.Width: 0 }
+          && country.All(t => t.Padding.Left == textLeft + 16 + 5)
+          && cells.Where(t => t is not NetLogEyes.App.Controls.FlagTextBlock).All(t => t.Padding.Left == textLeft),
+        $"flags: a 16 x 12 flag before each code that has one ({string.Join(" ", codesShown)}), where the other cells' text starts ({textLeft}), centred on the line "
+        + $"(at {flagged.FirstOrDefault()?.FlagBounds}); none for LAN ({lan is not null}) or empty ({empty is not null}); every code's text starts at {textLeft + 21}");
+
+    // The column keeps its width (76), and a double-click fit keeps the
+    // flag's room: no code is cut short either way.
+    var countryCol = raw.Columns.First(c => c.Column == RawColumn.Country && !c.IsExtra);
+    bool Whole(NetLogEyes.App.Controls.FlagTextBlock t) => t.Padding.Left + t.TextLayout.WidthIncludingTrailingWhitespace + t.Padding.Right <= t.Bounds.Width + 0.01;
+    double widthWas = countryCol.Width;
+    bool wholeBefore = country.All(Whole);
+    win.GetVisualDescendants().OfType<RawLogView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.AutoFit(countryCol);
+    Pump(ms: 300);
+    var fitted = CellsShown().OfType<NetLogEyes.App.Controls.FlagTextBlock>().ToList();
+    double fitWidth = countryCol.Width;
+    bool wholeFitted = fitted.Count > 0 && fitted.All(Whole) && fitted.All(t => Math.Abs(t.Bounds.Width - fitWidth) <= 0.5);
+    countryCol.SetWidth(widthWas);
+    Pump(ms: 300);
+    Check(RawColumns.Width(RawColumn.Country, false) == 76 && wholeBefore && wholeFitted && fitWidth >= textLeft + 16 + 5,
+        $"flags: the Country column is still 76 wide at first ({widthWas} now) with every code whole, and a double-click fit keeps the flag's room ({fitWidth} wide, codes whole: {wholeFitted})");
+    int decodedShown = NetLogEyes.App.Controls.CountryFlags.Decoded;
+    Check(decodedShown >= codesShown.Count && decodedShown <= 20 && decodedBefore <= decodedShown,
+        $"flags: decoded as drawn, one per code ({decodedShown} so far, {decodedBefore} before these checks), not all 251 at once");
+
+    // The pixels, dark then light: the file's 32 x 24 scaled 2 to 1 (each
+    // pixel the average of 2 x 2) on whole pixels, and the theme's edge line
+    // blended over the outer ring; nothing drawn outside it.
+    Avalonia.Media.Color Px(Avalonia.Platform.ILockedFramebuffer fb, int x, int y)
+    {
+        int v = System.Runtime.InteropServices.Marshal.ReadInt32(fb.Address, y * fb.RowBytes + x * 4);
+        byte b0 = (byte)v, b1 = (byte)(v >> 8), b2 = (byte)(v >> 16), a = (byte)(v >> 24);
+        return fb.Format == Avalonia.Platform.PixelFormat.Rgba8888
+            ? Avalonia.Media.Color.FromArgb(a, b0, b1, b2) : Avalonia.Media.Color.FromArgb(a, b2, b1, b0);
+    }
+    Avalonia.Media.Color[,] Pixels(Avalonia.Media.Imaging.Bitmap b)
+    {
+        var copy = new Avalonia.Media.Imaging.WriteableBitmap(b.PixelSize, new Vector(96, 96),
+            Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+        using var fb = copy.Lock();
+        b.CopyPixels(fb, Avalonia.Platform.AlphaFormat.Premul);
+        var px = new Avalonia.Media.Color[b.PixelSize.Width, b.PixelSize.Height];
+        for (int y = 0; y < b.PixelSize.Height; y++)
+            for (int x = 0; x < b.PixelSize.Width; x++) px[x, y] = Px(fb, x, y);
+        return px;
+    }
+    int Diff(Avalonia.Media.Color a, Avalonia.Media.Color b) => Math.Max(Math.Abs(a.R - b.R), Math.Max(Math.Abs(a.G - b.G), Math.Abs(a.B - b.B)));
+    Avalonia.Media.Color Over(Avalonia.Media.Color under, Avalonia.Media.Color top)
+    {
+        double a = top.A / 255.0;
+        byte Mix(byte u, byte t) => (byte)Math.Round(u * (1 - a) + t * a);
+        return Avalonia.Media.Color.FromRgb(Mix(under.R, top.R), Mix(under.G, top.G), Mix(under.B, top.B));
+    }
+    // The largest difference from what it should be, inside the flag and
+    // on its edge, and between the pixels just left and right of it and
+    // the background beyond them.
+    (int Inside, int Edge, int Outside, bool Whole) Compare(NetLogEyes.App.Controls.FlagTextBlock t, Avalonia.Platform.ILockedFramebuffer frame)
+    {
+        var src = Pixels(NetLogEyes.App.Controls.CountryFlags.For(t.Code)!);
+        var edge = Res(t, "FlagEdgeBrush");
+        var at = t.TranslatePoint(t.FlagBounds.TopLeft, win)!.Value;
+        bool whole = Math.Abs(at.X - Math.Round(at.X)) < 0.01 && Math.Abs(at.Y - Math.Round(at.Y)) < 0.01;
+        int fx = (int)Math.Round(at.X), fy = (int)Math.Round(at.Y), inside = 0, onEdge = 0, outside = 0;
+        for (int j = 0; j < 12; j++)
+        {
+            for (int i = 0; i < 16; i++)
+            {
+                Avalonia.Media.Color s0 = src[2 * i, 2 * j], s1 = src[2 * i + 1, 2 * j], s2 = src[2 * i, 2 * j + 1], s3 = src[2 * i + 1, 2 * j + 1];
+                var want = Avalonia.Media.Color.FromRgb((byte)Math.Round((s0.R + s1.R + s2.R + s3.R) / 4.0),
+                    (byte)Math.Round((s0.G + s1.G + s2.G + s3.G) / 4.0), (byte)Math.Round((s0.B + s1.B + s2.B + s3.B) / 4.0));
+                bool ring = i == 0 || i == 15 || j == 0 || j == 11;
+                int d = Diff(Px(frame, fx + i, fy + j), ring ? Over(want, edge) : want);
+                if (ring) onEdge = Math.Max(onEdge, d); else inside = Math.Max(inside, d);
+            }
+            outside = Math.Max(outside, Math.Max(Diff(Px(frame, fx - 1, fy + j), Px(frame, fx - 2, fy + j)),
+                Diff(Px(frame, fx + 16, fy + j), Px(frame, fx + 17, fy + j))));
+        }
+        return (inside, onEdge, outside, whole);
+    }
+    var tested = flagged.Where(t => t.Code != "NP").GroupBy(t => t.Code).Select(g => g.First()).ToList();
+    foreach (var light in new[] { false, true })
+    {
+        vm.IsLight = light;
+        win.MouseMove(new Point(1, 1));
+        Pump(ms: 600);
+        string theme = light ? "light" : "dark";
+        var frame = win.CaptureRenderedFrame()!;
+        var results = new List<string>();
+        bool ok = tested.Count > 0;
+        using (var fb = frame.Lock())
+            foreach (var t in tested)
+            {
+                var (inside, onEdge, outside, whole) = Compare(t, fb);
+                results.Add($"{t.Code} {inside}/{onEdge}/{outside}");
+                ok &= whole && inside <= 3 && onEdge <= 3 && outside == 0;
+            }
+        Check(ok, $"flags ({theme}): on screen each is its file scaled 2 to 1 on whole pixels, with the {Res(tested[0], "FlagEdgeBrush")} edge line over its outer pixels "
+            + $"and nothing outside (largest differences inside/edge/outside: {string.Join(", ", results)})");
+        Shot(light ? "87-raw-log-flags-light" : "85-raw-log-flags-dark");
+    }
+    vm.IsLight = false;
+    Pump(ms: 400);
+
+    // 200%: the window drawn at twice the pixels; a flag is its file's
+    // pixels one for one there (inside the edge line, which is two pixels).
+    var big = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(w * 2, h * 2), new Vector(192, 192));
+    big.Render(win);
+    var big2 = new Avalonia.Media.Imaging.WriteableBitmap(big.PixelSize, new Vector(192, 192),
+        Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+    int worst2x = 0;
+    using (var fb = big2.Lock())
+    {
+        big.CopyPixels(fb, Avalonia.Platform.AlphaFormat.Premul);
+        foreach (var t in tested)
+        {
+            var src = Pixels(NetLogEyes.App.Controls.CountryFlags.For(t.Code)!);
+            var at = t.TranslatePoint(t.FlagBounds.TopLeft, win)!.Value;
+            int fx = (int)Math.Round(at.X * 2), fy = (int)Math.Round(at.Y * 2);
+            for (int j = 2; j < 22; j++)
+                for (int i = 2; i < 30; i++)
+                    worst2x = Math.Max(worst2x, Diff(Px(fb, fx + i, fy + j), src[i, j]));
+        }
+    }
+    big.Save(Path.Combine(args[1], "89-raw-log-flags-200.png"));
+    Console.WriteLine(Path.Combine(args[1], "89-raw-log-flags-200.png"));
+    Check(tested.Count > 0 && worst2x <= 3,
+        $"flags at 200%: each is its file's 32 x 24 pixels one for one (largest difference {worst2x}, {tested.Count} flags)");
+
+    // Every flag there is: 32 x 24, one per code; none for LAN, empty,
+    // unknown codes or lower case (CountryTable gives capitals).
+    var all = new List<string>();
+    for (char a = 'A'; a <= 'Z'; a++)
+        for (char b = 'A'; b <= 'Z'; b++)
+            if (NetLogEyes.App.Controls.CountryFlags.For($"{a}{b}") is { } f)
+            {
+                if (f.PixelSize != new PixelSize(32, 24)) all.Add($"{a}{b}:{f.PixelSize}");
+                else all.Add($"{a}{b}");
+            }
+    Check(all.Count == 251 && all.All(c => c.Length == 2) && all.Contains("XK") && all.Contains("EU") && !all.Contains("AP")
+          && new[] { "LAN", "", null, "ZZ", "AP", "QQ", "us", "U", "USA" }.All(c => NetLogEyes.App.Controls.CountryFlags.For(c) is null)
+          && NetLogEyes.App.Controls.CountryFlags.Decoded == 251,
+        $"flags: {all.Count} codes have one, each 32 x 24 (with XK and EU, not AP); none for LAN, empty, ZZ, AP, unknown or lower case; "
+        + $"{NetLogEyes.App.Controls.CountryFlags.Decoded} decoded once all are asked for {string.Join(" ", all.Where(c => c.Length > 2))}");
+    var credit = vm.About.Credits.FirstOrDefault(c => c.Name == "flag-icons");
+    Check(credit is { Licence: "MIT" } && credit.Use.Contains("Panayiotis Lipiridis"),
+        $"flags: About credits them: {credit?.Name} - {credit?.Use} ({credit?.Licence})");
+
+    // On the flag itself: the tooltip names the country, a right-click
+    // offers Show only and Hide for it, and a click opens the line.
+    void ClosePopups()
+    {
+        foreach (var c in win.GetVisualDescendants().OfType<Control>().Where(ToolTip.GetIsOpen).ToList()) ToolTip.SetIsOpen(c, false);
+        Dispatcher.UIThread.RunJobs();
+    }
+    void PressAt(Point p, MouseButton button)
+    {
+        ClosePopups();
+        win.MouseMove(p);
+        ClosePopups();   // a tooltip that opens on the move could take the press
+        win.MouseDown(p, button);
+        win.MouseUp(p, button);
+        Pump(ms: 400);
+    }
+    // The white one (JP), whose edge needs the line most.
+    var target = flagged.FirstOrDefault(t => t.Code == "JP") ?? flagged.FirstOrDefault();
+    var targetCell = target?.DataContext as RawCellVM;
+    var code = target?.Code ?? "";
+    Point? OnFlag() => target?.TranslatePoint(target.FlagBounds.Center, win);
+    var countryName = NetLogEyes.Core.Geo.CountryTable.NameOf(code);
+    List<string?> Tips() => Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<ToolTip>()
+        .Where(t => t.IsEffectivelyVisible).Select(t => t.Content as string).ToList() ?? new();
+    if (target is not null && OnFlag() is { } hover)
+    {
+        // The tooltip's show delay is a DispatcherTimer, and timers don't
+        // tick in this loop (a 200 ms one didn't in 2 s, 2026-12-17), so
+        // here it opens at once: the pointer finds the cell and its tip.
+        ToolTip.SetShowDelay(target, 0);
+        ClosePopups();
+        win.MouseMove(hover);
+        WaitFor(() => ToolTip.GetIsOpen(target) && Tips().Contains(countryName), 3000);
+    }
+    var tips = Tips();
+    Check(target is not null && win.InputHitTest(OnFlag() ?? default) == target && ToolTip.GetIsOpen(target)
+          && ToolTip.GetTip(target) as string == countryName && tips.Contains(countryName) && countryName != code,
+        $"flags: pointing at the flag shows the country's name ({code}: tooltips shown: {string.Join(", ", tips.Select(t => $"\"{t}\""))})");
+    target?.ClearValue(ToolTip.ShowDelayProperty);
+    if (OnFlag() is { } right) PressAt(right, MouseButton.Right);
+    var showOnly = InPopup<MenuItem>(m => m.Header as string == $"Show only country \"{Label(code)}\"");
+    var hide = InPopup<MenuItem>(m => m.Header as string == $"Hide country \"{Label(code)}\"");
+    Check(showOnly is not null && hide is not null,
+        $"flags: right-click on the flag: Show only and Hide for {Label(code)} ({showOnly?.Header}; {hide?.Header})");
+    CloseMenus();
+
+    // Opened: the LAN line's Country has no flag (then it's closed again);
+    // a country's has it before the code and name.
+    StackPanel? DetailCountry() => win.GetVisualDescendants().OfType<StackPanel>()
+        .FirstOrDefault(s => s.Name == "DetailCountry" && s.IsEffectivelyVisible);
+    Point? Middle(Control? c) => c?.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), win);
+    var lanRow = (lan?.DataContext as RawCellVM)?.Row;
+    if (Middle(lan) is { } lanAt) PressAt(lanAt, MouseButton.Left);
+    WaitFor(() => lanRow is { IsExpanded: true, Detail: not null });
+    Pump(ms: 300);
+    var lanDetail = DetailCountry();
+    var lanTexts = lanDetail?.Children.OfType<TextBlock>().ToList();
+    Check(lanRow is { IsExpanded: true } && lanDetail is not null
+          && lanDetail.GetVisualDescendants().OfType<NetLogEyes.App.Controls.FlagIcon>().All(f => !f.IsVisible)
+          && lanTexts?.Select(t => t.Text).SequenceEqual(new[] { "Country", Label("LAN") }) == true,
+        $"flags: the opened LAN line says \"{string.Join(" ", lanTexts?.Select(t => t.Text) ?? Array.Empty<string>())}\", with no flag");
+    if (Middle(lan) is { } lanAgain) PressAt(lanAgain, MouseButton.Left);
+    WaitFor(() => lanRow is { IsExpanded: false });
+    Pump(ms: 300);
+    if (OnFlag() is { } left) PressAt(left, MouseButton.Left);
+    WaitFor(() => targetCell?.Row is { IsExpanded: true, Detail: not null });
+    win.MouseMove(new Point(1, 1));
+    Pump(ms: 400);
+    var open = DetailCountry();
+    var icon = open?.Children.OfType<NetLogEyes.App.Controls.FlagIcon>().FirstOrDefault();
+    var openTexts = open?.Children.OfType<TextBlock>().ToList();
+    Check(targetCell?.Row is { IsExpanded: true } && lanRow?.IsExpanded == false && icon is { IsEffectivelyVisible: true } && icon.Code == code
+          && icon.Bounds.Size == new Size(16, 12) && openTexts?.Count == 2 && openTexts[1].Text == Label(code)
+          && Math.Abs(icon.Bounds.Center.Y - openTexts[1].Bounds.Center.Y) <= 0.5
+          && Math.Abs(icon.Bounds.Left - openTexts[0].Bounds.Right - 5) <= 0.5 && Math.Abs(openTexts[1].Bounds.Left - icon.Bounds.Right - 5) <= 0.5
+          && ToolTip.GetTip(open!) as string == RawColumns.CountryExplanation,
+        $"flags: a click on the flag opens the line; its Country: \"Country\", the flag ({icon?.Code}, {icon?.Bounds.Size}), \"{openTexts?.ElementAtOrDefault(1)?.Text}\", centred on the line");
+    Shot("86-raw-log-flags-dark-open");
+    vm.IsLight = true;
+    Pump(ms: 400);
+    Check(open?.IsEffectivelyVisible == true && icon?.IsEffectivelyVisible == true && icon.EdgeBrush is Avalonia.Media.ISolidColorBrush eb
+          && eb.Color == Res(icon, "FlagEdgeBrush") && target?.EdgeBrush is Avalonia.Media.ISolidColorBrush cb && cb.Color == eb.Color,
+        $"flags (light): the edge line follows the theme ({(icon?.EdgeBrush as Avalonia.Media.ISolidColorBrush)?.Color})");
+    Shot("88-raw-log-flags-light-open");
+    vm.IsLight = false;
+    if (targetCell?.Row is { IsExpanded: true } openRow) Pump(raw.ToggleAsync(openRow), 300);
+
+    // Lines that scroll into view get theirs (rows are reused as they scroll).
+    if (scroller is not null)
+    {
+        scroller.Offset = new Vector(0, scroller.Extent.Height / 2);
+        Pump(ms: 600);
+    }
+    var later = CellsShown().OfType<NetLogEyes.App.Controls.FlagTextBlock>().ToList();
+    Check(later.Count > 10 && later.All(t => t.DataContext is RawCellVM c && t.Code == c.Text
+              && (NetLogEyes.App.Controls.CountryFlags.For(t.Code) is null ? t.FlagBounds.Width == 0 : t.FlagBounds.Width == 16)),
+        $"flags: lines scrolled to halfway down have theirs ({later.Count} on screen: {string.Join(" ", later.Select(t => t.Code).Distinct())})");
+    if (scroller is not null) scroller.Offset = default;
+    Pump(ms: 300);
+
+    // The other screens stay text: no flags there.
+    var withFlags = new List<string>();
+    foreach (var (name, show) in new (string, Action)[]
+             {
+                 ("Overview", () => vm.ShowOverviewCommand.Execute(null)), ("Audience", () => vm.ShowAudienceCommand.Execute(null)),
+                 ("Bots", () => vm.ShowBotsCommand.Execute(null)), ("IP Addresses", () => vm.ShowIpAddressesCommand.Execute(null)),
+                 ("Attacks", () => vm.ShowAttacksCommand.Execute(null)), ("Sites", () => vm.ShowSitesCommand.Execute(null)),
+             })
+    {
+        Page(show);
+        Pump(ms: 300);
+        if (win.GetVisualDescendants().Any(v => v is NetLogEyes.App.Controls.FlagTextBlock or NetLogEyes.App.Controls.FlagIcon
+                && ((Control)v).IsEffectivelyVisible))
+            withFlags.Add(name);
+    }
+    Check(withFlags.Count == 0, "flags: the other screens have none" + (withFlags.Count > 0 ? ": " + string.Join(", ", withFlags) : ""));
+
+    // An address's lines on IP Addresses are the raw log too: they have theirs.
+    var ips = vm.IpAddresses;
+    var listFile = ips.ListPath;
+    var listWas = File.Exists(listFile) ? File.ReadAllBytes(listFile) : null;
+    var someone = raw.Rows.Select(r => r.Row).FirstOrDefault(r => !newcomers.Contains(r.Ip)
+        && NetLogEyes.App.Controls.CountryFlags.For(r.Country) is not null);
+    if (someone is not null)
+    {
+        IpList.Save(listFile, new[] { new IpEntry(someone.Ip) { Name = "Flag check", AddedUtc = DateTime.UtcNow } });
+        ips.Reload();
+        Page(() => vm.ShowIpAddressesCommand.Execute(null));
+        Pump(vm.RefreshNowAsync(), 300);
+        Pump(ms: 600);
+        if (win.GetVisualDescendants().OfType<ListBoxItem>().FirstOrDefault(i => i.DataContext is IpEntryRow r && r.Entry.Address == someone.Ip) is { } item)
+            ClickOn(item);
+        WaitFor(() => ips.Detail is { } d && d.Entry.Address == someone.Ip);
+        ips.Detail?.ShowRawLinesCommand.Execute(null);
+        WaitFor(() => ips.Detail?.RawLog is { Rows.Count: > 0 });
+        Pump(ms: 600);
+    }
+    var entryLines = win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == "EntryRawLog" && c.IsEffectivelyVisible);
+    var entryFlags = entryLines?.GetVisualDescendants().OfType<NetLogEyes.App.Controls.FlagTextBlock>().Where(t => t.IsEffectivelyVisible).ToList();
+    Check(someone is not null && entryFlags is { Count: > 0 } && entryFlags.All(t => t.Code == someone.Country && t.FlagBounds.Width == 16),
+        $"flags: an address's lines on IP Addresses have them too ({someone?.Country}: {entryFlags?.Count} on screen)");
+    if (listWas is not null) File.WriteAllBytes(listFile, listWas);
+    else if (File.Exists(listFile)) File.Delete(listFile);
+    ips.Reload();
+
+    File.Delete(lanFile);   // its line stays imported
+    vm.Group = groupWas;
+    vm.SelectedRange = rangeWas;
+    vm.MaskIps = maskWas;
+    Page(() => vm.ShowRawLogCommand.Execute(null));
     Pump(vm.RefreshNowAsync(), 300);
 }
 

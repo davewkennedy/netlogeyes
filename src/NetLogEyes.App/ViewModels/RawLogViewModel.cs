@@ -134,8 +134,10 @@ public sealed class RawCellVM
     public bool LUnsure => IsLabel && Row.Row.Label == VisitorLabel.Unsure;
     public bool LLikely => IsLabel && Row.Row.Label == VisitorLabel.LikelyBot;
     public bool LKnown => IsLabel && Row.Row.Label == VisitorLabel.KnownBot;
+    /// <summary>A Country cell: its code with the country's flag before it (Controls/CountryFlags), and its name on hover.</summary>
+    public bool IsCountry => Column.Column == RawColumn.Country && !Column.IsExtra;
     /// <summary>The whole text when it may be cut short; a country's name for its code.</summary>
-    public string ToolTip => Column.Column == RawColumn.Country && !Column.IsExtra ? CountryTable.NameOf(Text)
+    public string ToolTip => IsCountry ? CountryTable.NameOf(Text)
         : Text.Length > 24 ? Text : "";
 }
 
@@ -197,6 +199,7 @@ public sealed class RawDetailVM
         AgentText = Masked(d.Row.Agent);
         TypeText = d.Row.Type + " (by extension)";
         ThreatText = d.Row.Threat;
+        CountryCode = d.Row.Country;
         CountryText = CountryTable.Label(d.Row.Country);
         Cves = d.Cves.Select(c => new CveItem(string.Join(", ", c.Cves), c.Severity, c.Name)).ToList();
     }
@@ -217,6 +220,8 @@ public sealed class RawDetailVM
     public string ThreatText { get; }
     public bool HasThreat => ThreatText.Length > 0;
     public string ThreatTip => ThreatSignals.Explanation;
+    /// <summary>"DE": the address's country code, for its flag; "LAN" or empty too.</summary>
+    public string CountryCode { get; }
     /// <summary>"DE (Germany)": the address's country, or empty.</summary>
     public string CountryText { get; }
     public bool HasCountry => CountryText.Length > 0;

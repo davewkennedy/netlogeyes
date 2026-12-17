@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
              xmlns:core="using:NetLogEyes.Core.Analysis"
              x:Class="NetLogEyes.App.Views.RawLogView"
              x:DataType="vm:RawLogViewModel">
@@ -42,6 +43,12 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
       <Setter Property="Padding" Value="6,7"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <!-- A Country cell (FlagTextBlock): its flag goes where the text would
+         start, and the code comes after it: 6 + the flag (16) + a 5 px gap
+         (CountryFlags.Width, Gap). The same with no flag, so codes line up. -->
+    <Style Selector="TextBlock.cell.flag">
+      <Setter Property="Padding" Value="27,7,6,7"/>
     </Style>
     <!-- Load more (10.15). At work: warm, with a filling bar and Stop.
          Finished: calm, a tick in the accent colour and no bar; stopped or
@@ -544,17 +551,30 @@
                           <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
-                          <DataTemplate DataType="vm:RawCellVM">
-                            <TextBlock Classes="cell" Width="{Binding Column.Width}" Text="{Binding Text}"
-                                       Classes.mono="{Binding Mono}" Background="Transparent"
-                                       Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
-                                       Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
-                                       Classes.threat="{Binding Threat}" Classes.cve="{Binding Cve}" Classes.cvemedium="{Binding CveMedium}"
-                                       Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
-                                       Classes.lknown="{Binding LKnown}"
-                                       TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
-                                       ToolTip.Tip="{Binding ToolTip}"/>
-                          </DataTemplate>
+                          <!-- Country cells have a flag before the code (raw log only,
+                               David, 2026-12-17); every other cell is text. -->
+                          <c:RawCellTemplate>
+                            <c:RawCellTemplate.Text>
+                              <DataTemplate DataType="vm:RawCellVM">
+                                <TextBlock Classes="cell" Width="{Binding Column.Width}" Text="{Binding Text}"
+                                           Classes.mono="{Binding Mono}" Background="Transparent"
+                                           Classes.s2="{Binding S2}" Classes.s3="{Binding S3}"
+                                           Classes.s4="{Binding S4}" Classes.s5="{Binding S5}"
+                                           Classes.threat="{Binding Threat}" Classes.cve="{Binding Cve}" Classes.cvemedium="{Binding CveMedium}"
+                                           Classes.lunsure="{Binding LUnsure}" Classes.llikely="{Binding LLikely}"
+                                           Classes.lknown="{Binding LKnown}"
+                                           TextAlignment="{Binding RightAlign, Converter={x:Static vm:Converters.RightTextIfTrue}}"
+                                           ToolTip.Tip="{Binding ToolTip}"/>
+                              </DataTemplate>
+                            </c:RawCellTemplate.Text>
+                            <c:RawCellTemplate.Country>
+                              <DataTemplate DataType="vm:RawCellVM">
+                                <c:FlagTextBlock Classes="cell flag" Width="{Binding Column.Width}" Text="{Binding Text}"
+                                                 Code="{Binding Text}" EdgeBrush="{DynamicResource FlagEdgeBrush}"
+                                                 Background="Transparent" ToolTip.Tip="{Binding ToolTip}"/>
+                              </DataTemplate>
+                            </c:RawCellTemplate.Country>
+                          </c:RawCellTemplate>
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
 
@@ -582,10 +602,15 @@
                                 <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
                                 <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
                               </TextBlock>
-                              <TextBlock Margin="0,0,28,4" IsVisible="{Binding Detail.HasCountry}" ToolTip.Tip="{Binding Detail.CountryTip}">
-                                <Run Text="Country " Foreground="{DynamicResource MutedBrush}"/>
-                                <Run Text="{Binding Detail.CountryText}" Foreground="{DynamicResource TextBrush}"/>
-                              </TextBlock>
+                              <!-- The flag between the word and "DE (Germany)"; none for LAN. -->
+                              <StackPanel x:Name="DetailCountry" Orientation="Horizontal" Margin="0,0,28,4" Background="Transparent"
+                                          IsVisible="{Binding Detail.HasCountry}" ToolTip.Tip="{Binding Detail.CountryTip}">
+                                <TextBlock Text="Country" Foreground="{DynamicResource MutedBrush}"/>
+                                <c:FlagIcon Code="{Binding Detail.CountryCode}" EdgeBrush="{DynamicResource FlagEdgeBrush}"
+                                            Margin="5,0,0,0" VerticalAlignment="Center"
+                                            IsVisible="{Binding Detail.CountryCode, Converter={x:Static c:CountryFlags.Has}}"/>
+                                <TextBlock Text="{Binding Detail.CountryText}" Foreground="{DynamicResource TextBrush}" Margin="5,0,0,0"/>
+                              </StackPanel>
                               <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
                                 <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
                                 <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>

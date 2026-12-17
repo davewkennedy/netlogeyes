@@ -121,6 +121,11 @@ Session       One run of the application, from start to close.
 6.7.13 The raw log's Country column shall sort, list its values with
        counts, take filters from its heading and its cells, and take a
        query (10.10), like the other columns.
+6.7.14 The raw log shall show a small flag before each country's code,
+       in the Country column and in an opened line (an address's lines
+       on IP Addresses are the raw log too); LAN and no country shall
+       have none. Other screens, exports and copies shall keep the code
+       alone. (Added 2026-12-17 by David: "Only on the raw log.")
 
 7. Bot detection
 ----------------

@@ -47,6 +47,8 @@ public sealed partial class AboutViewModel : ObservableObject
         new("Nuclei templates", "CVE signatures", "MIT"),
         // Not in the source: the user downloads the file (6.7).
         new("DB-IP IP to Country Lite", "the country of each address: IP Geolocation by DB-IP", "CC BY 4.0"),
+        // Drawn small for the raw log (Assets/flags, with the licence).
+        new("flag-icons", "the country flags in the raw log, by Panayiotis Lipiridis", "MIT"),
         new("YamlDotNet", "reading the templates", "MIT"),
         new("Inter", "typeface", "SIL Open Font License 1.1"),
         new(".NET", "runtime", "MIT"),

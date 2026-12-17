@@ -27,6 +27,18 @@ The data is DB-IP's lite edition, with its accuracy, given as is and
 without warranty. A country is where an address's network is
 registered, not where the person using it is.
 
+Country flags: flag-icons
+-------------------------
+flag-icons 7.9.0 (MIT), Copyright (c) 2013 Panayiotis Lipiridis:
+https://github.com/lipis/flag-icons
+
+The raw log shows a small flag before each country's code. The flags
+are flag-icons' 4 x 3 drawings, each drawn once as a 32 x 24 PNG (every
+pixel the average of the drawing under it, and each rectangular flag
+solid to its edges); nothing else was changed. They are in
+src/NetLogEyes.App/Assets/flags, with the licence text:
+src/NetLogEyes.App/Assets/flags/LICENSE-flag-icons.txt
+
 Libraries, data and fonts
 -------------------------
 - Avalonia (MIT): the user interface. https://avaloniaui.net/

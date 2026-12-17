@@ -34,6 +34,9 @@
           <SolidColorBrush x:Key="CodeBgBrush" Color="#0B0E13"/>
           <SolidColorBrush x:Key="KnownFgBrush" Color="#F4A26B"/>
           <SolidColorBrush x:Key="SelBgBrush" Color="#133A36"/>
+          <!-- The line over a flag's edge in the raw log (CountryFlags):
+               light here, so a dark flag still shows where it ends. -->
+          <SolidColorBrush x:Key="FlagEdgeBrush" Color="#59FFFFFF"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
           <SolidColorBrush x:Key="BgBrush" Color="#F7F8FA"/>
@@ -61,6 +64,8 @@
           <SolidColorBrush x:Key="CodeBgBrush" Color="#F1F3F6"/>
           <SolidColorBrush x:Key="KnownFgBrush" Color="#A04D16"/>
           <SolidColorBrush x:Key="SelBgBrush" Color="#D7F1EE"/>
+          <!-- Dark here, so a white flag (Japan's) still shows where it ends. -->
+          <SolidColorBrush x:Key="FlagEdgeBrush" Color="#40000000"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>

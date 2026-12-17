@@ -122,7 +122,8 @@ never leave your computer.
   in the database; addresses already there get theirs in the background.
   A country is where the address's network is registered, not where the
   person is (a VPN or a cloud server shows its own). IP Geolocation by
-  [DB-IP](https://db-ip.com).
+  [DB-IP](https://db-ip.com). In the raw log, the country's flag stands
+  before its code.
 - PDF reports (printed light, with or without tables) and CSV export of
   the raw log.
 - **Mask IP addresses** for screenshots and screen sharing: the last
@@ -297,6 +298,10 @@ Third-party pieces:
 - [DB-IP IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
   (CC BY 4.0): the Country column. Not included here: you download it.
   IP Geolocation by [DB-IP](https://db-ip.com).
+- [flag-icons](https://github.com/lipis/flag-icons) 7.9.0 (MIT): the
+  country flags in the raw log, drawn as small PNGs. Licence text:
+  [src/NetLogEyes.App/Assets/flags/LICENSE-flag-icons.txt](src/NetLogEyes.App/Assets/flags/LICENSE-flag-icons.txt).
 
 [NOTICES.txt](NOTICES.txt) has them all, with what NetLogEyes does with
-the DB-IP file (reads it into a lookup table; never changes it).
+the DB-IP file (reads it into a lookup table; never changes it) and the
+flags (draws each once at 32 x 24).
