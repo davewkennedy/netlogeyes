@@ -202,6 +202,64 @@ public sealed class RawLog
         return list;
     }
 
+    /// <summary>
+    /// The ids of the lines <see cref="Rows"/> would give for the same query
+    /// (Offset and Limit included), in the same order: the first step of
+    /// loading a big block (Load more, REQUIREMENTS 10.15). A sort that no
+    /// index gives (by page, say) runs once for the whole block, and the
+    /// lines' text is then read in parts with <see cref="RowsByIds"/>.
+    /// </summary>
+    public List<long> Ids(RawLogQuery q)
+    {
+        var (where, args) = new FilterSql(_store).Where(q.ScopeInRange);
+        if (q.SortBy == RawColumn.Type) _store.EnsureUriTypes();
+        if (q.SortBy == RawColumn.Threat) _store.EnsureThreat();
+        if (q.SortBy is RawColumn.Cve or RawColumn.CveSeverity) _store.EnsureCves();
+        var (sortExpr, sortJoin) = SortKey(q.SortBy);
+        if (sortJoin is not null) where = FilterSql.InsertJoins(where, sortJoin);
+        var dir = q.Descending ? "DESC" : "ASC";
+        using var cmd = _store.Cmd($"SELECT r.id {where} ORDER BY {sortExpr} {dir}, r.id {dir} LIMIT @lim OFFSET @off");
+        FilterSql.Bind(cmd, args);
+        cmd.Parameters.AddWithValue("@lim", Math.Max(0, q.Limit));
+        cmd.Parameters.AddWithValue("@off", Math.Max(0, q.Offset));
+        var ids = new List<long>(Math.Clamp(q.Limit, 0, 1 << 16));
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return ids;
+    }
+
+    /// <summary>
+    /// The lines with these ids, in the order given; an id no longer in the
+    /// database is left out. With a <paramref name="pool"/>, text that many
+    /// lines share (an agent, a page, an address) is read once and kept once.
+    /// </summary>
+    public List<RawRow> RowsByIds(IReadOnlyList<long> ids, RowPool? pool = null)
+    {
+        const int part = 2000;
+        var found = new Dictionary<long, RawRow>(Math.Min(ids.Count, part));
+        var list = new List<RawRow>(ids.Count);
+        var sql = new StringBuilder();
+        for (int i = 0; i < ids.Count; i += part)
+        {
+            int n = Math.Min(part, ids.Count - i);
+            sql.Clear().Append("SELECT ").Append(RowColumns).Append(", ").Append(PoolColumns)
+                .Append(" FROM requests r ").Append(RowJoins).Append(" WHERE r.id IN (");
+            for (int k = 0; k < n; k++) sql.Append(k == 0 ? "" : ",").Append(ids[i + k]);
+            sql.Append(')');
+            found.Clear();
+            using (var cmd = _store.Cmd(sql.ToString()))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read())
+                {
+                    var row = ReadRow(r, pool);
+                    found[row.Id] = row;
+                }
+            for (int k = 0; k < n; k++)
+                if (found.TryGetValue(ids[i + k], out var row)) list.Add(row);
+        }
+        return list;
+    }
+
     /// <summary>How many lines the query covers, within its time range (paging ignored).</summary>
     public long Count(RawLogQuery q) => Count(q.ScopeInRange);
 
@@ -452,6 +510,8 @@ public sealed class RawLog
         u.threat, q.threat, ct.cves, ct.severity, sn.name, i.country
         """;
     private const int RowColumnCount = 34;
+    // After RowColumns, for a RowPool: what the shared text is kept by.
+    private const string PoolColumns = "r.ip_id, r.uri_id, r.agent_id, r.query_id, r.referer_id";
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -463,28 +523,62 @@ public sealed class RawLog
         JOIN sites sn ON sn.id = r.site_id
         """;
 
-    private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r)
+    private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r) => ReadRow(r, null);
+
+    // With a pool, the query also selected PoolColumns (from column 34).
+    private static RawRow ReadRow(Microsoft.Data.Sqlite.SqliteDataReader r, RowPool? pool)
     {
         string? S(int i) => r.IsDBNull(i) ? null : r.GetString(i);
         int? I(int i) => r.IsDBNull(i) ? null : r.GetInt32(i);
         long? L(int i) => r.IsDBNull(i) ? null : r.GetInt64(i);
-        return new RawRow(
-            r.GetInt64(0), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)).UtcDateTime, r.GetString(2),
-            r.GetString(3), r.GetString(4), S(5), r.GetInt32(6), I(7), I(8), I(9), S(10),
-            r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15),
-            (VisitorLabel)r.GetInt32(16), r.GetInt64(17) == 1, S(18) ?? "", r.GetInt64(19),
-            S(20), I(21), S(22), S(23), L(24), L(25))
+        string? P(string? s) => s is null || pool is null ? s : pool.Text(s);
+        // The text that comes from the dictionary tables, read once per id
+        // with a pool (each read makes a new string).
+        (string Text, string? Country) ip;
+        (string Text, string? Type, string? Threat) uri;
+        (string Text, string Browser, string Version, string Os, string Device) agent;
+        (string? Text, string? Threat) query = (null, null);
+        string? referrer = null, reason;
+        if (pool is null)
         {
-            Extra = ExtraOf(S(26)),
-            Type = S(27) ?? UriTypes.Of(r.GetString(4)),
+            ip = (r.GetString(2), S(33));
+            uri = (r.GetString(4), S(27), S(28));
+            agent = (r.GetString(11), r.GetString(12), r.GetString(13), r.GetString(14), r.GetString(15));
+            query = (S(5), S(29));
+            referrer = S(10);
+            reason = S(18);
+        }
+        else
+        {
+            long ipId = r.GetInt64(34), uriId = r.GetInt64(35), agentId = r.GetInt64(36), visitorId = r.GetInt64(19);
+            if (!pool.Ips.TryGetValue(ipId, out ip)) pool.Ips[ipId] = ip = (r.GetString(2), P(S(33)));
+            if (!pool.Uris.TryGetValue(uriId, out uri)) pool.Uris[uriId] = uri = (r.GetString(4), P(S(27)), P(S(28)));
+            if (!pool.Agents.TryGetValue(agentId, out agent))
+                pool.Agents[agentId] = agent = (r.GetString(11), P(r.GetString(12))!, P(r.GetString(13))!, P(r.GetString(14))!, P(r.GetString(15))!);
+            if (L(37) is { } queryId && !pool.Queries.TryGetValue(queryId, out query)) pool.Queries[queryId] = query = (S(5), P(S(29)));
+            if (L(38) is { } refId && !pool.Referrers.TryGetValue(refId, out referrer)) pool.Referrers[refId] = referrer = S(10);
+            if (!pool.Reasons.TryGetValue(visitorId, out reason)) pool.Reasons[visitorId] = reason = P(S(18));
+        }
+        return new RawRow(
+            r.GetInt64(0), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(1)).UtcDateTime, ip.Text,
+            P(r.GetString(3))!, uri.Text, query.Text, r.GetInt32(6), I(7), I(8), I(9), referrer,
+            agent.Text, agent.Browser, agent.Version, agent.Os, agent.Device,
+            (VisitorLabel)r.GetInt32(16), r.GetInt64(17) == 1, reason ?? "", r.GetInt64(19),
+            P(S(20)), I(21), P(S(22)), P(S(23)), L(24), L(25))
+        {
+            Extra = pool is null ? ExtraOf(S(26)) : pool.Extra(S(26)),
+            Type = uri.Type ?? UriTypes.Of(uri.Text),
             // The path's threat, or the query's if the path is clean ('').
-            Threat = S(28) is { Length: > 0 } pt ? pt : (S(29) ?? ""),
-            Cve = S(30) ?? "",
-            CveSeverity = S(31) ?? "",
-            Site = r.GetString(32),
-            Country = S(33) ?? "",
+            Threat = uri.Threat is { Length: > 0 } pt ? pt : (query.Threat ?? ""),
+            Cve = P(S(30)) ?? "",
+            CveSeverity = P(S(31)) ?? "",
+            Site = P(r.GetString(32))!,
+            Country = ip.Country ?? "",
         };
     }
+
+    /// <summary>The fields outside the standard set, from their stored JSON (for RowPool).</summary>
+    internal static IReadOnlyDictionary<string, string>? ExtraFrom(string? json) => ExtraOf(json);
 
     private static IReadOnlyDictionary<string, string>? ExtraOf(string? json) =>
         json is null ? null : System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json);

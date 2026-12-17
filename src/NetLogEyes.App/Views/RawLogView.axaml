@@ -43,6 +43,40 @@
       <Setter Property="Padding" Value="6,7"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
+    <!-- Load more (10.15). At work: warm, with a filling bar and Stop.
+         Finished: calm, a tick in the accent colour and no bar; stopped or
+         failed, in the warning colour. -->
+    <Style Selector="Border.loading">
+      <Setter Property="Background" Value="{DynamicResource WarnBgBrush}"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="10,4,4,4"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="ProgressBar.loading">
+      <Setter Property="Width" Value="180"/>
+      <Setter Property="MinWidth" Value="180"/>
+      <Setter Property="Height" Value="8"/>
+      <Setter Property="MinHeight" Value="8"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="Border.loaded">
+      <Setter Property="Background" Value="{DynamicResource SelBgBrush}"/>
+      <Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="10,3,4,3"/>
+      <Setter Property="Margin" Value="0,0,0,6"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+    <Style Selector="Border.loaded.warn">
+      <Setter Property="Background" Value="{DynamicResource WarnBgBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.loadedtext">
+      <Setter Property="Foreground" Value="{DynamicResource AccBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.loadedtext.warn">
+      <Setter Property="Foreground" Value="{DynamicResource WarnFgBrush}"/>
+    </Style>
   </UserControl.Styles>
 
   <UserControl.DataTemplates>
@@ -171,6 +205,18 @@
           <TextBlock Classes="muted" Text="{Binding PageText}" VerticalAlignment="Center"/>
           <Button Content="Newer lines" Command="{Binding NewerCommand}" IsEnabled="{Binding CanNewer}"/>
           <Button Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
+          <!-- Load more (10.15): its bar shows above the lines and at the bottom while it works -->
+          <Button x:Name="LoadMoreTop" Content="Load more ▾" IsEnabled="{Binding CanLoadMore}"
+                  ToolTip.Tip="{Binding LoadMoreTip}" ToolTip.ShowOnDisabled="True">
+            <Button.Flyout>
+              <MenuFlyout Placement="BottomEdgeAlignedRight">
+                <MenuItem Header="Next 1,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="1000"/>
+                <MenuItem Header="Next 10,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="10000"/>
+                <MenuItem Header="Next 100,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="100000"/>
+                <MenuItem Header="Next 500,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="500000"/>
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
         </StackPanel>
         <WrapPanel ItemSpacing="14" LineSpacing="6" VerticalAlignment="Center">
           <Button Content="Columns...">
@@ -376,8 +422,53 @@
                     ToolTip.Tip="Show all visitors (on every screen)"/>
           </StackPanel>
         </Border>
+        <!-- Load more at work (10.15.2): a filling bar, how far it has got, and Stop. -->
+        <Border x:Name="LoadingBanner" DockPanel.Dock="Top" Classes="loading" IsVisible="{Binding IsLoadingMore}">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <ProgressBar Classes="loading" IsIndeterminate="{Binding LoadMoreFinding}"
+                         Maximum="{Binding LoadMoreTarget}" Value="{Binding LoadMoreDone}"/>
+            <TextBlock Text="{Binding LoadMoreText}" VerticalAlignment="Center" Foreground="{DynamicResource WarnFgBrush}"/>
+            <Button x:Name="StopTop" Content="Stop" Padding="10,2" Command="{Binding StopLoadingCommand}"
+                    ToolTip.Tip="Stop here: the lines loaded so far stay"/>
+          </StackPanel>
+        </Border>
+        <!-- Load more finished (10.15.4): no bar, a tick and how many came, until the next view. -->
+        <Border x:Name="LoadedBanner" DockPanel.Dock="Top" Classes="loaded" Classes.warn="{Binding LoadedWarn}"
+                IsVisible="{Binding ShowLoaded}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock x:Name="LoadedTop" Classes="loadedtext" Classes.warn="{Binding LoadedWarn}" Text="{Binding LoadedText}"
+                       VerticalAlignment="Center"/>
+            <Button Content="✕" Padding="6,0" FontSize="11" Background="Transparent" VerticalAlignment="Center"
+                    Command="{Binding DismissLoadedCommand}" ToolTip.Tip="Hide this message"/>
+          </StackPanel>
+        </Border>
         <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
-          <Button DockPanel.Dock="Right" Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
+          <!-- Load more next to Older lines (David, 2026-12-16), and its bar while it works (10.15) -->
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" IsVisible="{Binding !IsLoadingMore}">
+            <TextBlock x:Name="LoadedBottom" Classes="loadedtext" Classes.warn="{Binding LoadedWarn}" Text="{Binding LoadedText}"
+                       VerticalAlignment="Center" IsVisible="{Binding ShowLoaded}"/>
+            <Button x:Name="LoadMoreBottom" Content="Load more ▾" IsEnabled="{Binding CanLoadMore}"
+                    ToolTip.Tip="{Binding LoadMoreTip}" ToolTip.ShowOnDisabled="True">
+              <Button.Flyout>
+                <MenuFlyout Placement="TopEdgeAlignedRight">
+                  <MenuItem Header="Next 1,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="1000"/>
+                  <MenuItem Header="Next 10,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="10000"/>
+                  <MenuItem Header="Next 100,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="100000"/>
+                  <MenuItem Header="Next 500,000 lines" Command="{Binding LoadMoreCommand}" CommandParameter="500000"/>
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+            <Button Content="Older lines" Command="{Binding OlderCommand}" IsEnabled="{Binding CanOlder}"/>
+          </StackPanel>
+          <Border x:Name="LoadingBottom" DockPanel.Dock="Right" Classes="loading" Margin="0" IsVisible="{Binding IsLoadingMore}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <ProgressBar Classes="loading" IsIndeterminate="{Binding LoadMoreFinding}"
+                           Maximum="{Binding LoadMoreTarget}" Value="{Binding LoadMoreDone}"/>
+              <TextBlock Text="{Binding LoadMoreText}" VerticalAlignment="Center" Foreground="{DynamicResource WarnFgBrush}"/>
+              <Button x:Name="StopBottom" Content="Stop" Padding="10,2" Command="{Binding StopLoadingCommand}"
+                      ToolTip.Tip="Stop here: the lines loaded so far stay"/>
+            </StackPanel>
+          </Border>
           <TextBlock Classes="muted" VerticalAlignment="Center">
             <Run Text="{Binding SortText}"/><Run Text=" · "/><Run Text="{Binding ZoneText}"/>
           </TextBlock>

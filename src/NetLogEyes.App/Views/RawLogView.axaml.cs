@@ -120,7 +120,10 @@ public partial class RawLogView : UserControl
         {
             if (TopOf(id) is { } now) LinesScroller.Offset = new Vector(x, Math.Max(0, now - top));
         }
-        int index = Vm?.Rows.ToList().FindIndex(r => r.Row.Id == id) ?? -1;
+        int index = -1;
+        if (Vm?.Rows is { } rows)
+            for (int i = 0; i < rows.Count; i++)
+                if (rows[i].Row.Id == id) { index = i; break; }
         if (index >= 0) LinesItems.ScrollIntoView(index);
         Place();
         // Again once the new lines are laid out (heights may change as they realize).

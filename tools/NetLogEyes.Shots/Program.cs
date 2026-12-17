@@ -268,6 +268,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_SCROLL") is not null)   // the 
     Console.WriteLine(failures == 0 ? "SCROLL BAR CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
+if (Environment.GetEnvironmentVariable("NLE_ONLY_LOADMORE") is not null)   // the Load more checks alone
+{
+    LoadMoreChecks();
+    Console.WriteLine(failures == 0 ? "LOAD MORE CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
 if (Environment.GetEnvironmentVariable("NLE_ONLY_IP") is not null)   // the IP Addresses checks alone
 {
     IpChecks();
@@ -1690,6 +1696,16 @@ void ClickOn(Control c, MouseButton button = MouseButton.Left, RawInputModifiers
     if (Environment.GetEnvironmentVariable("NLE_CLICK_DEBUG") is not null)   // what a click lands on
         Console.WriteLine($"click {c.GetType().Name} at {p} on {top.GetType().Name}: hits {(top as IInputElement)?.InputHitTest(p)?.GetType().Name} {((top.InputHitTest(p) as Visual)?.GetSelfAndVisualAncestors().OfType<Control>().Select(x => x.GetType().Name + (x.Name is { } n ? "#" + n : "")).Take(6).Aggregate((a, b) => a + "<" + b))}");
     top.MouseMove(p, mods);
+    // Just after one closes, the next tooltip opens at once on the move
+    // (ToolTip.BetweenShowDelay); near the window's bottom edge it is moved
+    // up over the pointer and takes the press (Load more, 2026-12-17).
+    if (Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<ToolTip>().Any() == true)
+    {
+        if (Environment.GetEnvironmentVariable("NLE_CLICK_DEBUG") is not null)
+            Console.WriteLine($"  (a tooltip opened on the move to {p}: {string.Join(", ", Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)!.GetVisualDescendants().OfType<ToolTip>().Select(t => $"{t.Content} at {t.TranslatePoint(default, win)} size {t.Bounds.Size}"))})");
+        foreach (var t in win.GetVisualDescendants().OfType<Control>().Where(ToolTip.GetIsOpen).ToList()) ToolTip.SetIsOpen(t, false);
+        Dispatcher.UIThread.RunJobs();
+    }
     top.MouseDown(p, button, mods);
     top.MouseUp(p, button, mods);
     Pump(ms: 250);
@@ -3842,6 +3858,7 @@ RemoveSiteChecks();
 SitesChecks();
 CountryChecks();
 ScrollBarChecks();
+LoadMoreChecks();
 
 // ------------------------------------------------------- raw log scroll bar
 // The raw log's up-and-down bar (David, 2026-12-16) is always shown at the
@@ -4008,6 +4025,225 @@ void ScrollBarChecks()
     Shot("75-raw-log-wide");
     win.Width = oldWidth;
     Pump(ms: 500);
+}
+
+// ------------------------------------------------------- load more (10.15)
+// Load more (David, 2026-12-16), by real clicks: next to Older lines, at the
+// top and the bottom, a menu adds the next 1,000, 10,000, 100,000 or 500,000
+// lines below the ones shown, with no "are you sure". While it works, a bar
+// (moving, then filling) says how far it has got, with Stop; finished, the
+// bar goes and a tick says how many came, until the view changes. Stop keeps
+// what came. New lines don't replace a block; a sort, a filter, Older and
+// Newer start again from one page. The database queue is held here and
+// there (a job that waits until let go), so each stage stays to be seen.
+void LoadMoreChecks()
+{
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    Rect InWindow(Visual v) => v.TranslatePoint(default, win) is { } p ? new Rect(p, v.Bounds.Size) : default;
+    ProgressBar? Bar(string name) => Shown(name)?.GetVisualDescendants().OfType<ProgressBar>().FirstOrDefault();
+    var holds = new List<ManualResetEventSlim>();
+    ManualResetEventSlim Hold()
+    {
+        var e = new ManualResetEventSlim(false);
+        holds.Add(e);
+        _ = data.RunAsync(d => e.Wait(TimeSpan.FromSeconds(60)));
+        return e;
+    }
+    string[] sizes = { "Next 1,000 lines", "Next 10,000 lines", "Next 100,000 lines", "Next 500,000 lines" };
+    // Opens a Load more menu by a click: its choices (the menu stays open).
+    List<string?> MenuOf(string button)
+    {
+        CloseMenus();
+        if (Shown(button) is not Button b) return new();
+        ClickOn(b);
+        bool open = WaitFor(() => InPopup<MenuItem>(m => m.Header as string == sizes[0]) is not null, 3000);
+        if (!open) Console.WriteLine($"  ({button}: no menu after a click)");
+        return Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(win)?.GetVisualDescendants().OfType<MenuItem>()
+            .Where(m => m.IsEffectivelyVisible).Select(m => m.Header as string).ToList() ?? new();
+    }
+    // Picks a size from the bottom Load more's menu, by clicks.
+    bool Pick(int size)
+    {
+        MenuOf("LoadMoreBottom");
+        var item = InPopup<MenuItem>(m => m.Header as string == sizes[size]);
+        if (item is null) return false;
+        ClickOn(item);
+        return true;
+    }
+    void Wait(Func<bool> ok) { WaitFor(ok, 15000); Pump(ms: 300); }
+    var raw = vm.RawLog;
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    var groupWas = vm.Group;
+    var rangeWas = vm.SelectedRange;
+    vm.Group = VisitorGroup.All;
+    vm.SelectedRange = vm.Ranges.First(r => r.Days == 0);   // all time
+    Page(() => vm.ShowRawLogCommand.Execute(null));
+    if (raw.IsSorted) raw.Sort(RawColumn.Time, true);
+    Pump(vm.RefreshNowAsync(), 300);
+    var scroller = win.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == "LinesScroller" && s.IsEffectivelyVisible);
+    var lineItems = scroller?.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(i => i.Name == "LinesItems");
+    // Every line of this view, in order: what each load should add.
+    List<long> All() => data.RunAsync(d => d.RawLog.Ids(raw.Query(raw.Info!.RawLog, 0, 1_000_000))).GetAwaiter().GetResult();
+    var all = All();
+    bool Shows(int from, int count) => raw.Rows.Count == count && raw.Rows.Select(r => r.Row.Id).SequenceEqual(all.Skip(from).Take(count));
+    int total = (int)(raw.Total ?? 0);
+    const int page = RawLogViewModel.PageSize;
+    Check(total > 7 * page && all.Count == total && Shows(0, page) && raw.CanLoadMore && scroller is not null && lineItems is not null,
+        $"load more: one page of {total:N0} lines, and Load more is on ({raw.PageText})");
+    if (total <= 7 * page || scroller is null || lineItems is null) return;
+
+    // The menu, at the top and next to the bottom Older lines.
+    var topMenu = MenuOf("LoadMoreTop");
+    var bottomMenu = MenuOf("LoadMoreBottom");
+    var olderBottom = win.GetVisualDescendants().OfType<Button>().Where(b => b.Content as string == "Older lines" && b.IsEffectivelyVisible)
+        .OrderByDescending(b => InWindow(b).Y).FirstOrDefault();
+    var loadBottom = Shown("LoadMoreBottom");
+    Check(topMenu.SequenceEqual(sizes) && bottomMenu.SequenceEqual(sizes) && olderBottom is not null && loadBottom is not null
+          && Math.Abs(InWindow(loadBottom).Y - InWindow(olderBottom).Y) < 2 && InWindow(loadBottom).Right <= InWindow(olderBottom).X,
+        $"load more: Load more, at the top and just left of the bottom Older lines, offers {string.Join(", ", bottomMenu)} "
+        + $"(top: {topMenu.Count} choices; bottom at {(loadBottom is null ? "-" : InWindow(loadBottom).ToString())}, Older lines at {(olderBottom is null ? "-" : InWindow(olderBottom).ToString())})");
+    Shot("82-raw-log-load-more-menu");
+
+    // Next 1,000: below the page, at once, with no question; the view stays put.
+    var rows0 = raw.Rows;
+    var firstPage = raw.Rows.ToList();
+    scroller.Offset = new Vector(0, 300);
+    Pump(ms: 200);
+    double y0 = scroller.Offset.Y;
+    bool picked = Pick(0);
+    Wait(() => !raw.IsLoadingMore && raw.LoadedText is not null);
+    bool asked = win.OwnedWindows.Count > 0 || InPopup<TextBlock>(t => t.Text?.Contains("sure", StringComparison.OrdinalIgnoreCase) == true) is not null;
+    Check(picked && !asked && ReferenceEquals(raw.Rows, rows0) && raw.Rows.Take(page).SequenceEqual(firstPage) && Shows(0, 2 * page)
+          && raw.Offset == 0 && raw.PageText == $"Lines 1-2,000 of {total:N0}" && Math.Abs(scroller.Offset.Y - y0) < 1,
+        $"load more: Next 1,000 lines adds the next 1,000 below the page at once, with no question, and the view stays put ({raw.PageText})");
+    Check(raw.LoadedText?.StartsWith("✓ 1,000 more lines loaded in ") == true && !raw.LoadedWarn
+          && (Shown("LoadedTop") as TextBlock)?.Text == raw.LoadedText && (Shown("LoadedBottom") as TextBlock)?.Text == raw.LoadedText
+          && Shown("LoadedBanner") is Border { } done && !done.Classes.Contains("warn")
+          && Shown("LoadingBanner") is null && Shown("LoadingBottom") is null && Shown("LoadMoreBottom") is Button { IsEffectivelyEnabled: true },
+        $"load more: finished, no bar: a tick says how many came, above the lines and at the bottom (\"{raw.LoadedText}\")");
+    scroller.Offset = default;
+    Shot("83-raw-log-load-more-done");
+
+    // While it finds which lines come next: a moving bar, with Stop; the
+    // buttons wait. New lines meanwhile (Refresh keeping the place) wait too.
+    var h1 = Hold();
+    picked = Pick(2);   // the next 100,000: more than are left
+    Pump(ms: 300);
+    var bar = Bar("LoadingBanner");
+    var barBottom = Bar("LoadingBottom");
+    Check(picked && raw.IsLoadingMore && raw.LoadMoreFinding && bar is { IsIndeterminate: true } && barBottom is { IsIndeterminate: true }
+          && raw.LoadMoreText == "Finding the next lines..." && Shown("StopTop") is Button && Shown("StopBottom") is Button
+          && Shown("LoadedBanner") is null && Shown("LoadMoreBottom") is null
+          && Shown("LoadMoreTop") is Button { IsEffectivelyEnabled: false } && !raw.CanOlder && !raw.CanNewer && raw.Rows.Count == 2 * page,
+        $"load more: while it finds the next lines, a moving bar says so, with Stop, above the lines and at the bottom; the buttons wait (\"{raw.LoadMoreText}\")");
+    vm.RefreshKeepingPlace();   // as when an automatic import brings new lines
+    var h2 = Hold();            // after the ids and the refresh's own query
+    h1.Set();
+    Wait(() => !raw.LoadMoreFinding);
+    var h3 = Hold();            // after the first part
+    h2.Set();
+    Wait(() => raw.LoadMoreDone >= 5000);
+    int left = total - 2 * page;
+    Check(raw.IsLoadingMore && bar is { IsIndeterminate: false, Value: 5000 } && bar.Maximum == left && barBottom?.Value == 5000
+          && raw.LoadMoreText == $"Loading 5,000 of {left:N0} more lines..." && Shows(0, 2 * page + 5000)
+          && raw.PageText == $"Lines 1-7,000 of {total:N0}",
+        $"load more: as lines come, the bar fills and says how many of how many, and they're in the list at once ({raw.LoadMoreText} {raw.PageText})");
+    // The window still answers: the lines scroll to the last one so far.
+    scroller.Offset = new Vector(0, scroller.Extent.Height);
+    Pump(ms: 400);
+    int lastIndex = lineItems.GetRealizedContainers().Select(c => lineItems.IndexFromContainer(c)).DefaultIfEmpty(-1).Max();
+    Check(raw.IsLoadingMore && lastIndex == raw.Rows.Count - 1,
+        $"load more: while it works, the lines still scroll, to the last one come so far (line {lastIndex + 1:N0})");
+    Shot("84-raw-log-load-more-loading");
+    // Stop: what came stays.
+    var stop = Shown("StopBottom") as Button;
+    if (stop is not null) ClickOn(stop);
+    bool stopping = raw.IsLoadingMore && raw.LoadMoreText == "Stopping...";
+    h3.Set();
+    Wait(() => !raw.IsLoadingMore);
+    Check(stop is not null && stopping && ReferenceEquals(raw.Rows, rows0) && Shows(0, 2 * page + 5000)
+          && raw.LoadedText == "Stopped: 5,000 more lines loaded." && raw.LoadedWarn
+          && Shown("LoadedBanner") is Border { } warned && warned.Classes.Contains("warn")
+          && raw.CanLoadMore && raw.PageText == $"Lines 1-7,000 of {total:N0}",
+        $"load more: Stop says Stopping..., then keeps the 5,000 that came, says so in the warning colour, and Load more can go on (\"{raw.LoadedText}\")");
+    Check(ReferenceEquals(raw.Rows, rows0) && raw.Rows.Count == 2 * page + 5000 && raw.Offset == 0 && raw.Total == total,
+        $"load more: the refresh for new lines waited for it, and kept the block ({raw.PageText})");
+
+    // The rest: all of them, and nothing more to load.
+    picked = Pick(1);
+    Wait(() => !raw.IsLoadingMore && raw.LoadedText?.StartsWith("✓") == true);
+    Check(picked && Shows(0, total) && raw.LoadedText?.StartsWith($"✓ {left - 5000:N0} more lines loaded in ") == true
+          && raw.LoadedText.EndsWith("That's all of them.") && !raw.CanLoadMore && !raw.CanOlder
+          && Shown("LoadMoreBottom") is Button { IsEffectivelyEnabled: false } && raw.PageText == $"Lines 1-{total:N0} of {total:N0}",
+        $"load more: the last {left - 5000:N0} come, it says that's all, and Load more and Older lines are off (\"{raw.LoadedText}\")");
+    scroller.Offset = new Vector(0, scroller.Extent.Height);
+    Pump(ms: 400);
+    lastIndex = lineItems.GetRealizedContainers().Select(c => lineItems.IndexFromContainer(c)).DefaultIfEmpty(-1).Max();
+    Check(lastIndex == total - 1, $"load more: the lines scroll to the very last of all {total:N0} (line {lastIndex + 1:N0})");
+    scroller.Offset = default;
+    Pump(ms: 200);
+
+    // New lines imported while the block is shown don't replace it: it
+    // stays, under them (newest first).
+    var newest = new[] { raw.Rows[0].Row.TimestampUtc, DateTime.UtcNow }.Max();
+    var someone = raw.Rows[0].Row.Ip;
+    var file = GrowLog(Enumerable.Range(1, 3).Select(i => (someone, newest.AddSeconds(i))));
+    foreach (var s in vm.LogSources.ToList()) Pump(data.ImportAsync(s.Id, null, CancellationToken.None), 100);
+    vm.RefreshKeepingPlace();
+    Wait(() => raw.Total == total + 3);
+    Check(ReferenceEquals(raw.Rows, rows0) && raw.Rows.Count == total && raw.Offset == 3 && raw.CanNewer && raw.LoadedText is not null
+          && raw.PageText == $"Lines 4-{total + 3:N0} of {total + 3:N0}",
+        $"load more: 3 new lines imported while the block is shown don't replace it; it stays, below them ({raw.PageText})");
+    File.Delete(file);   // its lines stay imported
+    total += 3;
+    all = All();
+
+    // Newer, Older: one page again.
+    if (win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Content as string == "Newer lines" && b.IsEffectivelyVisible) is { } newer) ClickOn(newer);
+    Wait(() => raw.Rows.Count == page);
+    Check(raw.Offset == 0 && Shows(0, page) && raw.LoadedText is null && Shown("LoadedBanner") is null,
+        $"load more: Newer lines goes back to one page, the newest ({raw.PageText})");
+    Pump(raw.LoadMoreCommand.ExecuteAsync("1000"), 300);
+    var older = win.GetVisualDescendants().OfType<Button>().Where(b => b.Content as string == "Older lines" && b.IsEffectivelyVisible)
+        .OrderBy(b => InWindow(b).Y).FirstOrDefault();
+    if (older is not null) ClickOn(older);
+    Wait(() => raw.Offset == 2 * page);
+    Check(older is not null && raw.Offset == 2 * page && Shows(2 * page, page) && raw.LoadedText is null
+          && raw.PageText == $"Lines 2,001-3,000 of {total:N0}",
+        $"load more: after a block of 2,000, Older lines shows the page after it ({raw.PageText})");
+
+    // A sort while it works ends it and starts again from one page.
+    Pump(vm.RefreshNowAsync(), 300);
+    var h4 = Hold();
+    Pick(1);
+    Pump(ms: 200);
+    bool wasLoading = raw.IsLoadingMore;
+    raw.Sort(RawColumn.Status, true);
+    bool endedAtOnce = !raw.IsLoadingMore;
+    h4.Set();
+    Wait(() => raw.SortBy == RawColumn.Status && raw.Rows.Count == page && !raw.IsLoadingMore);
+    Pump(ms: 500);
+    Check(wasLoading && endedAtOnce && raw.Rows.Count == page && raw.Offset == 0 && raw.LoadedText is null
+          && Shown("LoadingBanner") is null && Shown("LoadedBanner") is null && raw.Rows.Zip(raw.Rows.Skip(1)).All(p => p.First.Row.Status >= p.Second.Row.Status),
+        $"load more: a sort while it works ends it at once and starts again from one page, sorted, with no message left ({raw.PageText})");
+    raw.Sort(RawColumn.Time, true);
+    Wait(() => !raw.IsSorted && raw.Rows.Count == page);
+
+    // A filter on a block starts again from one page.
+    Pump(raw.LoadMoreCommand.ExecuteAsync("1000"), 300);
+    int blockCount = raw.Rows.Count;
+    vm.AddFilter(FilterField.Status, "200", FilterAction.ShowOnly);
+    Wait(() => raw.Rows.Count <= page && vm.Filters.Count > 0);
+    Pump(vm.RefreshNowAsync(), 300);
+    Check(blockCount == 2 * page && raw.Rows.Count == page && raw.Offset == 0 && raw.Rows.All(r => r.Row.Status == 200) && raw.LoadedText is null,
+        $"load more: a filter on a block of {blockCount:N0} starts again from one page ({raw.PageText})");
+
+    foreach (var h in holds) h.Set();
+    vm.ClearAllFilters();
+    vm.Group = groupWas;
+    vm.SelectedRange = rangeWas;
+    Pump(vm.RefreshNowAsync(), 300);
 }
 
 // ------------------------------------------------------- remove site

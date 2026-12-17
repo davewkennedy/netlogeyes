@@ -355,6 +355,23 @@ the merge-on-import review.)
         window and is scrolled sideways.
 10.14.2 The column headings shall stay above the lines and move sideways
         with them.
+10.15  Load more (added 2026-12-16 by David)
+10.15.1 The raw log shall offer Load more next to Older lines: it shall
+        add the next 1,000, 10,000, 100,000 or 500,000 older lines below
+        the ones shown, without asking for confirmation.
+10.15.2 While lines load, the raw log shall show a bar that fills as they
+        arrive, how many have arrived of how many, and a Stop button.
+10.15.3 Stop shall keep the lines that have already arrived.
+10.15.4 When loading ends, the bar shall go away, and the raw log shall
+        say how many lines arrived and how long it took, or that it was
+        stopped, until the view changes.
+10.15.5 The raw log shall hold at most 1,000,000 lines at once.
+10.15.6 Scrolling, sorting and filtering shall stay responsive while
+        lines load and with the most lines shown.
+10.15.7 Lines imported while a block of lines is shown shall not replace
+        the block.
+10.15.8 A sort, a filter, a range, Older lines or Newer lines shall start
+        again from one page of 1,000 lines.
 
 11. Display
 -----------

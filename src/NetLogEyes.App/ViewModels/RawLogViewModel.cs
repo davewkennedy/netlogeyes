@@ -142,12 +142,31 @@ public sealed class RawCellVM
 /// <summary>One line of the raw log, expandable to its full detail (REQUIREMENTS 10.7).</summary>
 public sealed partial class RawRowVM : ObservableObject
 {
-    public RawRowVM(RawRow row) => Row = row;
+    private readonly RawLogViewModel _owner;
+
+    public RawRowVM(RawRow row, RawLogViewModel owner)
+    {
+        Row = row;
+        _owner = owner;
+    }
 
     public RawRow Row { get; }
     /// <summary>The line looks like an attack (ThreatSignals) or a CVE's probe: the row is tinted.</summary>
     public bool IsThreat => Row.Threat.Length > 0 || Row.Cve.Length > 0;
-    [ObservableProperty] private IReadOnlyList<RawCellVM> _cells = Array.Empty<RawCellVM>();
+
+    /// <summary>
+    /// The cells in the columns shown, made each time the line is put on
+    /// screen and not kept: with half a million lines loaded (10.15), cells
+    /// for all of them would take more memory than the lines themselves.
+    /// </summary>
+    public IReadOnlyList<RawCellVM> Cells => _owner.CellsOf(this);
+
+    /// <summary>The columns or how they show changed: a line on screen makes its cells again.</summary>
+    public void CellsChanged() => OnPropertyChanged(CellsArgs);
+
+    // One for every line (a million lines, a million changes).
+    private static readonly System.ComponentModel.PropertyChangedEventArgs CellsArgs = new(nameof(Cells));
+
     [ObservableProperty] private bool _isExpanded;
     [ObservableProperty] private RawDetailVM? _detail;
     [ObservableProperty] private string? _detailMessage;
@@ -433,6 +452,18 @@ public sealed partial class RawLogViewModel : ObservableObject
     // toolbar's Older/Newer step by this, and PageText reports the count shown.
     public const int PageSize = 1000;
 
+    /// <summary>
+    /// The most lines held at once (10.15.5): Load more stops there. Its
+    /// choices are the next 1,000, 10,000, 100,000 or 500,000 lines
+    /// (RawLogView; 500,000 added by David, 2026-12-16). STATUS has what
+    /// the most costs in time and memory.
+    /// </summary>
+    public const int MaxLines = 1_000_000;
+
+    // Load more reads a block in parts this big: each is one turn on the
+    // database, so other screens and Stop get a word in between.
+    private const int LoadPart = 5_000;
+
     private readonly MainViewModel _main;
     private readonly DataService _data;
     private readonly AppSettings _settings;
@@ -667,6 +698,165 @@ public sealed partial class RawLogViewModel : ObservableObject
     [ObservableProperty] private bool _canNewer;
     [ObservableProperty] private bool _canOlder;
     public bool HasMessage => Message is not null;
+
+    // ------------------------------------------------------------ load more
+    // Load more (REQUIREMENTS 10.15) adds the next older lines below the
+    // ones shown, in parts, while a bar says how far it has got; Stop keeps
+    // what has come. A new view (sort, filter, range, Older, Newer) starts
+    // again from one page.
+
+    /// <summary>The lines shown, as a list Load more adds to (one change per part, not per line).</summary>
+    private Avalonia.Collections.AvaloniaList<RawRowVM> _rowList = new();
+    /// <summary>The text the lines of this block share (Core RowPool): new with each new view.</summary>
+    private RowPool? _pool;
+    /// <summary>The last read filled what it asked for: there may be older lines.</summary>
+    private bool _more;
+    private bool _stopLoading;
+    /// <summary>New lines came in while a block was loading: keep the place once it's done.</summary>
+    private ScopeInfo? _refreshAfterLoad;
+
+    /// <summary>Working: the bar, its text and Stop show instead of the paging buttons.</summary>
+    [ObservableProperty] private bool _isLoadingMore;
+    /// <summary>Working out which lines come next (a sort over every line can take a while): the bar just moves.</summary>
+    [ObservableProperty] private bool _loadMoreFinding;
+    [ObservableProperty] private int _loadMoreDone;
+    [ObservableProperty] private int _loadMoreTarget = 1;
+    [ObservableProperty] private string _loadMoreText = "";
+    /// <summary>Finished: how many came and how long it took, or that it was stopped. Until the next view.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLoaded))]
+    private string? _loadedText;
+    /// <summary>The finished message is about a stop or a failure: the warning colour, not the tick's.</summary>
+    [ObservableProperty] private bool _loadedWarn;
+    public bool ShowLoaded => LoadedText is not null && !IsLoadingMore;
+    partial void OnIsLoadingMoreChanged(bool value) => OnPropertyChanged(nameof(ShowLoaded));
+    [RelayCommand] private void DismissLoaded() => LoadedText = null;
+    [ObservableProperty] private bool _canLoadMore;
+    /// <summary>What Load more's button says when it can't: the end, or the most lines at once.</summary>
+    [ObservableProperty] private string _loadMoreTip = LoadMoreTipText;
+
+    public const string LoadMoreTipText = "Add older lines below these, without leaving them";
+
+    /// <summary>The page text, Older, Newer and Load more, from what is shown now.</summary>
+    private void UpdatePaging()
+    {
+        int first = Rows.Count == 0 ? 0 : Offset + 1, last = Offset + Rows.Count;
+        PageText = Total is { } t
+            ? (Rows.Count == 0 ? $"{t:N0} lines" : $"Lines {first:N0}-{last:N0} of {t:N0}")
+            : (Rows.Count == 0 ? "" : $"Lines {first:N0}-{last:N0}");
+        bool older = _more && Rows.Count > 0 && (Total is null || last < Total);
+        CanNewer = Offset > 0 && !IsLoadingMore;
+        CanOlder = older && !IsLoadingMore;
+        CanLoadMore = CanOlder && Rows.Count < MaxLines;
+        LoadMoreTip = Rows.Count >= MaxLines && older
+            ? $"{MaxLines:N0} lines is the most at once: Older lines shows the ones after these, or narrow them with a filter or a query"
+            : LoadMoreTipText;
+    }
+
+    private static string Progress(int done, int of) => $"Loading {done:N0} of {of:N0} more lines...";
+
+    private static string Took(TimeSpan t) => t.TotalSeconds < 1 ? "under a second" : $"{t.TotalSeconds:N1} s";
+
+    /// <summary>
+    /// Adds up to <paramref name="count"/> older lines below the ones shown
+    /// (10.15.1): first which lines (the bar just moves), then their text in
+    /// parts (the bar fills), with Stop between parts (10.15.3).
+    /// </summary>
+    public async Task LoadMoreAsync(int count)
+    {
+        if (_info is not { } info || IsLoadingMore || !CanLoadMore || count <= 0) return;
+        var list = _rowList;
+        int want = Math.Min(count, MaxLines - list.Count);
+        int version = _version;
+        var q = Query(info.RawLog, Offset + list.Count, want);
+        var pool = _pool ??= new RowPool();
+        _stopLoading = false;
+        IsLoadingMore = true;
+        LoadedText = null;
+        LoadMoreFinding = true;
+        LoadMoreDone = 0;
+        LoadMoreTarget = want;
+        LoadMoreText = "Finding the next lines...";
+        UpdatePaging();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int added = 0, found = 0;
+        bool stopped = false;
+        string? failed = null;
+        try
+        {
+            var ids = await _data.RunAsync(d => d.RawLog.Ids(q));
+            found = ids.Count;
+            // New lines may have moved the block down since it was read: a
+            // line already shown isn't added again.
+            var shown = new HashSet<long>(list.Skip(Math.Max(0, list.Count - MaxAnchorSearch)).Select(r => r.Row.Id));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (version != _version) return;
+                LoadMoreFinding = false;
+                LoadMoreTarget = Math.Max(1, ids.Count);
+                LoadMoreText = Progress(0, ids.Count);
+            });
+            for (int i = 0; i < ids.Count && version == _version; i += LoadPart)
+            {
+                if (_stopLoading) { stopped = true; break; }
+                var part = ids.GetRange(i, Math.Min(LoadPart, ids.Count - i));
+                var rows = await _data.RunAsync(d => d.RawLog.RowsByIds(part, pool));
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    // Stopped while this part was read: the count stops where
+                    // it was when Stop was pressed.
+                    if (version != _version || _stopLoading) return;
+                    var fresh = new List<RawRowVM>(rows.Count);
+                    foreach (var r in rows)
+                        if (shown.Add(r.Id)) fresh.Add(new RawRowVM(r, this));
+                    list.AddRange(fresh);
+                    added += fresh.Count;
+                    LoadMoreDone = i + part.Count;
+                    LoadMoreText = Progress(LoadMoreDone, ids.Count);
+                    UpdatePaging();
+                });
+            }
+            // Stop during the last part counts too.
+            stopped |= _stopLoading;
+        }
+        catch (Exception e)
+        {
+            // Whatever went wrong, the bar mustn't stay up as if still at work.
+            failed = e.Message;
+        }
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            // A new view took over: it put the paging right itself.
+            if (version != _version) return;
+            if (!stopped && failed is null) _more = found == want;
+            IsLoadingMore = false;
+            LoadedWarn = stopped || failed is not null;
+            LoadedText = failed is not null ? $"Couldn't load more lines: {failed} ({added:N0} loaded)"
+                : stopped ? $"Stopped: {added:N0} more lines loaded."
+                : added == 0 ? "No more lines."
+                : $"✓ {added:N0} more lines loaded in {Took(clock.Elapsed)}."
+                  + (found < want ? " That's all of them."
+                     : want < count ? $" {MaxLines:N0} lines is the most at once." : "");
+            UpdatePaging();
+            if (_refreshAfterLoad is { } later)
+            {
+                _refreshAfterLoad = null;
+                _ = RefreshAsync(later, resetPage: false, keepPlace: true);
+            }
+        });
+    }
+
+    [RelayCommand]
+    private Task LoadMore(string? size) => LoadMoreAsync(int.TryParse(size, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : PageSize);
+
+    /// <summary>Stop (10.15.3): the parts already read stay.</summary>
+    [RelayCommand]
+    private void StopLoading()
+    {
+        if (!IsLoadingMore) return;
+        _stopLoading = true;
+        LoadMoreText = "Stopping...";
+    }
     partial void OnMessageChanged(string? value) => OnPropertyChanged(nameof(HasMessage));
 
     // ------------------------------------------------------------- CSV export
@@ -869,6 +1059,12 @@ public sealed partial class RawLogViewModel : ObservableObject
 
     public async Task RefreshAsync(ScopeInfo info, bool resetPage, bool keepPlace = false)
     {
+        // New lines came in while a block loads: its place is kept once it's
+        // done. Anything else is a new view, and the block goes with the old one.
+        if (keepPlace && IsLoadingMore) { _refreshAfterLoad = info; return; }
+        if (IsLoadingMore) { _stopLoading = true; IsLoadingMore = false; }
+        _refreshAfterLoad = null;
+        if (!keepPlace) LoadedText = null;
         _info = info;
         // Back to one site, the Site column goes (16.7), and a sort on it
         // with it: newest first again.
@@ -883,6 +1079,11 @@ public sealed partial class RawLogViewModel : ObservableObject
         }
         if (resetPage) Offset = 0;
         int version = ++_version;
+        if (keepPlace && Rows.Count > PageSize && !HasSitesChange(info))
+        {
+            await KeepBlockAsync(info, version);
+            return;
+        }
         // Keeping the place (new lines came in, 5.8.5): the line the user
         // was on stays on screen at the same height. New lines can only push
         // it later (newest first, they go in at the top), so it is found
@@ -926,7 +1127,9 @@ public sealed partial class RawLogViewModel : ObservableObject
             // Keeping the place: an open line stays open, and the view puts
             // the line the user was on back where it was.
             var open = keepPlace ? Rows.Where(r => r.IsExpanded).ToDictionary(r => r.Row.Id) : null;
-            Rows = (rows ?? Array.Empty<RawRow>()).Select(r => new RawRowVM(r)).ToList();
+            _rowList = new Avalonia.Collections.AvaloniaList<RawRowVM>((rows ?? Array.Empty<RawRow>()).Select(r => new RawRowVM(r, this)));
+            _pool = null;
+            Rows = _rowList;
             if (open is { Count: > 0 })
                 foreach (var r in Rows)
                     if (open.TryGetValue(r.Row.Id, out var was))
@@ -937,43 +1140,97 @@ public sealed partial class RawLogViewModel : ObservableObject
                     }
             RebuildCells();
             if (anchor is { } kept && Rows.Any(r => r.Row.Id == kept.Id)) ShowRowAt?.Invoke(kept.Id, kept.Top);
-            int first = Rows.Count == 0 ? 0 : Offset + 1, last = Offset + Rows.Count;
-            PageText = total is { } t
-                ? (Rows.Count == 0 ? $"{t:N0} lines" : $"Lines {first:N0}-{last:N0} of {t:N0}")
-                : (Rows.Count == 0 ? "" : $"Lines {first:N0}-{last:N0}");
             ZoneText = (UseUtcText(info.Zone));
-            CanNewer = Offset > 0;
-            CanOlder = rows is { Count: PageSize } && (total is null || last < total);
+            _more = rows is { Count: PageSize };
+            UpdatePaging();
+        });
+    }
+
+    // The Site column comes or goes with the sites shown (16.7): a new view.
+    private bool HasSitesChange(ScopeInfo info) => (info.Scope.Sites.Count > 1) != _severalSites;
+
+    /// <summary>
+    /// New lines came in with a block from Load more on screen (5.8.5,
+    /// 10.15.7): the block isn't read again (that could be a million lines),
+    /// it stays as it is and where it is. Newest first, the new lines are
+    /// above it, so only its place in the count moves: by as many as came in
+    /// before its first line.
+    /// </summary>
+    private async Task KeepBlockAsync(ScopeInfo info, int version)
+    {
+        var scope = info.RawLog;
+        var everyone = Query(info.RawLogEveryone, 0, 1);
+        var group = scope.Group;
+        long totalBefore = Total ?? 0;
+        int offset = Offset;
+        long firstId = Rows[0].Row.Id;
+        var sites = info.Scope.Sites;
+        var (total, moved, all, extras) = await _data.RunAsync(d =>
+        {
+            var total = Panel.TryValue(() => d.RawLog.Count(Query(scope, offset, PageSize)));
+            int j = 0;
+            if (total is { } t && t > totalBefore)
+            {
+                int grew = (int)Math.Clamp(t - totalBefore, 0, MaxAnchorSearch);
+                j = Panel.Try(() => d.RawLog.Ids(Query(scope, offset, grew + 1)))?.IndexOf(firstId) ?? -1;
+            }
+            return (total, Math.Max(0, j), group != VisitorGroup.All ? Panel.TryValue(() => d.RawLog.Count(everyone)) : null,
+                Panel.Try(() => d.RawLog.ExtraFields(sites)));
+        });
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (version != _version) return;
+            Offset = offset + moved;
+            // New lines may bring a field the old ones didn't have (a column to tick).
+            SetExtraFields(extras ?? Array.Empty<string>());
+            ZoneText = UseUtcText(info.Zone);
+            Total = total;
+            long hidden = total is { } shown && all is { } every ? every - shown : 0;
+            HiddenText = hidden > 0 ? $"{hidden:N0} lines hidden by {(group == VisitorGroup.People ? "People only" : "Bots only")}" : null;
+            UpdatePaging();
         });
     }
 
     private static string UseUtcText(TimeZoneInfo zone) =>
         "times in " + ScopeInfo.ZoneName(zone);
 
+    /// <summary>The lines after all of these, one page of them (with a block loaded, after the block).</summary>
     [RelayCommand]
     private void Older()
     {
         if (_info is null || !CanOlder) return;
-        Offset += PageSize;
+        Offset += Rows.Count;
         _ = RefreshAsync(_info, resetPage: false);
     }
 
     [RelayCommand]
     private void Newer()
     {
-        if (_info is null || Offset == 0) return;
+        if (_info is null || Offset == 0 || IsLoadingMore) return;
         Offset = Math.Max(0, Offset - PageSize);
         _ = RefreshAsync(_info, resetPage: false);
     }
 
-    private void RebuildCells()
+    /// <summary>A line's cells in the columns shown, made as it comes on screen (RawRowVM.Cells).</summary>
+    internal IReadOnlyList<RawCellVM> CellsOf(RawRowVM row)
     {
         var zone = _info?.Zone ?? _main.Zone;
         var cols = Columns;
-        foreach (var row in Rows)
-            row.Cells = cols.Select(c => new RawCellVM(row, c,
+        var cells = new RawCellVM[cols.Count];
+        for (int i = 0; i < cells.Length; i++)
+        {
+            var c = cols[i];
+            cells[i] = new RawCellVM(row, c,
                 c.Extra is { } x ? RawColumns.T(row.Row.Extra?.GetValueOrDefault(x), MaskIps) : RawColumns.Text(row.Row, c.Column, zone, AgentText, MaskIps),
-                c.IsExtra ? null : RawColumns.FilterValue(row.Row, c.Column))).ToList();
+                c.IsExtra ? null : RawColumns.FilterValue(row.Row, c.Column));
+        }
+        return cells;
+    }
+
+    /// <summary>The columns or how they show changed: the lines on screen make their cells again.</summary>
+    private void RebuildCells()
+    {
+        foreach (var row in Rows) row.CellsChanged();
     }
 
     /// <summary>Click a line: show or hide its full detail (REQUIREMENTS 10.7).</summary>

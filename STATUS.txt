@@ -4,6 +4,77 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Load more (Hank, David's ask)                                 DONE 2026-12-17
+-----------------------------------------------------------------------------
+
+[new]  Raw log: Load more, next to Older lines at the top and at the
+       bottom, adds the next 1,000, 10,000, 100,000 or 500,000 older
+       lines below the ones shown (REQUIREMENTS 10.15), in the same
+       sort and filters, with no question asked. The view stays put.
+[new]  While it works, a bar above the lines and at the bottom right:
+       first it moves ("Finding the next lines..."), then it fills
+       ("Loading 5,000 of 100,000 more lines...") as the lines arrive
+       in parts of 5,000, each in the list at once. Stop is next to it;
+       Newer, Older and Load more wait. When it ends the bar goes, and
+       a tick says how many came and how long it took ("100,000 more
+       lines loaded in 0.9 s."), or, in the warning colour, "Stopped:
+       5,000 more lines loaded.", until the next view or its X.
+[new]  Stop keeps what has arrived; a part read after Stop is dropped.
+[new]  At most 1,000,000 lines at once: then Load more is off, and its
+       tooltip says why (Older lines goes on from there).
+[new]  Lines imported while a block is shown (automatic import) don't
+       replace it: it stays where it is, below them, and only its place
+       in the count moves. A sort, filter, range, Older or Newer starts
+       again from one page of 1,000. Older after a block shows the page
+       after the block.
+[note] Memory: the lines of a block share their text (an agent, page,
+       address or referrer is kept once), which takes a line from about
+       950 to about 310 bytes in Core; on screen a line's cells are made
+       only while it is in view.
+[note] Times on a large real-world log database, its busiest site (all
+       time, newest first):
+       - Core: the next 1,000 lines 0.01 s, 10,000 0.15 s, 100,000
+         0.7 s, 500,000 2.9 s (150 MB), 1,000,000 5.9 s (296 MB).
+         Sorted by another column, finding the next 500,000 sorts every
+         line first: 3.1 to 5.5 s, then 2.7 to 4.1 s for the lines.
+       - In the app (headless, 1360 x 900, two runs): 500,000 more
+         lines in 4.0 to 6.6 s; the longest the screen waited while
+         they came was 25 to 71 ms. Scrolling with 501,000 or 1,000,000
+         lines is as quick as with 1,000 (a wheel step 30 to 41 ms; a
+         jump to the middle or the end 0.1 to 0.2 s), and 46 ms a step
+         (worst 0.1 to 0.2 s) while 500,000 arrive. With 501,000
+         loaded, a sort by status shows its first page in 1.7 to 1.8 s
+         and a filter in 1.9 s; with 1,000,000, a sort by address
+         2.0 to 2.1 s; the screen's longest wait in those was 0.1 s.
+         Stop took 0.03 to 0.04 s.
+       - Memory in the app: about 190 MB for 500,000 lines and 400 MB
+         for 1,000,000 (then 636 MB for the whole app, 841 MB at most
+         while a sort replaced them); a new view gives it all back.
+       So 500,000 is fine, and so is 1,000,000 at once. The cap keeps
+       it there: past it, every 1,000,000 more lines is another 400 MB.
+[note] Tests: 4 new Core tests (856 in all): Ids against the page's
+       lines for every column both ways, RowsByIds in the order asked
+       with every field, missing ids, and the shared text. Shots: 16
+       new checks (shots 82 to 84): the menus, adding below with no
+       question, the bar while finding and loading, scrolling while it
+       works, Stop, new lines with a block shown, Newer, Older, sort
+       and filter. ClickOn now also closes a tooltip that opens as the
+       pointer moves to the target: near the bottom edge one sat over
+       the pointer and took the click. Full run: 456 checks, all pass.
+Judgement calls (for David):
+- No "are you sure" for 500,000: it takes a few seconds, the bar says
+  how far it has got, and Stop keeps what came.
+- The most at once is 1,000,000 lines (your "1 million if memory
+  allows": it does, see the memory note). Beyond that, Older lines
+  pages on from the end of the block.
+- The finished message stays until the next view; its X hides it.
+- New lines with a block shown: the block isn't read again (it could be
+  a million lines). Newest first, new lines are above it. Sorted by
+  another column, a new line that belongs inside the block shows at the
+  next Refresh, sort or filter.
+- Load more is the raw log's only; the CSV export already takes every
+  matching line.
+
 Country (Hank, David's ask)                                   DONE 2026-12-17
 -----------------------------------------------------------------------------
 

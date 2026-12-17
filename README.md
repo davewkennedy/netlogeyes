@@ -86,7 +86,10 @@ never leave your computer.
   it's back" for an entry to keep it quiet.
 - **Raw log**: every line, Excel-style column filters, a from/to time
   range, sorting, and the full original line on a click. Fields the app
-  doesn't know (`cs(Cookie)`, say) show as extra columns.
+  doesn't know (`cs(Cookie)`, say) show as extra columns. Lines come a
+  page of 1,000 at a time; **Load more** adds the next 1,000, 10,000,
+  100,000 or 500,000 below them (up to 1,000,000 at once), with a
+  filling bar and Stop while it works.
 - **Threats and CVEs** in the raw log: lines that carry an attack in the
   address are tinted and named (SQL injection, path traversal...), and
   lines that look like the published probe for a known vulnerability
