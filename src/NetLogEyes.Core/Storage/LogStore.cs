@@ -125,9 +125,11 @@ public sealed partial class LogStore : IDisposable
         bool hasType = Columns("uris").Contains("type");
         bool hasUriThreat = Columns("uris").Contains("threat");
         bool hasQueryThreat = Columns("queries").Contains("threat");
+        bool hasCountry = Columns("ips").Contains("country");
         if (SchemaVersion >= Schema.Version && hasKey && hasLabel && hasExit && hasType
-            && hasUriThreat && hasQueryThreat)
+            && hasUriThreat && hasQueryThreat && hasCountry)
         {
+            EnsureCountryIndex();
             EnsureUriTypes();
             EnsureThreat();
             EnsureCves();
@@ -151,10 +153,14 @@ public sealed partial class LogStore : IDisposable
         // filled by EnsureThreat below. NULL means not worked out yet.
         if (!hasUriThreat) Exec("ALTER TABLE uris ADD COLUMN threat TEXT", tx);
         if (!hasQueryThreat) Exec("ALTER TABLE queries ADD COLUMN threat TEXT", tx);
+        // Version 7: the address's country, NULL until worked out
+        // (FillCountries, with a country file).
+        if (!hasCountry) Exec("ALTER TABLE ips ADD COLUMN country TEXT", tx);
         if (!hasLabel || !hasExit)
             Exec($"INSERT OR REPLACE INTO meta(key, value) VALUES ('{RebuildKey}', '1')", tx);
         Exec("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema', @v)", tx, ("@v", Schema.Version.ToString()));
         tx.Commit();
+        EnsureCountryIndex();
         EnsureUriTypes();
         EnsureThreat();
         EnsureCves();
@@ -800,8 +806,11 @@ public sealed partial class LogStore : IDisposable
         public long Ip(string t, SqliteTransaction tx)
         {
             if (_ips.TryGetValue(t, out var id)) return id;
-            using var cmd = _s.Cmd("INSERT INTO ips(text, sort_key) VALUES (@t, @k) RETURNING id", tx,
-                ("@t", t), ("@k", IpRange.SortKey(t)));
+            // Its country once, as it is added (none without a country file:
+            // FillCountries gives it one when there is).
+            var key = IpRange.SortKey(t);
+            using var cmd = _s.Cmd("INSERT INTO ips(text, sort_key, country) VALUES (@t, @k, @c) RETURNING id", tx,
+                ("@t", t), ("@k", key), ("@c", _s.Countries?.Lookup(key)));
             id = (long)cmd.ExecuteScalar()!;
             _ips[t] = id;
             return id;

@@ -17,7 +17,12 @@ internal static class Schema
     //    Later, with no new version (an index changes no column): the attack
     //    index on requests and the threat indexes on uris and queries
     //    (LogStore.Attacks.cs), added when missing.
-    public const int Version = 6;
+    // 7: ips.country (Geo.CountryTable), the address's country, worked out
+    //    once per address: a two-letter code, "LAN", '' for none, or NULL
+    //    for not worked out yet (no country file, or an older version added
+    //    it). Meta "geo_file" names the file they came from; a partial index
+    //    on the NULL rows (LogStore.Countries.cs) finds the ones still to do.
+    public const int Version = 7;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
     // dictionary table and referenced by id. That keeps the database small
@@ -51,7 +56,7 @@ internal static class Schema
             UNIQUE (source_id, name)
         );
 
-        CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, sort_key BLOB);
+        CREATE TABLE IF NOT EXISTS ips (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, sort_key BLOB, country TEXT);
         CREATE TABLE IF NOT EXISTS uris (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, type TEXT, threat TEXT);
         CREATE TABLE IF NOT EXISTS queries (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, threat TEXT);
         CREATE TABLE IF NOT EXISTS agents (

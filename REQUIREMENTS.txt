@@ -14,8 +14,9 @@ without third-party trackers such as Google Analytics.
 2. Scope
 --------
 In scope: reading IIS W3C log files, storing them locally, analysis, bot
-detection, filtering, display, and export.
-Later: Apache log files, IP geolocation (offline database).
+detection, filtering, display, and export; the country of each address,
+from an offline file the user downloads (6.7).
+Later: Apache log files.
 Out of scope: tracking scripts, cookies, any online lookup of visitor data.
 
 3. Definitions
@@ -91,8 +92,35 @@ Session       One run of the application, from start to close.
 6.5  The application shall show browser versions.
 6.6  The application shall show errors (4xx and 5xx) with the URLs that
      caused them.
-6.7  The application shall reserve a place for country and city data, to
-     be filled by a future offline geolocation database.
+6.7  Country (added 2026-12-17 by David)
+6.7.1  The application shall show the country of each address, from
+       DB-IP's free "IP to Country Lite" file (CC BY 4.0).
+6.7.2  The user shall download the file; the application shall not
+       download it.
+6.7.3  The application shall use the newest such file in a geo folder
+       next to the application or in its data folder.
+6.7.4  Settings shall show the file in use and its month.
+6.7.5  Settings shall let the user choose a file, which shall be checked
+       and copied into the data folder.
+6.7.6  A file that cannot be read, or is cut short, shall be reported and
+       not used.
+6.7.7  Settings, About, the NOTICES file and the README shall credit the
+       data as "IP Geolocation by DB-IP", with a link to db-ip.com.
+6.7.8  Each address's country shall be worked out once and kept with the
+       address.
+6.7.9  Addresses stored before a file was available shall get their
+       country in the background, under a banner, while the screens
+       stay usable.
+6.7.10 When a different file is used, every address shall get its
+       country again from it.
+6.7.11 A private or local address shall show "LAN"; an address the file
+       has no country for shall show nothing.
+6.7.12 The raw log, the visitors list, the flags, the IP Addresses lists
+       and the recent visitors picker shall show the country as a
+       two-letter code, with its name as a tooltip.
+6.7.13 The raw log's Country column shall sort, list its values with
+       counts, take filters from its heading and its cells, and take a
+       query (10.10), like the other columns.
 
 7. Bot detection
 ----------------
@@ -525,4 +553,7 @@ see them together, and a Site column in the raw log.)
 17. Future
 ----------
 - Apache "combined" log support.
-- Country and city from an offline geolocation database.
+- City, from DB-IP's "IP to City Lite" file (the country already reads
+  it, 6.7).
+- A "By country" list on the Attacks screen (probing addresses and probe
+  requests per country), if David asks for it.

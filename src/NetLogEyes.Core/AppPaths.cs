@@ -19,5 +19,16 @@ public static class AppPaths
     public static string SettingsFile => Path.Combine(ConfigFolder, "settings.json");
     /// <summary>CVE signatures downloaded from Settings (REQUIREMENTS 10.13.7).</summary>
     public static string CveSignatureFile => Path.Combine(DataFolder, "cve-signatures.json.gz");
+
+    /// <summary>
+    /// Where the app looks for a DB-IP country file (REQUIREMENTS 6.7): a
+    /// geo folder in the data folder (where "Choose file..." copies one),
+    /// then one next to the app. The newest month found is used.
+    /// </summary>
+    public static string GeoFolder => Path.Combine(DataFolder, "geo");
+
+    public static string AppGeoFolder => Path.Combine(AppContext.BaseDirectory, "geo");
+
+    public static IReadOnlyList<string> GeoFolders => new[] { GeoFolder, AppGeoFolder };
     public static string Database => Path.Combine(DataFolder, "netlogeyes.db");
 }

@@ -150,6 +150,10 @@ public static class RawQuery
         new("site", RawColumn.Site, RawQueryType.Text, new[] { "site name" },
             new[] { "site = 'example.com'", "site != 'example.com'" },
             "The site the line was imported into, by its name on the Sites screen."),
+        // The address's country, from the country file (6.7).
+        new("country", RawColumn.Country, RawQueryType.Text, new[] { "country code" },
+            new[] { "country = 'US'", "country in ('DE', 'FR')", "country != 'LAN'" },
+            "The country of the address: a two-letter code, LAN for a private address, empty when unknown. From the DB-IP file (Settings)."),
     };
 
     /// <summary>The words of the language, for autocomplete.</summary>

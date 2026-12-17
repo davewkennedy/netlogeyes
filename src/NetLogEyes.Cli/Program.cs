@@ -2,6 +2,7 @@ using System.Globalization;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Signatures;
 using NetLogEyes.Core.Storage;
 using NetLogEyes.Core.Testing;
@@ -14,8 +15,9 @@ static class Cli
     const string Usage = """
         netlogeyes generate <folder> [--days 30] [--seed 1] [--start yyyy-mm-dd]
             Write invented IIS logs (reserved test addresses only).
-        netlogeyes import <folder> [--site name] [--db path]
-            Import new lines from a folder of IIS logs.
+        netlogeyes import <folder> [--site name] [--geo file] [--db path]
+            Import new lines from a folder of IIS logs (with --geo, a DB-IP
+            country file, each new address gets its country as it's added).
         netlogeyes stats [--site name] [--days 30] [--people | --bots] [--hide-ip x] [--mask] [--db path]
             Print headline numbers, top pages and sources.
         netlogeyes recheck [--force] [--db path]
@@ -23,6 +25,9 @@ static class Cli
         netlogeyes signatures <nuclei-templates.zip> <out.json.gz> [--date yyyy-mm-dd]
             Make the CVE signature file from a download of the Nuclei templates,
             or from an earlier signature file (.json.gz), by today's rules.
+        netlogeyes countries <dbip-country-lite-yyyy-mm.csv.gz> [--db path]
+            Give the addresses in the database their country from a DB-IP
+            "IP to Country Lite" file (IP Geolocation by DB-IP, CC BY 4.0).
         """;
 
     public static int Run(string[] args)
@@ -38,10 +43,11 @@ static class Cli
                 "stats" => Stats(opts),
                 "recheck" => Recheck(opts),
                 "signatures" => Signatures(positional, opts),
+                "countries" => Countries(positional, opts),
                 _ => Fail($"Unknown command '{args[0]}'.\n{Usage}"),
             };
         }
-        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or InvalidDataException)
         {
             return Fail(e.Message);
         }
@@ -87,6 +93,7 @@ static class Cli
     {
         if (pos.Count < 1) return Fail("import needs a folder.");
         using var store = new LogStore(Get(o, "db") ?? AppPaths.Database);
+        if (Get(o, "geo") is { } geo) store.Countries = Load(geo);
         var site = store.GetOrCreateSite(Get(o, "site") ?? "default");
         var source = store.AddSource(site.Id, pos[0]);
         var progress = new Progress<ImportProgress>(p =>
@@ -99,6 +106,28 @@ static class Cli
         Console.WriteLine($"Time: {result.Elapsed.TotalSeconds:N1} s");
         foreach (var w in result.Warnings.Take(10)) Console.WriteLine("  warning: " + w);
         if (result.Warnings.Count > 10) Console.WriteLine($"  ...and {result.Warnings.Count - 10} more warnings");
+        return 0;
+    }
+
+    static CountryTable Load(string path)
+    {
+        var table = CountryTable.Load(path);
+        Console.WriteLine($"Country file: {table.FileName} ({table.MonthText}), {table.Ranges:N0} ranges, "
+            + $"read in {table.LoadTime.TotalSeconds:N2} s, about {table.Bytes / 1048576.0:N1} MB");
+        return table;
+    }
+
+    static int Countries(List<string> pos, Dictionary<string, List<string>> o)
+    {
+        if (pos.Count < 1) return Fail("countries needs a DB-IP country file.");
+        using var store = new LogStore(Get(o, "db") ?? AppPaths.Database);
+        store.Countries = Load(pos[0]);
+        long todo = store.CountriesToDo, done = 0;
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        for (int n; (n = store.FillCountries()) > 0;)
+            Console.Error.Write($"\r{done += n,12:N0} / {todo:N0} addresses");
+        Console.Error.WriteLine();
+        Console.WriteLine($"Addresses given their country: {done:N0} in {time.Elapsed.TotalSeconds:N1} s");
         return 0;
     }
 

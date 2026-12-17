@@ -33,6 +33,8 @@ public enum FilterField
     Cve,
     /// <summary>The worst severity of those CVEs.</summary>
     CveSeverity,
+    /// <summary>The address's country (REQUIREMENTS 6.7): a two-letter code, "LAN", or empty.</summary>
+    Country,
 }
 
 /// <summary>Show only matching requests, or hide them.</summary>

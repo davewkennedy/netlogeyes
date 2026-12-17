@@ -155,6 +155,9 @@ internal sealed partial class FilterSql
                 return $"r.ip_id IN (SELECT id FROM {IdTable("ips", match)})";
             case FilterField.Page:
                 return $"r.uri_id IN (SELECT id FROM {IdTable("uris", match)})";
+            // Worked out per address (ips.country); not worked out yet counts as none.
+            case FilterField.Country:
+                return $"r.ip_id IN (SELECT id FROM {IdTable("ips", match, "COALESCE(country, '')")})";
             // Worked out per distinct path (uris.type), like Page.
             case FilterField.Type:
                 _store.EnsureUriTypes();

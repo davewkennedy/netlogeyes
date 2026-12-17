@@ -25,6 +25,8 @@ public enum RawColumn
     CveSeverity,
     /// <summary>The site the line was imported into: told apart when several are shown together (REQUIREMENTS 16.7).</summary>
     Site,
+    /// <summary>The country of the address (Geo.CountryTable): a two-letter code, "LAN", or empty (REQUIREMENTS 6.7).</summary>
+    Country,
 }
 
 /// <summary>One log line as the raw log shows it.</summary>
@@ -67,6 +69,9 @@ public sealed record RawRow(
 
     /// <summary>The name of the site the line was imported into (REQUIREMENTS 16.7).</summary>
     public string Site { get; init; } = "";
+
+    /// <summary>The address's country: a two-letter code, "LAN", or empty (none, or not worked out).</summary>
+    public string Country { get; init; } = "";
 }
 
 /// <summary>The expanded view of one line (REQUIREMENTS 10.7).</summary>
@@ -444,9 +449,9 @@ public sealed class RawLog
         a.text, a.browser, a.browser_version, a.os, a.device,
         COALESCE(v.override_label, v.label), v.override_label IS NOT NULL, v.reason, v.id,
         r.server_ip, r.port, r.username, r.host, r.bytes_sent, r.bytes_received, r.extra, u.type,
-        u.threat, q.threat, ct.cves, ct.severity, sn.name
+        u.threat, q.threat, ct.cves, ct.severity, sn.name, i.country
         """;
-    private const int RowColumnCount = 33;
+    private const int RowColumnCount = 34;
 
     private const string RowJoins = "JOIN visitors v ON v.id = r.visitor_id " + RowJoinsBesidesVisitor;
 
@@ -477,6 +482,7 @@ public sealed class RawLog
             Cve = S(30) ?? "",
             CveSeverity = S(31) ?? "",
             Site = r.GetString(32),
+            Country = S(33) ?? "",
         };
     }
 
@@ -520,6 +526,7 @@ public sealed class RawLog
             + string.Concat(Signatures.CveMatcher.Severities.Select((s, i) => $"WHEN '{s}' THEN {Signatures.CveMatcher.Severities.Count - i} "))
             + "ELSE 0 END", null),
         RawColumn.Site => ("ssn.name COLLATE NOCASE", "JOIN sites ssn ON ssn.id = r.site_id"),
+        RawColumn.Country => ("COALESCE(sc.country, '')", "JOIN ips sc ON sc.id = r.ip_id"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -560,6 +567,8 @@ public sealed class RawLog
         RawColumn.Cve => (FilterSql.CveExprSql("cves"), "g.k", null),
         RawColumn.CveSeverity => (FilterSql.CveExprSql("severity"), "g.k", null),
         RawColumn.Site => ("r.site_id", "x.name", "JOIN sites x ON x.id = g.k"),
+        // Grouped by address first, so the country is read once per address.
+        RawColumn.Country => ("r.ip_id", "COALESCE(x.country, '')", "JOIN ips x ON x.id = g.k"),
         _ => throw new ArgumentOutOfRangeException(nameof(c)),
     };
 
@@ -783,6 +792,7 @@ public sealed class RawLog
         RawColumn.Threat => FilterField.Threat,
         RawColumn.Cve => FilterField.Cve,
         RawColumn.CveSeverity => FilterField.CveSeverity,
+        RawColumn.Country => FilterField.Country,
         _ => null,
     };
 }
