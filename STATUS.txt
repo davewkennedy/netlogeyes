@@ -4,6 +4,48 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Attacks screen (Hank, David's call)                           DONE 2026-12-16
+-----------------------------------------------------------------------------
+
+[new]  An Attacks screen after Bots (REQUIREMENTS 15): one row per CVE
+       that requests looked like probes for, with its title, its severity
+       (coloured as in the raw log), requests, addresses, how many the
+       server answered with a 2xx (flagged), and first and last seen.
+       Busiest first; every column sorts. A click opens the raw log with
+       a Show only filter on that CVE, and Back comes back; the
+       right-click menu shows only or hides without leaving the screen.
+[new]  A request that matches several CVEs counts toward each, as the
+       screen says. The date range, the filters and People / Bots apply;
+       when People or Bots only leaves attack lines out, it says how
+       many, with Show them. A filter chip on an empty value now reads
+       "(empty)".
+[new]  An index on requests(query_id, uri_id) finds a CVE's or a threat's
+       lines by lookups instead of a pass over every line, for the screen
+       and for the raw log's CVE and Threat filters. A new database has it
+       from the start. One an older version filled gets it once, at start,
+       under the recheck's banner; stopped part way, the next start does
+       it again. Remove site keeps it up to date.
+[note] Timings on a large real-world log database, with the index
+       (without it in brackets):
+       - the Attacks screen opens in 0.1 to 0.2 s (5.6 s);
+       - raw log, Show only a CVE: its lines counted in 0.03 s (2.4 s),
+         the newest 200 shown in 0.03 s (0.25 s);
+       - raw log, Show only a threat: 0.06 s (4.0 s) and 0.04 s (4.9 s);
+         Hide a threat: counted in 0.65 s (3.8 s).
+       The one-time index build on an older database took 9 to 19 s, and
+       the index is about 5% of the file (8% on a small generated one).
+       Importing generated logs took about 2% longer with it. Removing a
+       site by deleting its lines took the same time with or without it;
+       removing one by copying the other sites' lines builds it again
+       with the other indexes.
+[note] Shots, full run after the rebase onto the scroll bar change: 400
+       checks. The table column check now expects twelve tables (the
+       Attacks screen adds two); it was the one failure, and passes since.
+Judgement call (for David): below the CVEs, the screen also lists the
+attack lines that match no CVE, one row per kind of threat (REQUIREMENTS
+15.9 and 15.10; a click shows only that threat). That part was Hank's
+addition, not asked for: say if it should go.
+
 Raw log scroll bar (Hank, David's call)                       DONE 2026-12-16
 -----------------------------------------------------------------------------
 

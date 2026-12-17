@@ -154,8 +154,10 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_BACK") is not null)   // the ba
     Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     return failures;
 }
-if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the table column checks alone
+if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the table column checks alone (after the CVE and Attacks checks, as in a full run, so both Attacks tables have rows)
 {
+    CveChecks();
+    AttacksChecks();
     TableColumnChecks();
     Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     return failures;
@@ -1180,7 +1182,7 @@ void TableColumnChecks()
                   && !settings.TableColumns!.ContainsKey(key), $"{key}: Reset goes back to filling the width: " + string.Join(",", Now(head).Select(x => x.ToString("0"))) + $" ({t.Extent.Width:0} in {t.Viewport.Width:0}; rows {string.Join(" / ", Grids("Row").Select(g => string.Join(",", Now(g).Select(x => x.ToString("0")))).Distinct())})");
         }
     }
-    Check(seen.Count == 10, $"all ten tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
+    Check(seen.Count == 12, $"all twelve tables were checked ({seen.Count}): " + string.Join(", ", seen.OrderBy(k => k)));
 }
 
 // ------------------------------------------------------- CVE columns
