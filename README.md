@@ -59,6 +59,14 @@ never leave your computer.
   agent. Your labels are one CSV file (`visitor-flags.csv`) that you can
   edit, export and import. If an imported file disagrees with you, you
   are asked first.
+- **Attacks**: the known vulnerabilities (CVEs) someone probed for, one
+  row each with its title, severity, requests, addresses, how many the
+  server answered with a 2xx (flagged, as those are the ones to look at
+  first), and first and last seen. Sort by any column; a click opens the
+  raw log with just that CVE's requests, and Back comes back. Below it,
+  the other attacks (SQL injection, path traversal...) that match no
+  known CVE, by kind. A request that matches several CVEs counts toward
+  each.
 - **Trap paths** (on Log sources, per site): paths that exist nowhere and
   are linked nowhere, such as ones you Disallow in robots.txt. Anyone who
   asks for one is labelled Likely bot, and saving relabels past visitors

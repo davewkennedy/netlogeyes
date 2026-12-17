@@ -84,10 +84,12 @@ void Page(Action show)
 // catch its banner if it shows (a fresh import never needs one).
 var start = vm.StartAsync();
 bool sawRecheck = false;
+string? attackBanner = null;   // the attack index being added (an older version's database)
 while (!start.IsCompleted)
 {
     Dispatcher.UIThread.RunJobs();
     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    if (attackBanner is null && vm.RecheckText is { } banner && banner.Contains("for the Attacks screen")) attackBanner = banner;
     if (!sawRecheck && vm.RecheckText is not null)
     {
         sawRecheck = true;
@@ -129,6 +131,11 @@ var helpText = new HashSet<string>
 
 // Click to filter, with real pointer and key events (not VM calls), and checks.
 int failures = 0;
+
+// A database an older version filled gets the attack index at start, under
+// the banner (REQUIREMENTS 15.14); a new one has it from the first import.
+Check(!data.RunAsync(d => d.Store.NeedsAttackIndex).GetAwaiter().GetResult(),
+    "after start the database has the attack index" + (attackBanner is null ? "" : $" (added under the banner: \"{attackBanner}\")"));
 void Check(bool ok, string what)
 {
     var when = Environment.GetEnvironmentVariable("NLE_TIMES") is not null ? $"[{DateTime.Now:HH:mm:ss}] " : "";
@@ -156,6 +163,13 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_COLUMNS") is not null)   // the
 if (Environment.GetEnvironmentVariable("NLE_ONLY_CVE") is not null)   // the CVE checks alone
 {
     CveChecks();
+    Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    return failures;
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_ATTACKS") is not null)   // the Attacks checks alone (after the CVE probes)
+{
+    CveChecks();
+    AttacksChecks();
     Console.WriteLine(failures == 0 ? "ALL CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     return failures;
 }
@@ -988,6 +1002,7 @@ Check(vm.FilterFileError is null && !vm.Filters.Any(c => c.Filter.Value == "198.
 
 TypeColumnChecks();
 CveChecks();
+AttacksChecks();
 TableColumnChecks();
 BackForwardChecks();
 RealInputChecks();
@@ -1112,6 +1127,7 @@ void TableColumnChecks()
              {
                  ("bots", WithFlag), ("audience", () => vm.ShowAudienceCommand.Execute(null)),
                  ("errors", () => vm.ShowErrorsCommand.Execute(null)), ("ip-addresses", WithRange),
+                 ("attacks", () => vm.ShowAttacksCommand.Execute(null)),
              })
     {
         Page(show);
@@ -1234,6 +1250,168 @@ void CveChecks()
     Shot("69-settings-cve");
     vm.Settings.MakeHttp = realHttp;
     vm.Settings.CveStatus = null;
+}
+
+// ------------------------------------------------------------- attacks
+// The Attacks screen (REQUIREMENTS 15): after CveChecks' probes, a few more
+// (one the server answered, threats with no CVE), then the screen, its
+// colours, its sorting, and real clicks through to the raw log and back.
+void AttacksChecks()
+{
+    vm.ClearAllFilters();
+    vm.Group = VisitorGroup.People;   // the probes are bots: the note says so
+    var source = data.RunAsync(d => d.Store.Sites().SelectMany(s => d.Store.Sources(s.Id)).First()).GetAwaiter().GetResult();
+    var log = Directory.GetFiles(source.Path, "*.log").OrderBy(f => f).Last();
+    var old = File.ReadAllLines(log);
+    var names = old.Last(l => l.StartsWith("#Fields:")).Split(' ')[1..];
+    string Probe(string method, string page, string query, string status, string ip)
+    {
+        var f = old.Last(l => !l.StartsWith('#')).Split(' ');
+        foreach (var (name, value) in new[] { ("cs-method", method), ("cs-uri-stem", page), ("cs-uri-query", query), ("sc-status", status),
+                     ("c-ip", ip), ("cs(User-Agent)", "Mozilla/5.0+zgrab/0.x") })
+            if (Array.IndexOf(names, name) is var i and >= 0) f[i] = value;
+        return string.Join(' ', f);
+    }
+    File.AppendAllLines(log, new[]
+    {
+        Probe("GET", "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd", "-", "200", "198.51.100.78"),   // answered
+        Probe("GET", "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd", "-", "403", "198.51.100.79"),
+        Probe("GET", "/search", "q=1'+OR+'1'='1", "200", "203.0.113.81"),                       // SQL injection, no CVE
+        Probe("GET", "/search", "q=1'+OR+'1'='1", "404", "203.0.113.82"),
+        Probe("GET", "/news", "c=%3Cscript%3Ealert(1)%3C/script%3E", "404", "203.0.113.83"),   // cross-site scripting
+    });
+    data.RunAsync(d => d.Store.Import(source.Id)).GetAwaiter().GetResult();
+    Page(() => vm.ShowAttacksCommand.Execute(null));
+    var a = vm.Attacks;
+    string Chips() => string.Join(", ", vm.Filters.Where(c => c.Enabled).Select(c => c.Text));
+
+    // People only hides them all: the note says how many, and Show them works.
+    var showThem = win.GetVisualDescendants().OfType<Button>().FirstOrDefault(b => b.Name == "ShowHidden" && b.IsEffectivelyVisible);
+    Check(a.HiddenText is { } hidden && hidden.Contains("hidden by People only") && showThem is not null && a.Cves.IsEmpty,
+        $"People only: \"{a.HiddenText}\", with Show them; the list is empty");
+    if (showThem is not null) ClickOn(showThem);
+    Pump(vm.RefreshNowAsync(), 400);
+    var cves = a.Cves.Items.OfType<CveAttackItem>().ToList();
+    var threats = a.Threats.Items.OfType<ThreatAttackItem>().ToList();
+    Check(vm.Group == VisitorGroup.All && a.HiddenText is null && cves.Count >= 4,
+        $"Show them: everyone, {cves.Count} CVEs: " + string.Join(" | ", cves.Select(c => $"{c.Cve} {c.Severity} {c.RequestsText}")));
+    Check(cves.Select(c => c.Attack.Requests).SequenceEqual(cves.Select(c => c.Attack.Requests).OrderDescending()),
+        "the list starts busiest first");
+    var traversal = cves.FirstOrDefault(c => c.Cve == "CVE-2021-41773");
+    Check(traversal is { WasAnswered: true, Attack.Requests: >= 3, Attack.Addresses: >= 3 } && traversal.Attack.Cells.Count > 0,
+        $"CVE-2021-41773: {traversal?.RequestsText} requests from {traversal?.AddressesText} addresses, {traversal?.AnsweredText} answered; cells: "
+        + string.Join(" | ", traversal?.Attack.Cells ?? Array.Empty<string>()));
+    Check(threats.Any(t => t.Threat == "SQL injection" && t.Attack.Requests >= 2 && t.WasAnswered) && threats.Any(t => t.Threat == "Cross-site scripting")
+          && !threats.Any(t => t.Attack.Requests > 1000),
+        "other attacks, by threat: " + string.Join(" | ", threats.Select(t => $"{t.Threat} {t.RequestsText}")));
+    var several = win.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault(t => t.Text?.StartsWith("A request that matches several CVEs") == true);
+    Check(several is { IsEffectivelyVisible: true }, "under the list: " + several?.Text);
+
+    // Colours, as drawn: Critical and High red, Medium amber, both bold; Low plain; answered red.
+    win.MouseMove(new Point(1, 1));
+    Pump(ms: 300);
+    TextBlock? Cell(CveAttackItem item, string text) => win.GetVisualDescendants().OfType<TextBlock>()
+        .FirstOrDefault(t => ReferenceEquals(t.DataContext, item) && t.Text == text && t.IsEffectivelyVisible);
+    Avalonia.Media.Color Res(Control c, string key) =>
+        c.TryFindResource(key, c.ActualThemeVariant, out var v) && v is Avalonia.Media.ISolidColorBrush b ? b.Color : default;
+    Avalonia.Media.Color Fg(TextBlock? t) => t?.Foreground is Avalonia.Media.ISolidColorBrush s ? s.Color : default;
+    var high = cves.FirstOrDefault(c => c.High);
+    var medium = cves.FirstOrDefault(c => c.Medium);
+    var low = cves.FirstOrDefault(c => c.Severity == "Low");
+    var (th, tm, tl) = (high is null ? null : Cell(high, high.Cve), medium is null ? null : Cell(medium, medium.Cve), low is null ? null : Cell(low, low.Cve));
+    Check(th is not null && tm is not null && tl is not null
+          && Fg(th) == Res(th, "ErrBrush") && th.FontWeight == Avalonia.Media.FontWeight.Bold
+          && Fg(tm) == Res(tm, "WarnFgBrush") && tm.FontWeight == Avalonia.Media.FontWeight.Bold
+          && Fg(tl) != Res(tl, "ErrBrush") && Fg(tl) != Res(tl, "WarnFgBrush") && tl.FontWeight == Avalonia.Media.FontWeight.Normal,
+        $"severity colours: {high?.Cve} {high?.Severity} {Fg(th)}, {medium?.Cve} Medium {Fg(tm)}, {low?.Cve} Low {Fg(tl)}");
+    var answered = traversal is null ? null : Cell(traversal, traversal.AnsweredText);
+    Check(answered is not null && Fg(answered) == Res(answered, "ErrBrush") && ToolTip.GetTip(answered) is string tip && tip.Contains("2xx"),
+        $"answered is flagged: {traversal?.AnsweredText} in {Fg(answered)}");
+
+    // Sorting by the headings, with a real click.
+    Button? Head(AttackSort s) => win.GetVisualDescendants().OfType<Button>()
+        .FirstOrDefault(b => b.Classes.Contains("sorthead") && b.CommandParameter is AttackSort x && x == s && b.IsEffectivelyVisible);
+    var bySeverity = Head(AttackSort.Severity);
+    if (bySeverity is not null) ClickOn(bySeverity);
+    var ranks = a.Cves.Items.OfType<CveAttackItem>().Select(c => c.Attack.SeverityRank).ToList();
+    Check(bySeverity is not null && a.SortBy == AttackSort.Severity && ranks.SequenceEqual(ranks.Order()) && a.SeverityGlyph == " ▼",
+        "Severity sorts worst first: " + string.Join(",", ranks));
+    var byRequests = Head(AttackSort.Requests);
+    if (byRequests is not null) ClickOn(byRequests);
+    Check(a.SortBy == AttackSort.Requests && a.RequestsGlyph == " ▼", "and Requests back to busiest first");
+    Shot("74-attacks");
+    vm.IsLight = true;
+    Shot("74b-attacks-light");
+    vm.IsLight = false;
+    Pump(ms: 300);
+
+    // A click opens the raw log with the CVE's cells shown only.
+    var pick = a.Cves.Items.OfType<CveAttackItem>().FirstOrDefault(c => c.Cve == "CVE-2021-41773") ?? a.Cves.Items.OfType<CveAttackItem>().First();
+    var rowBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => ReferenceEquals(b.DataContext, pick) && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    if (rowBorder is not null) ClickOn(rowBorder);
+    Pump(vm.RefreshNowAsync(), 500);
+    var cveChips = vm.Filters.Where(c => c.Enabled && c.Filter.Field == FilterField.Cve && c.Filter.Action == FilterAction.ShowOnly)
+        .Select(c => c.Filter.Value).Order().ToList();
+    var rawRows = vm.RawLog.Rows.ToList();
+    Check(rowBorder is not null && vm.Page == MainViewModel.RawLogPage && cveChips.SequenceEqual(pick.Attack.Cells.Order())
+          && rawRows.Count == pick.Attack.Requests && rawRows.All(r => r.Row.Cve.Split(", ").Contains(pick.Cve)),
+        $"a click on {pick.Cve} opens the raw log showing its {pick.Attack.Requests} requests: {rawRows.Count} lines; {Chips()}");
+    Shot("75-attacks-to-raw-log");
+    vm.GoBack();
+    Pump(vm.RefreshNowAsync(), 400);
+    Check(vm.Page == MainViewModel.AttacksPage && !vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Cve),
+        $"Back returns to Attacks, without the chip: {vm.Page}; {Chips()}");
+
+    // Right-click: Hide, staying on the screen.
+    CloseMenus();
+    pick = a.Cves.Items.OfType<CveAttackItem>().First(c => c.Cve == pick.Cve);
+    rowBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => ReferenceEquals(b.DataContext, pick) && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    if (rowBorder is not null) ClickOn(rowBorder, MouseButton.Right);
+    Pump(ms: 300);
+    var hide = InPopup<MenuItem>(m => m.Header is string h && h == $"Hide {pick.Cve}");
+    if (hide is not null) ClickOn(hide);
+    Pump(vm.RefreshNowAsync(), 400);
+    Check(hide is not null && vm.Page == MainViewModel.AttacksPage
+          && pick.Attack.Cells.All(v => vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Cve && c.Filter.Value == v && c.Filter.Action == FilterAction.Hide))
+          && !a.Cves.Items.OfType<CveAttackItem>().Any(c => c.Cve == pick.Cve),
+        $"right-click, Hide {pick.Cve}: it goes, and the screen stays; {Chips()}");
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 400);
+
+    // Right-click: Show only, staying; the other rows stay to click.
+    CloseMenus();
+    pick = a.Cves.Items.OfType<CveAttackItem>().First(c => c.Cve == pick.Cve);
+    rowBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => ReferenceEquals(b.DataContext, pick) && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    if (rowBorder is not null) ClickOn(rowBorder, MouseButton.Right);
+    Pump(ms: 300);
+    var only = InPopup<MenuItem>(m => m.Header is string h && h == $"Show only {pick.Cve}");
+    if (only is not null) ClickOn(only);
+    Pump(vm.RefreshNowAsync(), 400);
+    var after = a.Cves.Items.OfType<CveAttackItem>().ToList();
+    Check(only is not null && vm.Page == MainViewModel.AttacksPage && after.Count == cves.Count
+          && after.Single(c => c.Cve == pick.Cve).Filter.IsSelected
+          && after.Where(c => c.Filter.IsSelected).All(c => c.Attack.Cells.All(pick.Attack.Cells.Contains)),
+        $"right-click, Show only {pick.Cve}: selected, the screen stays, every CVE still listed; {Chips()}");
+    vm.ClearAllFilters();
+    Pump(vm.RefreshNowAsync(), 400);
+
+    // A threat row: the raw log with its threat and "no CVE".
+    CloseMenus();
+    var sqli = a.Threats.Items.OfType<ThreatAttackItem>().FirstOrDefault(t => t.Threat == "SQL injection");
+    var threatBorder = win.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => ReferenceEquals(b.DataContext, sqli) && NetLogEyes.App.Controls.RowClick.GetEnabled(b));
+    if (threatBorder is not null) { threatBorder.BringIntoView(); Pump(ms: 300); ClickOn(threatBorder); }
+    Pump(vm.RefreshNowAsync(), 500);
+    rawRows = vm.RawLog.Rows.ToList();
+    var noCve = vm.Filters.FirstOrDefault(c => c.Enabled && c.Filter.Field == FilterField.Cve && c.Filter.Value == "" && c.Filter.Action == FilterAction.ShowOnly);
+    Check(sqli is not null && vm.Page == MainViewModel.RawLogPage && noCve?.Text == "Only cve: (empty)"
+          && vm.Filters.Any(c => c.Enabled && c.Filter.Field == FilterField.Threat && c.Filter.Value == "SQL injection")
+          && rawRows.Count == sqli.Attack.Requests && rawRows.All(r => r.Row.Threat == "SQL injection" && r.Row.Cve == ""),
+        $"a click on SQL injection opens the raw log with its {sqli?.Attack.Requests} requests: {rawRows.Count} lines; {Chips()}");
+    vm.GoBack();
+    Pump(vm.RefreshNowAsync(), 400);
+    Check(vm.Page == MainViewModel.AttacksPage && !vm.Filters.Any(c => c.Enabled && c.Filter.Field is FilterField.Cve or FilterField.Threat),
+        $"and Back again: {vm.Page}; {Chips()}");
+    vm.ClearAllFilters();
 }
 
 // The CVE cells and the expanded line, by severity, as drawn: Critical

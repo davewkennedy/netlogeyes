@@ -256,6 +256,7 @@ public class ThreatColumnMigrationTests
             // What a version 4 database looks like (no threat columns yet).
             cmd.CommandText = """
                 DROP INDEX IF EXISTS ix_uris_unthreat; DROP INDEX IF EXISTS ix_queries_unthreat;
+                DROP INDEX IF EXISTS ix_uris_threat; DROP INDEX IF EXISTS ix_queries_threat;
                 ALTER TABLE uris DROP COLUMN threat; ALTER TABLE queries DROP COLUMN threat;
                 DELETE FROM meta WHERE key = 'threat_rules';
                 UPDATE meta SET value = '4' WHERE key = 'schema';

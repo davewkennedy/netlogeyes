@@ -14,6 +14,9 @@ internal static class Schema
     //    "threat_rules" holds ThreatSignals.Version.
     // 6: cve_targets, the CVEs each distinct request looks like a probe for
     //    (LogStore.Cves.cs); meta "cve_signatures" names the signatures used.
+    //    Later, with no new version (an index changes no column): the attack
+    //    index on requests and the threat indexes on uris and queries
+    //    (LogStore.Attacks.cs), added when missing.
     public const int Version = 6;
 
     // Long text values (IPs, URLs, agents, referrers) are stored once in a
@@ -107,7 +110,7 @@ internal static class Schema
             PRIMARY KEY (uri_id, query_id, method)
         ) WITHOUT ROWID;
 
-        """ + VisitsTable + RequestsTable + RequestsIndexes + VisitsIndexes;
+        """ + VisitsTable + RequestsTable + BaseRequestsIndexes + VisitsIndexes;
 
     // A visit's id is the id of its first request.
     public const string VisitsTable = """
@@ -172,11 +175,27 @@ internal static class Schema
 
     """;
 
-    public const string RequestsIndexes = """
+    // Every index on requests: what a rebuild makes (LogStore.RebuildTables).
+    public const string RequestsIndexes = BaseRequestsIndexes + AttackIndex;
+
+    public const string BaseRequestsIndexes = """
     CREATE INDEX IF NOT EXISTS ix_requests_site_ts ON requests(site_id, ts);
     CREATE INDEX IF NOT EXISTS ix_requests_visitor ON requests(visitor_id, ts);
     CREATE INDEX IF NOT EXISTS ix_requests_visit ON requests(visit_id);
     CREATE INDEX IF NOT EXISTS ix_requests_file ON requests(file_id);
+
+    """;
+
+    // The lines of a CVE or of a threatening query string, found by lookup
+    // (LogStore.Attacks.cs): what a request matches depends only on its
+    // path, query and method. A query string first, so lines with none
+    // (NULL) sit together and a path's are found with "query_id IS NULL".
+    // Not in Create: on a database with lines it takes a while to build, so
+    // opening one never waits on it; EnsureAttackIndex adds it, with
+    // progress. A new, empty database gets it at once.
+    public const string AttackIndexName = "ix_requests_query_uri";
+    public const string AttackIndex = $"""
+    CREATE INDEX IF NOT EXISTS {AttackIndexName} ON requests(query_id, uri_id);
 
     """;
 }

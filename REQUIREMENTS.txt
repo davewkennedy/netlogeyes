@@ -449,7 +449,45 @@ full picture of its activity.)
 14.17.4 Alerts shall stay quiet for an entry the user has already opened
         since its latest activity.
 
-15. Future
+15. Attacks
+-----------
+(Added 2026-12-16 by David: the attacks by CVE, with a count, each
+opening the raw log filtered to it. 15.9 and 15.10, the attacks that
+match no CVE, were Hank's addition.)
+
+15.1  The application shall have an "Attacks" screen listing the known
+      vulnerabilities (CVEs, 10.13) that requests looked like probes
+      for, one row per CVE.
+15.2  A row shall show the CVE with its title, its severity, the number
+      of requests, the number of addresses they came from, how many of
+      them the server answered with a 2xx, and when it was first and
+      last seen.
+15.3  The list shall be sortable by each column, busiest CVE first to
+      start with, and by how bad the severity is for Severity.
+15.4  Severity shall be coloured as in the raw log (10.13.9).
+15.5  An answered count above zero shall be flagged.
+15.6  A request that matches several CVEs shall count toward each of
+      them, as the screen says.
+15.7  Clicking a row shall open the raw log with a Show only filter on
+      that CVE (10.13.4), from which Back returns to the Attacks screen.
+15.8  A row's right-click menu shall offer Show only and Hide without
+      leaving the screen, as the ranked panels do.
+15.9  Below the CVEs, the screen shall list the requests whose page or
+      query string holds an attack (10.12) but that match no CVE, one
+      row per kind of attack.
+15.10 Those rows shall have the same columns, Severity apart, and the
+      same clicks, on the Threat column.
+15.11 The screen shall use the date range, the filters and the People /
+      Bots choice, as every screen does.
+15.12 When People only or Bots only leaves attack requests out, the
+      screen shall say how many, with a way to show them.
+15.13 The screen shall open in about a second on a database of several
+      million lines.
+15.14 A database an older version filled shall be made ready for the
+      screen once, at start, with a banner while it works; stopped part
+      way, it loses nothing, and the next start does it again.
+
+16. Future
 ----------
 - Apache "combined" log support.
 - Country and city from an offline geolocation database.

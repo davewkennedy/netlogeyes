@@ -38,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject
         Pages = new PagesViewModel(this, data);
         Errors = new ErrorsViewModel(this, data);
         Bots = new BotsViewModel(this, data);
+        Attacks = new AttacksViewModel(this, data);
         Flags = new FlagsViewModel(this, data);
         RawLog = new RawLogViewModel(this, data, settings);
         IpAddresses = new IpAddressesViewModel(this, data, settings);
@@ -53,6 +54,8 @@ public sealed partial class MainViewModel : ObservableObject
     public PagesViewModel Pages { get; }
     public ErrorsViewModel Errors { get; }
     public BotsViewModel Bots { get; }
+    /// <summary>The Attacks screen (REQUIREMENTS 15).</summary>
+    public AttacksViewModel Attacks { get; }
     /// <summary>The labels the user gave visitors, for every site (REQUIREMENTS 7.8).</summary>
     public FlagsViewModel Flags { get; }
     public RawLogViewModel RawLog { get; }
@@ -72,18 +75,18 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Export PDF... in the top bar (Overview, Audience, Bots).</summary>
     [RelayCommand]
     private void OpenPdf() => Pdf.Open();
-    public bool CanExportPdf => IsDataPage && Page != RawLogPage && Page != IpAddressesPage;
+    public bool CanExportPdf => IsDataPage && Page != RawLogPage && Page != IpAddressesPage && Page != AttacksPage;
 
     // ---------------------------------------------------------------- pages
 
     public const string OverviewPage = "Overview", AudiencePage = "Audience", PagesPage = "Pages & referrers", ErrorsPage = "Errors",
-        BotsPage = "Bots", IpAddressesPage = "IP Addresses",
+        BotsPage = "Bots", AttacksPage = "Attacks", IpAddressesPage = "IP Addresses",
         RawLogPage = "Raw log", SourcesPage = "Sources", SettingsPage = "Settings", FiltersPage = "Filters", AboutPage = "About";
-    private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, IpAddressesPage, RawLogPage };
+    private static readonly string[] DataPages = { OverviewPage, AudiencePage, PagesPage, ErrorsPage, BotsPage, AttacksPage, IpAddressesPage, RawLogPage };
     private readonly HashSet<string> _stale = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsIpAddresses), nameof(IsRawLog),
+    [NotifyPropertyChangedFor(nameof(IsOverview), nameof(IsAudience), nameof(IsPages), nameof(IsErrors), nameof(IsBots), nameof(IsAttacks), nameof(IsIpAddresses), nameof(IsRawLog),
         nameof(IsSources), nameof(IsSettings), nameof(IsFilters), nameof(IsAbout), nameof(IsDataPage), nameof(CanExportPdf),
         nameof(ShowTimeChip), nameof(HasFilters), nameof(HasClearable))]
     private string _page = OverviewPage;
@@ -93,6 +96,7 @@ public sealed partial class MainViewModel : ObservableObject
     public bool IsPages => Page == PagesPage;
     public bool IsErrors => Page == ErrorsPage;
     public bool IsBots => Page == BotsPage;
+    public bool IsAttacks => Page == AttacksPage;
     public bool IsIpAddresses => Page == IpAddressesPage;
     public bool IsRawLog => Page == RawLogPage;
     public bool IsSources => Page == SourcesPage;
@@ -107,6 +111,7 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand] private void ShowPages() => Page = PagesPage;
     [RelayCommand] private void ShowErrors() => Page = ErrorsPage;
     [RelayCommand] private void ShowBots() => Page = BotsPage;
+    [RelayCommand] private void ShowAttacks() => Page = AttacksPage;
     [RelayCommand] private void ShowIpAddresses() => Page = IpAddressesPage;
     [RelayCommand] private void ShowRawLog() => Page = RawLogPage;
     [RelayCommand] private void ShowSources() => Page = SourcesPage;
@@ -1076,6 +1081,9 @@ public sealed partial class MainViewModel : ObservableObject
         // first (Core's LogStore.Recheck), then new lines are picked up
         // (REQUIREMENTS 5).
         if (await RecheckAsync()) Refresh();
+        // Then the index the Attacks screen and the CVE and Threat filters
+        // use, on a database an older version filled (REQUIREMENTS 15).
+        await AttackIndexAsync();
         if (_shutdown.IsCancellationRequested) return;
         // Importing ends with the watch alerts; with nothing to import, data
         // added since the last session (the command line, say) still counts.
@@ -1257,6 +1265,7 @@ public sealed partial class MainViewModel : ObservableObject
                     case PagesPage: await Pages.RefreshAsync(info); break;
                     case ErrorsPage: await Errors.RefreshAsync(info); break;
                     case BotsPage: await Bots.RefreshAsync(info); break;
+                    case AttacksPage: await Attacks.RefreshAsync(info); break;
                     case IpAddressesPage: await IpAddresses.RefreshAsync(info, keepPlace); break;
                     case RawLogPage: await RawLog.RefreshAsync(info, resetPage: !keepPlace, keepPlace); break;
                 }

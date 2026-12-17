@@ -1,0 +1,149 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:NetLogEyes.App.ViewModels"
+             xmlns:c="using:NetLogEyes.App.Controls"
+             x:Class="NetLogEyes.App.Views.AttacksView"
+             x:DataType="vm:AttacksViewModel">
+  <!-- Attacks (REQUIREMENTS 15): the CVEs probed for, then other attack lines by threat -->
+  <UserControl.Styles>
+    <Style Selector="Button.sorthead">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+  </UserControl.Styles>
+  <ScrollViewer Padding="0,0,0,20">
+    <StackPanel Spacing="12">
+
+      <!-- People only and Bots only hide attack lines: say so, as the raw log does. -->
+      <Border Background="{DynamicResource WarnBgBrush}" CornerRadius="6" Padding="10,3,4,3" HorizontalAlignment="Left"
+              IsVisible="{Binding HiddenText, Converter={x:Static ObjectConverters.IsNotNull}}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBlock Text="{Binding HiddenText}" VerticalAlignment="Center" Foreground="{DynamicResource WarnFgBrush}"/>
+          <Button x:Name="ShowHidden" Content="Show them" Padding="8,2" Command="{Binding ShowHiddenCommand}"
+                  ToolTip.Tip="Show all visitors (on every screen)"/>
+        </StackPanel>
+      </Border>
+
+      <!-- The CVEs: one row each, a request with several counting toward each -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" VerticalAlignment="Center"
+                       Text="click: its requests in the raw log · right-click: show only or hide here"/>
+            <TextBlock Classes="h" Text="Known vulnerabilities probed for" ToolTip.Tip="{Binding CveHelp}"/>
+          </DockPanel>
+          <TextBlock Classes="muted" Text="{Binding SummaryText}" IsVisible="{Binding Cves.HasItems}" TextWrapping="Wrap"/>
+          <TextBlock Classes="muted" Text="{Binding Cves.EmptyText}" IsVisible="{Binding Cves.IsEmpty}"/>
+          <c:ResizableTable TableKey="attacks.cves" IsVisible="{Binding Cves.HasItems}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,80,80,80,80,110,110" Margin="8,0">
+                <Button Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.Cve}">
+                  <TextBlock Classes="th"><Run Text="CVE"/><Run Text="{Binding CveGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="1" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.Severity}">
+                  <TextBlock Classes="th"><Run Text="Severity"/><Run Text="{Binding SeverityGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="2" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.Requests}"
+                        HorizontalAlignment="Right" ToolTip.Tip="Requests that look like its probe, in the date range">
+                  <TextBlock Classes="th"><Run Text="Requests"/><Run Text="{Binding RequestsGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="3" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.Addresses}"
+                        HorizontalAlignment="Right" ToolTip.Tip="Addresses they came from">
+                  <TextBlock Classes="th"><Run Text="Addresses"/><Run Text="{Binding AddressesGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="4" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.Answered}"
+                        HorizontalAlignment="Right" ToolTip.Tip="Requests the server answered with a 2xx (success)">
+                  <TextBlock Classes="th"><Run Text="Answered"/><Run Text="{Binding AnsweredGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="5" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.FirstSeen}"
+                        HorizontalAlignment="Right">
+                  <TextBlock Classes="th"><Run Text="First seen"/><Run Text="{Binding FirstSeenGlyph}"/></TextBlock>
+                </Button>
+                <Button Grid.Column="6" Classes="sorthead" Command="{Binding SortOnCommand}" CommandParameter="{x:Static vm:AttackSort.LastSeen}"
+                        HorizontalAlignment="Right">
+                  <TextBlock Classes="th"><Run Text="Last seen"/><Run Text="{Binding LastSeenGlyph}"/></TextBlock>
+                </Button>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Cves.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:CveAttackItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line"
+                            Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,80,80,80,80,110,110">
+                        <DockPanel ToolTip.Tip="{Binding ToolTip}">
+                          <TextBlock DockPanel.Dock="Left" Classes="td mono" Text="{Binding Cve}" Margin="0,0,10,0"
+                                     Classes.cve="{Binding High}" Classes.cvemedium="{Binding Medium}"/>
+                          <TextBlock Classes="muted" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding Severity}"
+                                   Classes.cve="{Binding High}" Classes.cvemedium="{Binding Medium}"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding AddressesText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="4" Classes="td" Text="{Binding AnsweredText}" HorizontalAlignment="Right"
+                                   Classes.s5="{Binding WasAnswered}" ToolTip.Tip="{Binding AnsweredTip}"/>
+                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding FirstSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="6" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
+          <TextBlock Classes="muted" Text="{Binding SeveralText}" IsVisible="{Binding Cves.HasItems}" TextWrapping="Wrap" Margin="8,4,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <!-- The other attack lines: a threat in the path or query string, and no CVE -->
+      <Border Classes="panel">
+        <StackPanel Spacing="4">
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Classes="muted" VerticalAlignment="Center" Text="{Binding ThreatSummary}"/>
+            <TextBlock Classes="h" Text="Other attacks, by threat" ToolTip.Tip="{Binding ThreatHelp}"/>
+          </DockPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Requests whose path or query string holds an attack but that match no known CVE."/>
+          <TextBlock Classes="muted" Text="{Binding Threats.EmptyText}" IsVisible="{Binding Threats.IsEmpty}"/>
+          <c:ResizableTable TableKey="attacks.threats" IsVisible="{Binding Threats.HasItems}">
+            <StackPanel Spacing="4">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="*,80,80,80,110,110" Margin="8,0">
+                <TextBlock Classes="th" Text="Threat"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Addresses" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Answered" HorizontalAlignment="Right"
+                           ToolTip.Tip="Requests the server answered with a 2xx (success)"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="First seen" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Threats.Items}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate DataType="vm:ThreatAttackItem">
+                    <Border c:RowClick.Enabled="True" Classes.selected="{Binding Filter.IsSelected}" Cursor="Hand" Classes="row line"
+                            Background="Transparent" Padding="8,5">
+                      <Border.ContextMenu>
+                        <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
+                      </Border.ContextMenu>
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="*,80,80,80,110,110">
+                        <TextBlock Classes="td threat" Text="{Binding Threat}"/>
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding AddressesText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding AnsweredText}" HorizontalAlignment="Right"
+                                   Classes.s5="{Binding WasAnswered}" ToolTip.Tip="{Binding AnsweredTip}"/>
+                        <TextBlock Grid.Column="4" Classes="muted" Text="{Binding FirstSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </c:ResizableTable>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
