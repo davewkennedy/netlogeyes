@@ -4,6 +4,81 @@ NetLogEyes - status
 Updated after every unit of work so anyone (or a resumed session) can pick
 up from here. Newest entry first.
 
+Country (Hank, David's ask)                                   DONE 2026-12-17
+-----------------------------------------------------------------------------
+
+[new]  The country of each address (REQUIREMENTS 6.7), from DB-IP's free
+       IP to Country Lite file (CC BY 4.0). Not in the repository: the
+       user downloads it, and the app never does. It looks in a geo
+       folder in the data folder and next to the app, and uses the
+       newest month; one it can't read is skipped for the next.
+[new]  Raw log: a Country column after the address (on by default; an
+       older saved layout gets it once), the country's name on hover,
+       LAN for a private address, empty when unknown. It sorts, lists
+       its values with counts, filters from its heading and a cell's
+       menu, takes a query (country = 'DE', country in (...)), goes into
+       the CSV export and shows in a line's detail.
+[new]  The visitors list, the flags, IP Addresses (by an entry's name,
+       in its header, and a column for the addresses in a range) and the
+       recent visitors picker show it too; a visitor's right-click menu
+       can show only or hide its country.
+[new]  Settings > Countries: the file in use and its month, Choose
+       file... (checked, then copied into the data folder; a file named
+       otherwise, or one that can't be read or is cut short, is turned
+       down), Where to get it (DB-IP's page, in the browser) and the
+       attribution, "IP Geolocation by DB-IP", linking to db-ip.com.
+       About credits it; so do the README and a new NOTICES.txt.
+[new]  Each address's country is worked out once and kept with it
+       (schema 7: ips.country, and meta geo_file for the file used). An
+       import looks up new addresses as it adds them; at start, those an
+       older version added get theirs in batches of 20,000 under a
+       banner, the screens usable between batches, and a newer file
+       redoes them all. Closing stops it; the next start carries on.
+[new]  Command line: countries <file> fills a database; import --geo
+       <file> looks up new addresses as it goes.
+[note] Lookup: the CSV becomes sorted arrays of range starts and country
+       indexes, IPv4 and IPv6 apart, with an entry for each gap; a
+       binary search finds an address. Checked against a separate
+       reading of the real December file on 485,036 addresses (random,
+       range edges and just outside them, mapped IPv4, LAN edges): no
+       differences.
+[note] Times on a large real-world log database: reading the December
+       file 0.7 s (0.9 s from a cold disk), about 8 MB of memory; a
+       lookup under 1 microsecond; every address given its country in
+       3.5 s (5.4 s with opening and upgrading the database); with
+       nothing to do, the start-up check 1.0 s. An import of a folder
+       of its real logs took 125.6 s without the file and 121.1 s with
+       it: the difference is noise. On all its lines, all time: the
+       Country value list 3.9 s (Status's 3.6 s), Show only a country
+       2.0 s, a page sorted by country 2.1 s (by address 1.9 s); over
+       30 days, 0.1 to 0.2 s each.
+[note] Tests: 14 new Core tests (852 in all) on a made-up fixture of
+       the documentation ranges with gaps: range edges, gaps and ZZ,
+       IPv6 and mapped IPv4, LAN, both file formats, a header and bad
+       lines, a bad or cut-short file, no file, the newest-file pick,
+       names, and in the store: import, batches, a newer file, the
+       migration, filter, sort, values, query and CSV. Shots: every
+       run starts with a made-up country file; 20 new checks (shots 79
+       to 81). Full run: 440 checks, all pass.
+Judgement calls (for David):
+- The lists other than the raw log look the address up in memory with
+  the same table instead of reading the stored column: the same answer,
+  without changing their queries. The raw log's filters, sort and
+  values use the stored column.
+- DB-IP's ZZ (reserved and unassigned ranges) shows as empty, like an
+  address the file doesn't cover.
+- The column is on by default.
+- The tables that got a Country column (visitors, flags, the addresses
+  in a range) go back to their default widths once if you had resized
+  them. IP Addresses' entry list is too narrow for another column, so
+  the code sits by the entry's name; the range table's First seen and
+  Last seen are a little narrower (118 px) to make room.
+- Choose file... copies; nothing deletes old months, so they stay in
+  the geo folder until removed by hand.
+- The city: the app also reads DB-IP's IP to City Lite file (for its
+  country), but shows no city. A "By country" list on Attacks is not
+  built either. Both are in REQUIREMENTS 17, for you to ask.
+
 Sites screen (Hank, David's ask)                              DONE 2026-12-16
 -----------------------------------------------------------------------------
 

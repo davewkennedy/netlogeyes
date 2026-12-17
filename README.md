@@ -106,6 +106,20 @@ never leave your computer.
   keeps a query under a name; Saved lists them to pick (it fills the
   box), rename or delete, and imports or exports them as a file to share.
   Queries are checked and parameterised, never run as typed.
+- **Country** of each address: a Country column in the raw log (sort,
+  filter, `country = 'DE'` in a query), the visitors list, the flags and
+  IP Addresses, with the name on a hover; LAN for a private address.
+  It comes from DB-IP's free
+  [IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
+  file (CC BY 4.0). **Not included here: you download it** (the CSV
+  file, about 5 MB; a new one each month) and put it in a `geo` folder
+  next to the app, or pick it with **Choose file...** in Settings. The
+  newest month is used. NetLogEyes never downloads it, and no address
+  leaves your machine. Each address gets its country once, kept with it
+  in the database; addresses already there get theirs in the background.
+  A country is where the address's network is registered, not where the
+  person is (a VPN or a cloud server shows its own). IP Geolocation by
+  [DB-IP](https://db-ip.com).
 - PDF reports (printed light, with or without tables) and CSV export of
   the raw log.
 - **Mask IP addresses** for screenshots and screen sharing: the last
@@ -161,7 +175,7 @@ Columns: `time`, `ip`, `method`, `page`, `query`, `status`,
 `substatus`, `win32`, `ms` (time taken), `referrer`, `agent`,
 `browser`, `version`, `os`, `device`, `label`, `server ip`, `port`,
 `user`, `host`, `bytes sent`, `bytes received`, `type`, `threat`, `cve`,
-`severity`. Most also answer to
+`severity`, `site`, `country`. Most also answer to
 their IIS name (`cs-uri-stem`, `sc-status`, ...); "?" next to the box
 lists them all with examples.
 
@@ -188,6 +202,7 @@ There is also a command-line tool:
 dotnet run --project src/NetLogEyes.Cli -- import <log-folder> --site example.com
 dotnet run --project src/NetLogEyes.Cli -- stats --people --days 30
 dotnet run --project src/NetLogEyes.Cli -- generate <folder> --days 30
+dotnet run --project src/NetLogEyes.Cli -- countries dbip-country-lite-2026-12.csv.gz
 ```
 
 `generate` writes realistic invented logs for trying the app out.
@@ -223,6 +238,7 @@ folder built on Windows loses the execute bit on the way: run
 |------|---------|-------|
 | Database | `%LOCALAPPDATA%\NetLogEyes\netlogeyes.db` | `~/.local/share/NetLogEyes/` |
 | Settings and filters | `%APPDATA%\NetLogEyes\` | `~/.config/NetLogEyes/` |
+| Country file (DB-IP) | `geo` in the database's folder, or next to the app | the same |
 
 Set `NETLOGEYES_DATA` or `NETLOGEYES_CONFIG` to use other folders. The
 **Settings** screen shows both, with a button to open each. A small
@@ -272,3 +288,12 @@ Third-party pieces:
 - [Inter](https://rsms.me/inter/) 3.19 font (SIL Open Font License 1.1),
   embedded in PDF exports. Licence text:
   [src/NetLogEyes.Core/Export/Fonts/LICENSE-Inter.txt](src/NetLogEyes.Core/Export/Fonts/LICENSE-Inter.txt).
+- [Nuclei templates](https://github.com/projectdiscovery/nuclei-templates)
+  (MIT): the CVE signatures; [YamlDotNet](https://github.com/aaubry/YamlDotNet)
+  (MIT): reading them.
+- [DB-IP IP to Country Lite](https://db-ip.com/db/download/ip-to-country-lite)
+  (CC BY 4.0): the Country column. Not included here: you download it.
+  IP Geolocation by [DB-IP](https://db-ip.com).
+
+[NOTICES.txt](NOTICES.txt) has them all, with what NetLogEyes does with
+the DB-IP file (reads it into a lookup table; never changes it).

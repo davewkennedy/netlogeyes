@@ -328,6 +328,10 @@ public sealed record Kpi(string Title, string Value, string Note);
 /// <summary>A recent visitor's address in the Exclude picker (8.8.2).</summary>
 public sealed record RecentAddressItem(string Ip, string Ago, string Agent, string Requests, bool Hidden = false, string? Shown = null)
 {
+    /// <summary>The address's country (6.7).</summary>
+    public string Country { get; init; } = "";
+    public string CountryTip => NetLogEyes.Core.Geo.CountryTable.NameOf(Country);
+
     /// <summary>"hidden" when an Exclude (or Hide) filter that is on already covers it.</summary>
     public string? HiddenText => Hidden ? "hidden" : null;
 

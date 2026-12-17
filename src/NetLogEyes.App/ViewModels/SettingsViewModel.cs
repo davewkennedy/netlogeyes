@@ -159,6 +159,24 @@ public sealed partial class SettingsViewModel : ObservableObject
         return full;
     }
 
+    // ------------------------------------------------------- countries (6.7)
+
+    public const string DbIpDownloadUrl = "https://db-ip.com/db/download/ip-to-country-lite";
+
+    /// <summary>The attribution's link (CC BY 4.0): "IP Geolocation by DB-IP".</summary>
+    [RelayCommand]
+    private async Task OpenDbIp()
+    {
+        if (_main.OpenUrl is { } open) await open(NetLogEyes.Core.Geo.CountryTable.AttributionUrl);
+    }
+
+    /// <summary>DB-IP's download page, in the browser: the app itself never downloads the file.</summary>
+    [RelayCommand]
+    private async Task OpenCountryDownload()
+    {
+        if (_main.OpenUrl is { } open) await open(DbIpDownloadUrl);
+    }
+
     [RelayCommand] private Task OpenDataFolder() => Open(AppPaths.DataFolder);
     [RelayCommand] private Task OpenConfigFolder() => Open(AppPaths.ConfigFolder);
 

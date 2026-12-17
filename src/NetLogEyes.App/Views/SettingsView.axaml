@@ -97,6 +97,32 @@
         </StackPanel>
       </Border>
 
+      <!-- 6.7: the DB-IP file the Country column comes from, and its attribution (CC BY 4.0) -->
+      <Border Classes="panel" x:Name="CountriesPanel">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="h" Text="Countries"/>
+          <TextBlock x:Name="CountryFileText" Text="{Binding Main.CountryFileText}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="CountryStatusText" Text="{Binding Main.CountryStatus}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding Main.CountryStatus, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="ChooseCountryFileButton" Content="Choose file..." Click="ChooseCountryFile_Click"
+                    ToolTip.Tip="A DB-IP IP to Country Lite file you downloaded (dbip-country-lite-yyyy-mm.csv.gz). It is checked, then copied into the data folder."/>
+            <Button Content="Where to get it" Command="{Binding OpenCountryDownloadCommand}"
+                    ToolTip.Tip="{x:Static vm:SettingsViewModel.DbIpDownloadUrl}"/>
+          </StackPanel>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="The Country column comes from DB-IP's free IP to Country Lite file (the CSV one, about 5 MB), which you download yourself: NetLogEyes never downloads it. A new one comes out each month. Choose it here, or put it in a geo folder next to NetLogEyes.exe; the newest is used, and every address gets its country again from it."/>
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="A country is where the address's network is registered, not where the person is: a VPN or a cloud server shows the country of the VPN or the data centre."/>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button x:Name="DbIpLink" Content="IP Geolocation by DB-IP" Command="{Binding OpenDbIpCommand}"
+                    ToolTip.Tip="https://db-ip.com"/>
+            <TextBlock Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
+                       Text="The data is licensed under CC BY 4.0 (Creative Commons Attribution 4.0)."/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <Border Classes="panel">
         <StackPanel Spacing="8">
           <TextBlock Classes="h" Text="Where things are kept"/>

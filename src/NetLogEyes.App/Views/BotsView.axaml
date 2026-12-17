@@ -112,14 +112,15 @@
           <TextBlock Classes="muted" Text="{Binding VisitorsEmptyText}" IsVisible="{Binding VisitorsEmpty}" Margin="0,6" TextWrapping="Wrap"/>
           <c:ResizableTable TableKey="bots.visitors" IsVisible="{Binding !VisitorsEmpty}">
             <StackPanel Spacing="4">
-              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="2*,100,3*,76,60,96,124" Margin="6,6,6,0">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="2*,70,100,3*,76,60,96,124" Margin="6,6,6,0">
                 <TextBlock Classes="th" Text="Visitor"/>
-                <TextBlock Grid.Column="1" Classes="th" Text="Label"/>
-                <TextBlock Grid.Column="2" Classes="th" Text="Why"/>
-                <TextBlock Grid.Column="3" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
-                <TextBlock Grid.Column="4" Classes="th" Text="Pages" HorizontalAlignment="Right"/>
-                <TextBlock Grid.Column="5" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
-                <TextBlock Grid.Column="6" Classes="th" Text="Override" Margin="14,0,0,0"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Country" ToolTip.Tip="{x:Static vm:RawColumns.CountryExplanation}"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Label"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Why"/>
+                <TextBlock Grid.Column="4" Classes="th" Text="Requests" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="5" Classes="th" Text="Pages" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="6" Classes="th" Text="Last seen" HorizontalAlignment="Right"/>
+                <TextBlock Grid.Column="7" Classes="th" Text="Override" Margin="14,0,0,0"/>
               </Grid>
               <ItemsControl ItemsSource="{Binding Visitors}">
                 <ItemsControl.ItemTemplate>
@@ -128,22 +129,24 @@
                       <Border.ContextMenu>
                         <ContextMenu Classes="choices" ItemsSource="{Binding Filter.Menu}"/>
                       </Border.ContextMenu>
-                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="2*,100,3*,76,60,96,124">
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="2*,70,100,3*,76,60,96,124">
                         <StackPanel VerticalAlignment="Center" ToolTip.Tip="{Binding AgentToolTip}">
                           <TextBlock Classes="td" FontWeight="SemiBold" Text="{Binding Name}"/>
                           <TextBlock Classes="mono" FontSize="11" Foreground="{DynamicResource MutedBrush}" Text="{Binding Ip}"/>
                         </StackPanel>
-                        <Border Grid.Column="1" Classes="pill" Classes.known="{Binding IsKnown}"
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding Country}" ToolTip.Tip="{Binding CountryTip}"
+                                   VerticalAlignment="Center"/>
+                        <Border Grid.Column="2" Classes="pill" Classes.known="{Binding IsKnown}"
                                 Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
                           <TextBlock Text="{Binding LabelText}"/>
                         </Border>
-                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding Reason}" TextWrapping="Wrap"
+                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding Reason}" TextWrapping="Wrap"
                                    TextTrimming="None" Margin="0,0,10,0"/>
-                        <TextBlock Grid.Column="3" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
-                        <TextBlock Grid.Column="4" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
-                        <TextBlock Grid.Column="5" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
+                        <TextBlock Grid.Column="4" Classes="td" Text="{Binding RequestsText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="5" Classes="td" Text="{Binding PagesText}" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Column="6" Classes="muted" Text="{Binding LastSeen}" HorizontalAlignment="Right"
                                    VerticalAlignment="Center"/>
-                        <StackPanel Grid.Column="6" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="7" Margin="14,0,0,0" VerticalAlignment="Center">
                         <ComboBox MinWidth="108" ItemsSource="{Binding Options}" SelectedItem="{Binding Override}"
                                   ToolTip.Tip="Auto = NetLogEyes decides. Any other choice is saved and overrides it.">
                           <ComboBox.ItemTemplate>
@@ -217,23 +220,26 @@
 
           <c:ResizableTable TableKey="bots.flags" IsVisible="{Binding !IsEmpty}">
             <StackPanel Spacing="4">
-              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="180,*,110,90" Margin="6,6,6,0">
+              <Grid c:ResizableTable.Part="Head" ColumnDefinitions="180,70,*,110,90" Margin="6,6,6,0">
                 <TextBlock Classes="th" Text="IP address"/>
-                <TextBlock Grid.Column="1" Classes="th" Text="Covers"/>
-                <TextBlock Grid.Column="2" Classes="th" Text="Your label"/>
+                <TextBlock Grid.Column="1" Classes="th" Text="Country" ToolTip.Tip="{x:Static vm:RawColumns.CountryExplanation}"/>
+                <TextBlock Grid.Column="2" Classes="th" Text="Covers"/>
+                <TextBlock Grid.Column="3" Classes="th" Text="Your label"/>
               </Grid>
               <ItemsControl ItemsSource="{Binding Items}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate DataType="vm:FlagItem">
                     <Border Classes="row line" Padding="6,4">
-                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="180,*,110,90">
+                      <Grid c:ResizableTable.Part="Row" ColumnDefinitions="180,70,*,110,90">
                         <TextBlock Classes="mono" FontSize="11" VerticalAlignment="Center" Text="{Binding Ip}"/>
-                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
-                        <Border Grid.Column="2" Classes="pill" Classes.known="{Binding IsKnown}"
+                        <TextBlock Grid.Column="1" Classes="td" Text="{Binding Country}" ToolTip.Tip="{Binding CountryTip}"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="2" Classes="td" Text="{Binding AgentText}" ToolTip.Tip="{Binding AgentText}" Margin="0,0,10,0"/>
+                        <Border Grid.Column="3" Classes="pill" Classes.known="{Binding IsKnown}"
                                 Classes.likely="{Binding IsLikely}" Classes.unsure="{Binding IsUnsure}">
                           <TextBlock Text="{Binding LabelText}"/>
                         </Border>
-                        <Button Grid.Column="3" Content="Remove" Padding="8,2" HorizontalAlignment="Right" Command="{Binding RemoveCommand}"
+                        <Button Grid.Column="4" Content="Remove" Padding="8,2" HorizontalAlignment="Right" Command="{Binding RemoveCommand}"
                                 ToolTip.Tip="Back to the automatic label, on every site"/>
                       </Grid>
                     </Border>

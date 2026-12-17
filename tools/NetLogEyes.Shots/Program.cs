@@ -24,6 +24,10 @@ if (Directory.Exists(config)) Directory.Delete(config, recursive: true);
 Directory.CreateDirectory(config);
 Environment.SetEnvironmentVariable("NETLOGEYES_CONFIG", config);
 Environment.SetEnvironmentVariable("NETLOGEYES_DATA", config);
+// A made-up country file where the app looks for one (6.7): the addresses
+// of the generated logs get countries at start.
+var countryFile = NetLogEyes.Core.Testing.FakeCountryFile.Write(Path.Combine(config, "geo"),
+    NetLogEyes.Core.Testing.FakeCountryFile.Name("2026-11"));
 
 AppBuilder.Configure<App>()
     .UseSkia()
@@ -85,11 +89,13 @@ void Page(Action show)
 var start = vm.StartAsync();
 bool sawRecheck = false;
 string? attackBanner = null;   // the attack index being added (an older version's database)
+string? countryBanner = null;   // each address's country being worked out (a database imported without the file)
 while (!start.IsCompleted)
 {
     Dispatcher.UIThread.RunJobs();
     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
     if (attackBanner is null && vm.RecheckText is { } banner && banner.Contains("for the Attacks screen")) attackBanner = banner;
+    if (countryBanner is null && vm.RecheckText is { } cb && cb.Contains("country of each address")) countryBanner = cb;
     if (!sawRecheck && vm.RecheckText is not null)
     {
         sawRecheck = true;
@@ -136,6 +142,11 @@ int failures = 0;
 // the banner (REQUIREMENTS 15.14); a new one has it from the first import.
 Check(!data.RunAsync(d => d.Store.NeedsAttackIndex).GetAwaiter().GetResult(),
     "after start the database has the attack index" + (attackBanner is null ? "" : $" (added under the banner: \"{attackBanner}\")"));
+// The country file was read at start, and the addresses the command line
+// imported without it got their countries, under a banner (6.7).
+Check(vm.Countries?.FileName == Path.GetFileName(countryFile) && !data.RunAsync(d => d.Store.NeedsCountries).GetAwaiter().GetResult(),
+    $"after start the country file is in use ({vm.CountryFileText}) and every address has its country"
+    + (countryBanner is null ? "" : $" (worked out under the banner: \"{countryBanner}\")"));
 void Check(bool ok, string what)
 {
     var when = Environment.GetEnvironmentVariable("NLE_TIMES") is not null ? $"[{DateTime.Now:HH:mm:ss}] " : "";
@@ -243,6 +254,12 @@ if (Environment.GetEnvironmentVariable("NLE_ONLY_SITES") is not null)   // the S
     SitesChecks();
     vm.StopWatchers();
     Console.WriteLine(failures == 0 ? "SITES CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
+    Environment.Exit(failures == 0 ? 0 : 2);
+}
+if (Environment.GetEnvironmentVariable("NLE_ONLY_COUNTRY") is not null)   // the country checks alone
+{
+    CountryChecks();
+    Console.WriteLine(failures == 0 ? "COUNTRY CHECKS PASSED" : $"{failures} CHECK(S) FAILED");
     Environment.Exit(failures == 0 ? 0 : 2);
 }
 if (Environment.GetEnvironmentVariable("NLE_ONLY_SCROLL") is not null)   // the raw log scroll bar checks alone
@@ -1540,12 +1557,14 @@ void TypeColumnChecks()
     settings.RawColumns = new List<string> { "Time", "Ip@140", "Page", "extra:cs(Cookie)" };
     settings.RawColumnsOffered = null;
     var upgraded = new RawLogViewModel(vm, data, settings);
-    // (Site goes after Time instead, shown only with several sites.)
-    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Page", "Type", "Threat", "Cve" })
+    // (Site goes after Time instead, shown only with several sites, and
+    // Country after the address.)
+    Check(upgraded.Columns.Select(c => c.Key).SequenceEqual(new[] { "Time", "Ip", "Country", "Page", "Type", "Threat", "Cve" })
           && upgraded.AllColumns.Where(c => c.IsVisible).Select(c => c.Key).Take(2).SequenceEqual(new[] { "Time", "Site" })
-          && settings.RawColumns.SequenceEqual(new[] { "Time", "Site", "Ip@140", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
-          && settings.RawColumnsOffered?.Contains("Type") == true && settings.RawColumnsOffered?.Contains("Site") == true,
-        $"an older saved layout gets Type, Threat and CVE on its end, and Site after Time, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
+          && settings.RawColumns.SequenceEqual(new[] { "Time", "Site", "Ip@140", "Country", "Page", "extra:cs(Cookie)", "Type", "Threat", "Cve" })
+          && settings.RawColumnsOffered?.Contains("Type") == true && settings.RawColumnsOffered?.Contains("Site") == true
+          && settings.RawColumnsOffered?.Contains("Country") == true,
+        $"an older saved layout gets Type, Threat and CVE on its end, Site after Time and Country after the address, once: {string.Join(",", upgraded.Columns.Select(c => c.Key))}; saved {string.Join(",", settings.RawColumns)}");
     settings.RawColumns = new List<string> { "Time", "Ip", "Page" };   // the user hid it
     var later = new RawLogViewModel(vm, data, settings);
     Check(!later.Columns.Any(c => c.Column == RawColumn.Type) && later.AllColumns.Any(c => c.Column == RawColumn.Type),
@@ -1690,8 +1709,11 @@ void CloseMenus()
     Pump(ms: 500);
 }
 
+// The one on screen: an IP Addresses entry's Raw lines has a raw log too,
+// hidden but still there once shown, and a click on that would land on
+// whatever is in its place (the full run's country check, 2026-12-17).
 Button? Heading(RawColumn col) => win.GetVisualDescendants().OfType<Button>()
-    .FirstOrDefault(b => b.DataContext is RawColumnVM c && c.Column == col && b.Flyout is not null);
+    .FirstOrDefault(b => b.DataContext is RawColumnVM c && c.Column == col && b.Flyout is not null && b.IsEffectivelyVisible);
 
 bool WaitFor(Func<bool> ok, int ms = 5000)
 {
@@ -3818,6 +3840,7 @@ void AutoImportChecks()
 
 RemoveSiteChecks();
 SitesChecks();
+CountryChecks();
 ScrollBarChecks();
 
 // ------------------------------------------------------- raw log scroll bar
@@ -4001,6 +4024,234 @@ void ScrollBarChecks()
 // its folders, lines, dates and last import. The ones ticked are shown
 // together, the raw log says which site a line is from, and picking a site
 // in the site box shows it alone again.
+// ------------------------------------------------------- countries (6.7)
+// The made-up country file (FakeCountryFile: the documentation ranges, with
+// gaps) was found in the data folder's geo folder at start, and each address
+// got its country. The raw log has a Country column after the address, with
+// the name as a tooltip, a value list, a cell menu and a query; the
+// visitors, flags and IP lists show it; Settings shows the file and the
+// attribution, as About does; Choose file... takes a newer month, and turns
+// down a file named otherwise or one that can't be read.
+void CountryChecks()
+{
+    var table = NetLogEyes.Core.Geo.CountryTable.Load(countryFile);
+    string Label(string code) => NetLogEyes.Core.Geo.CountryTable.Label(code);
+    Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);
+    bool HeadingShown(string text) => win.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);
+    long RawTotal()
+    {
+        Page(() => vm.ShowRawLogCommand.Execute(null));
+        Pump(vm.RefreshNowAsync(), 300);
+        return vm.RawLog.Total ?? -1;
+    }
+    vm.ClearAllFilters();
+    vm.DismissJobCommand.Execute(null);
+    var groupWas = vm.Group;
+    var rangeWas = vm.SelectedRange;
+    bool maskWas = vm.MaskIps;
+    vm.Group = VisitorGroup.All;
+    vm.SelectedRange = vm.Ranges.First(r => r.Days == 0);   // all time
+    vm.MaskIps = false;
+    long all = RawTotal();
+
+    // Each line's country, kept with its address, in a column after it.
+    var col = vm.RawLog.AllColumns.FirstOrDefault(c => !c.IsExtra && c.Column == RawColumn.Country);
+    var keys = vm.RawLog.Columns.Select(c => c.Key).ToList();
+    var cells = vm.RawLog.Rows.Select(r => r.Cells.FirstOrDefault(c => c.Column == col)).ToList();
+    Check(col is { IsVisible: true } && keys.IndexOf("Country") == keys.IndexOf("Ip") + 1 && cells.Count > 0
+          && cells.All(c => c is not null && c.Text == table.Lookup(c.Row.Row.Ip)) && cells.Any(c => c!.Text.Length == 2)
+          && HeadingShown("COUNTRY"),
+        $"countries: the raw log has a Country column after the address, each line's from the file: {string.Join(",", cells.Take(8).Select(c => c?.Text))} ({string.Join(",", keys)})");
+    var named = cells.FirstOrDefault(c => c is { Text.Length: 2 });
+    Check(named is not null && named.ToolTip == NetLogEyes.Core.Geo.CountryTable.NameOf(named.Text) && named.ToolTip != named.Text
+          && col!.HeaderTip.Contains("not where the person is"),
+        $"countries: a code's tooltip is its country's name ({named?.Text}: {named?.ToolTip}); the heading says what the column means");
+
+    // The heading's menu: the countries, named, with how many lines each.
+    var head = Heading(RawColumn.Country);
+    if (head is not null) ClickOn(head);
+    WaitFor(() => col?.Menu is { Loading: false, IsList: true });
+    var values = col?.Menu?.Values.ToList() ?? new();
+    Check(head is not null && values.Count > 1 && values.Sum(v => v.Count) == all
+          && values.All(v => v.Value.Length == 0 ? v.Text == "(empty)" : v.Text == Label(v.Value))
+          && values.Any(v => v.Text == "DE (Germany)") && values.Any(v => v.Value.Length == 0),
+        "countries: the heading's menu lists the countries, named, with counts: " + string.Join(", ", values.Select(v => $"{v.Text} {v.Count}")));
+    if (head?.Flyout is Flyout countryFlyout && countryFlyout.Content is Control cc && TopLevel.GetTopLevel(cc) is { } countryPopup)
+        Shot("79-country-raw-log", countryPopup);
+    else Shot("79-country-raw-log");
+    CloseMenus();
+
+    // A cell's menu: Show only that country, on every screen.
+    var deCell = vm.RawLog.Rows.SelectMany(r => r.Cells).FirstOrDefault(c => c.Column == col && c.Text == "DE");
+    var showDe = deCell is null ? null : vm.RawLog.CellMenu(deCell).FirstOrDefault(m => m.Header == "Show only country \"DE (Germany)\"");
+    showDe?.Command?.Execute(null);
+    long de = RawTotal();
+    Check(showDe is not null && vm.IsShownOnly(FilterField.Country, "DE") && de > 0 && de < all
+          && vm.RawLog.Rows.All(r => r.Row.Country == "DE") && vm.Filters.Any(c => c.Text == "Only country: DE (Germany)"),
+        $"countries: right-click a country, Show only: only its lines ({de:N0} of {all:N0}): " + Chips());
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 300);
+    var deVisitors = vm.Bots.Visitors.ToList();
+    Check(deVisitors.Count > 0 && deVisitors.All(v => v.Country == "DE"),
+        $"countries: the filter narrows the visitors too ({deVisitors.Count} visitors, all DE)");
+    vm.ClearAllFilters();
+
+    // The query language.
+    RawTotal();
+    var q = vm.RawLog.QueryBox;
+    q.Text = "country = 'de'";
+    q.Apply();
+    long asked = RawTotal();
+    vm.ClearAllFilters();   // a second query would narrow the first
+    q.Text = "country = ''";
+    q.Apply();
+    long blank = RawTotal();
+    Check(asked == de && vm.RawLog.Rows.Count > 0 && blank == values.FirstOrDefault(v => v.Value.Length == 0)?.Count
+          && vm.RawLog.Rows.All(r => r.Row.Country.Length == 0) && q.HelpColumns.Any(c => c.Name == "country"),
+        $"countries: the query country = 'de' finds the same lines ({asked:N0}), and country = '' those with none ({blank:N0})");
+    q.Text = "";
+    vm.ClearAllFilters();
+
+    // The visitors, flags and IP lists show it too.
+    Page(() => vm.ShowBotsCommand.Execute(null));
+    Pump(ms: 300);
+    var visitors = vm.Bots.Visitors.ToList();
+    var flags = vm.Flags.Items.ToList();
+    Check(visitors.Count > 0 && visitors.All(v => v.Country == table.Lookup(v.Row.Ip) && v.CountryTip == NetLogEyes.Core.Geo.CountryTable.NameOf(v.Country))
+          && visitors.Any(v => v.Country.Length == 2) && flags.All(f => f.Country == table.Lookup(f.Flag.Ip)) && HeadingShown("Country"),
+        $"countries: the visitors list has a Country column ({string.Join(",", visitors.Take(8).Select(v => v.Country))}), and the flags ({flags.Count})");
+    var coded = visitors.FirstOrDefault(v => v.Country.Length == 2);
+    var hideCountry = coded?.Filter.Menu.FirstOrDefault(m => m.Header == $"Hide country \"{Label(coded.Country)}\"");
+    Check(hideCountry?.Command is not null && coded!.Filter.Menu.Any(m => m.Header == $"Show only country \"{Label(coded.Country)}\""),
+        $"countries: a visitor's right-click menu offers Show only and Hide for its country ({coded?.Country})");
+    Shot("80-country-bots");
+    // IP Addresses: a single address's country by its name in the list
+    // (the list is narrow: no column of its own) and in its header; none
+    // for a range, whose addresses each show theirs in a column. (The
+    // user's list is put back afterwards.)
+    var ips = vm.IpAddresses;
+    var listWas = File.Exists(ips.ListPath) ? File.ReadAllBytes(ips.ListPath) : null;
+    var one = visitors.FirstOrDefault(v => v.Country == "DE")?.Row.Ip ?? "198.51.100.4";
+    IpList.Save(ips.ListPath, new[]
+    {
+        new IpEntry(one) { Name = "Someone in Germany", AddedUtc = DateTime.UtcNow },
+        new IpEntry("198.51.100.0/24") { Name = "A documentation range", AddedUtc = DateTime.UtcNow },
+    });
+    ips.Reload();
+    Page(() => vm.ShowIpAddressesCommand.Execute(null));
+    Pump(ms: 300);
+    var entries = ips.Rows.ToList();
+    var single = entries.FirstOrDefault(e => e.Entry.Address == one);
+    var range = entries.FirstOrDefault(e => e.Entry.Address.Contains('/'));
+    ips.Select(one);
+    WaitFor(() => ips.Detail?.Entry.Address == one);
+    var header = ips.Detail?.CountryText;
+    Pump(ms: 300);
+    var codes = win.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "EntryCountry" && t.IsEffectivelyVisible).ToList();
+    Check(entries.Count == 2 && single?.Country == "DE" && single.CountryTip == "Germany" && range?.Country == ""
+          && header == "DE (Germany)" && codes.Count == 1 && codes[0].Text == "DE" && codes[0].DataContext == single
+          && ToolTip.GetTip(codes[0]) as string == "Germany",
+        $"countries: IP Addresses shows a single address's country by its name in the list and in its header ({single?.Country}, "
+        + $"\"{header}\"; {codes.Count} shown), none for a range");
+    ips.Select("198.51.100.0/24");
+    WaitFor(() => ips.Detail?.Entry.Address == "198.51.100.0/24");
+    ips.Detail?.ListMembersCommand.Execute(null);
+    WaitFor(() => ips.Detail?.Members.Count > 0);
+    var members = ips.Detail?.Members.ToList() ?? new();
+    Pump(ms: 300);
+    Check(members.Count > 0 && members.All(m => m.Country == table.Lookup(m.Member.Ip)) && members.Any(m => m.Country == "FR")
+          && ips.Detail!.CountryText.Length == 0 && HeadingShown("Country"),
+        $"countries: the addresses in a range each show theirs ({string.Join(",", members.Take(8).Select(m => m.Country))}); the range's header none");
+    if (listWas is null) File.Delete(ips.ListPath); else File.WriteAllBytes(ips.ListPath, listWas);
+    ips.Reload();
+
+    // The recent visitors picker (Settings, Exclude).
+    Pump(vm.LoadRecentAsync(), 100);
+    var recent = vm.RecentAddresses.ToList();
+    Check(recent.Count > 0 && recent.All(r => r.Country == table.Lookup(r.Ip) && r.CountryTip == NetLogEyes.Core.Geo.CountryTable.NameOf(r.Country)),
+        $"countries: the recent visitors picker shows each address's country ({string.Join(",", recent.Take(8).Select(r => r.Country))})");
+
+    // Settings: the file in use and the attribution; About credits it.
+    Page(() => vm.ShowSettingsCommand.Execute(null));
+    Pump(ms: 300);
+    Shown("CountriesPanel")?.BringIntoView();
+    Pump(ms: 300);
+    var fileText = Shown("CountryFileText") as TextBlock;
+    var link = Shown("DbIpLink") as Button;
+    Check(Shown("CountriesPanel") is not null && fileText?.Text == $"{table.FileName} (November 2026), {table.Ranges:N0} address ranges."
+          && link?.Content as string == "IP Geolocation by DB-IP" && Shown("ChooseCountryFileButton") is not null,
+        $"countries: Settings shows the file in use, its month and the attribution: {fileText?.Text}");
+    Shot("81-country-settings");
+    Page(() => vm.ShowAboutCommand.Execute(null));
+    Pump(ms: 300);
+    Check(Shown("DbIpLink") is Button { Content: "IP Geolocation by DB-IP" }
+          && vm.About.Credits.Any(c => c.Name == "DB-IP IP to Country Lite" && c.Licence == "CC BY 4.0"),
+        "countries: About credits DB-IP (CC BY 4.0) with the attribution's link");
+
+    // Choose file...: one named otherwise, and one that can't be read, are turned down.
+    var files = Path.Combine(args[1], "country-files");
+    Directory.CreateDirectory(files);
+    var odd = NetLogEyes.Core.Testing.FakeCountryFile.Write(files, "countries.csv.gz");
+    Pump(vm.UseCountryFileAsync(odd), 100);
+    Check(vm.CountryStatus?.Contains("isn't named the way DB-IP names its files") == true && vm.Countries?.FileName == table.FileName,
+        "countries: Choose file turns down a file not named as DB-IP names them: " + vm.CountryStatus);
+    var newerName = NetLogEyes.Core.Testing.FakeCountryFile.Name("2026-12");
+    var newer = Path.Combine(files, newerName);
+    var copied = Path.Combine(config, "geo", newerName);
+    File.WriteAllBytes(newer, new byte[] { 0x1F, 0x8B, 8, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 });
+    Pump(vm.UseCountryFileAsync(newer), 100);
+    Check(vm.CountryStatus?.StartsWith("Couldn't use " + newerName) == true && !File.Exists(copied) && vm.Countries?.FileName == table.FileName,
+        "countries: Choose file turns down a file that can't be read, and copies nothing: " + vm.CountryStatus);
+
+    // A newer month: copied in, used, and every address gets its country
+    // again, under the banner. (DE becomes GB in it.)
+    NetLogEyes.Core.Testing.FakeCountryFile.Write(files, newerName, NetLogEyes.Core.Testing.FakeCountryFile.Csv.Replace(",DE", ",GB"));
+    var choose = vm.UseCountryFileAsync(newer);
+    string? banner = null;
+    while (!choose.IsCompleted)
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        if (banner is null && vm.RecheckText is { } b && b.Contains("country of each address")) banner = b;
+        Thread.Sleep(5);
+    }
+    Pump(ms: 300);
+    var after = data.RunAsync(d => (d.Store.CountryFile, d.Store.CountriesToDo)).GetAwaiter().GetResult();
+    Check(File.Exists(copied) && vm.Countries?.FileName == newerName && after.CountryFile == newerName && after.CountriesToDo == 0
+          && banner is not null && vm.CountryStatus?.StartsWith("Every address has its country from this file") == true
+          && vm.CountryFileText.StartsWith(newerName + " (December 2026)"),
+        $"countries: Choose file takes a newer month: copied into the data folder, every address worked out again under the banner (\"{banner}\"): {vm.CountryStatus}");
+    RawTotal();
+    var moved = vm.RawLog.Rows.Where(r => table.Lookup(r.Row.Ip) == "DE").ToList();
+    Check(moved.Count > 0 && moved.All(r => r.Row.Country == "GB") && !vm.RawLog.Rows.Any(r => r.Row.Country == "DE"),
+        $"countries: the lines show the newer file's countries ({moved.Count} lines from DE to GB)");
+    Pump(vm.UseCountryFileAsync(countryFile), 100);
+    Check(vm.CountryStatus == $"It's in the data folder now, but a newer file is in use: {newerName}." && vm.Countries?.FileName == newerName,
+        "countries: the older month chosen again leaves the newer one in use: " + vm.CountryStatus);
+
+    // No file at all: nothing is looked up, the stored countries stay, and
+    // Settings says how to get one. Then the files come back.
+    var geoFolder = Path.Combine(config, "geo");
+    foreach (var f in Directory.GetFiles(geoFolder)) File.Move(f, f + ".off");
+    Pump(vm.LoadCountriesAsync(), 100);
+    bool storeHasNone = data.RunAsync(d => d.Store.Countries is null && !d.Store.NeedsCountries && d.Store.CountryFile == newerName)
+        .GetAwaiter().GetResult();
+    var noFile = (vm.Countries, vm.CountryFileText, Lookup: vm.CountryOf(one));
+    RawTotal();
+    bool kept = vm.RawLog.Rows.Any(r => r.Row.Country == "GB");
+    foreach (var f in Directory.GetFiles(geoFolder, "*.off")) File.Move(f, f[..^4]);
+    Pump(vm.LoadCountriesAsync(), 100);
+    Check(noFile.Countries is null && noFile.CountryFileText == MainViewModel.NoCountryFile && noFile.Lookup == "" && storeHasNone && kept
+          && vm.Countries?.FileName == newerName,
+        $"countries: with no file nothing is looked up and Settings says so (\"{noFile.CountryFileText}\"); the stored ones stay; the file back, it's used again");
+
+    vm.Group = groupWas;
+    vm.SelectedRange = rangeWas;
+    vm.MaskIps = maskWas;
+    vm.DismissJobCommand.Execute(null);
+    Pump(vm.RefreshNowAsync(), 300);
+}
+
 void SitesChecks()
 {
     Control? Shown(string name) => win.GetVisualDescendants().OfType<Control>().FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible);

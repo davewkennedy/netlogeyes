@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -15,6 +16,7 @@ public sealed class FlagItem : LabelStyled
     {
         Flag = flag;
         Ip = main.ShowIp(flag.Ip);
+        Country = main.CountryOf(flag.Ip);
         AgentText = AgentOf(flag, main);
         RemoveCommand = remove;
     }
@@ -22,6 +24,9 @@ public sealed class FlagItem : LabelStyled
     public VisitorFlag Flag { get; }
     protected override VisitorLabel StyleLabel => Flag.Label;
     public string Ip { get; }
+    /// <summary>The address's country (6.7), and its name for the tooltip.</summary>
+    public string Country { get; }
+    public string CountryTip => CountryTable.NameOf(Country);
     public string AgentText { get; }
     public IRelayCommand RemoveCommand { get; }
 
@@ -175,6 +180,9 @@ public sealed partial class FlagsViewModel : ObservableObject
             : (_flags.Count == 1 ? "1 flag" : $"{_flags.Count:N0} flags") + ", used on every site."
               + (_flags.Count > MaxShown ? $" The first {MaxShown} are listed; Export has them all." : "");
     }
+
+    /// <summary>The country file was read (or changed): the list shows the countries.</summary>
+    public void CountriesChanged() => Show();
 
     /// <summary>The mask setting changed: re-show the addresses.</summary>
     public void MaskChanged()

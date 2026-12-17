@@ -7,6 +7,7 @@ using NetLogEyes.App.Services;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Export;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Signatures;
 using NetLogEyes.Core.Storage;
 
@@ -133,7 +134,9 @@ public sealed class RawCellVM
     public bool LUnsure => IsLabel && Row.Row.Label == VisitorLabel.Unsure;
     public bool LLikely => IsLabel && Row.Row.Label == VisitorLabel.LikelyBot;
     public bool LKnown => IsLabel && Row.Row.Label == VisitorLabel.KnownBot;
-    public string ToolTip => Text.Length > 24 ? Text : "";
+    /// <summary>The whole text when it may be cut short; a country's name for its code.</summary>
+    public string ToolTip => Column.Column == RawColumn.Country && !Column.IsExtra ? CountryTable.NameOf(Text)
+        : Text.Length > 24 ? Text : "";
 }
 
 /// <summary>One line of the raw log, expandable to its full detail (REQUIREMENTS 10.7).</summary>
@@ -175,6 +178,7 @@ public sealed class RawDetailVM
         AgentText = Masked(d.Row.Agent);
         TypeText = d.Row.Type + " (by extension)";
         ThreatText = d.Row.Threat;
+        CountryText = CountryTable.Label(d.Row.Country);
         Cves = d.Cves.Select(c => new CveItem(string.Join(", ", c.Cves), c.Severity, c.Name)).ToList();
     }
 
@@ -194,6 +198,10 @@ public sealed class RawDetailVM
     public string ThreatText { get; }
     public bool HasThreat => ThreatText.Length > 0;
     public string ThreatTip => ThreatSignals.Explanation;
+    /// <summary>"DE (Germany)": the address's country, or empty.</summary>
+    public string CountryText { get; }
+    public bool HasCountry => CountryText.Length > 0;
+    public string CountryTip => RawColumns.CountryExplanation;
     /// <summary>The known vulnerabilities the request looks like a probe for, worst first.</summary>
     public IReadOnlyList<CveItem> Cves { get; }
     public bool HasCves => Cves.Count > 0;
@@ -227,7 +235,8 @@ public static class RawColumns
     public static readonly IReadOnlyList<RawColumn> Defaults = new[]
     {
         // Site is only shown with several sites shown (16.7): next to the time.
-        RawColumn.Time, RawColumn.Site, RawColumn.Ip, RawColumn.Method, RawColumn.Page, RawColumn.Query, RawColumn.Status,
+        // Country after the address it belongs to (6.7).
+        RawColumn.Time, RawColumn.Site, RawColumn.Ip, RawColumn.Country, RawColumn.Method, RawColumn.Page, RawColumn.Query, RawColumn.Status,
         RawColumn.TimeTaken, RawColumn.Referrer, RawColumn.Agent, RawColumn.Label,
         // On by default (David, 2026-12-11), at the right-hand end.
         RawColumn.Type,
@@ -240,12 +249,18 @@ public static class RawColumns
     /// <summary>
     /// Default columns that came after layouts could be saved: a saved
     /// layout gets each one on its right-hand end once, the first time it
-    /// is opened by a version that has it (Site after Time, see After).
+    /// is opened by a version that has it (Site after Time, Country after
+    /// the address, see After).
     /// </summary>
-    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat, RawColumn.Cve, RawColumn.Site };
+    public static readonly IReadOnlyList<RawColumn> AddedLater = new[] { RawColumn.Type, RawColumn.Threat, RawColumn.Cve, RawColumn.Site, RawColumn.Country };
 
     /// <summary>The column a later one goes after in a saved layout that has it, rather than on the end.</summary>
-    public static RawColumn? After(RawColumn c) => c == RawColumn.Site ? RawColumn.Time : null;
+    public static RawColumn? After(RawColumn c) => c switch
+    {
+        RawColumn.Site => RawColumn.Time,
+        RawColumn.Country => RawColumn.Ip,
+        _ => null,
+    };
 
     /// <summary>A column shown only while more than one site is (16.7); ticked, it waits until then.</summary>
     public static bool OnlyWithSeveralSites(RawColumn c) => c == RawColumn.Site;
@@ -299,8 +314,13 @@ public static class RawColumns
         RawColumn.Cve => CveMatcher.Explanation,
         RawColumn.CveSeverity => "The worst severity of the line's CVEs, as the Nuclei templates rate them.",
         RawColumn.Site => "The site the line is from. Shown when more than one site is ticked on the Sites screen.",
+        RawColumn.Country => CountryExplanation,
         _ => null,
     };
+
+    public const string CountryExplanation =
+        "Where the address's network is registered, from the DB-IP file (Settings): not where the person is. "
+        + "LAN is a private address; empty is unknown, or no file yet. Point at a code for the country's name.";
 
     public static double Width(RawColumn c, bool agentText) => c switch
     {
@@ -327,6 +347,7 @@ public static class RawColumns
         RawColumn.Cve => 130,
         RawColumn.Threat => 150,   // room for "Cross-site scripting"
         RawColumn.Site => 130,
+        RawColumn.Country => 76,
         _ => 90,
     };
 
@@ -364,6 +385,7 @@ public static class RawColumns
         RawColumn.Cve => r.Cve,
         RawColumn.CveSeverity => r.CveSeverity,
         RawColumn.Site => r.Site,
+        RawColumn.Country => r.Country,
         _ => "",
     };
 
@@ -388,6 +410,7 @@ public static class RawColumns
         RawColumn.Threat => string.IsNullOrEmpty(r.Threat) ? null : r.Threat,
         RawColumn.Cve => string.IsNullOrEmpty(r.Cve) ? null : r.Cve,
         RawColumn.CveSeverity => string.IsNullOrEmpty(r.CveSeverity) ? null : r.CveSeverity,
+        RawColumn.Country => string.IsNullOrEmpty(r.Country) ? null : r.Country,
         _ => null,
     };
 

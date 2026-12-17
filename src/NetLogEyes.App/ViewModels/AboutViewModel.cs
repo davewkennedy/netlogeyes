@@ -45,6 +45,8 @@ public sealed partial class AboutViewModel : ObservableObject
         new("SQLite", "database", "public domain"),
         new("PDFsharp and MigraDoc", "PDF export", "MIT"),
         new("Nuclei templates", "CVE signatures", "MIT"),
+        // Not in the source: the user downloads the file (6.7).
+        new("DB-IP IP to Country Lite", "the country of each address: IP Geolocation by DB-IP", "CC BY 4.0"),
         new("YamlDotNet", "reading the templates", "MIT"),
         new("Inter", "typeface", "SIL Open Font License 1.1"),
         new(".NET", "runtime", "MIT"),
@@ -67,6 +69,13 @@ public sealed partial class AboutViewModel : ObservableObject
     private async Task OpenRepo()
     {
         if (_main.OpenUrl is { } open) await open(RepoUrl);
+    }
+
+    /// <summary>The DB-IP attribution's link (CC BY 4.0).</summary>
+    [RelayCommand]
+    private async Task OpenDbIp()
+    {
+        if (_main.OpenUrl is { } open) await open(NetLogEyes.Core.Geo.CountryTable.AttributionUrl);
     }
 
     [RelayCommand]

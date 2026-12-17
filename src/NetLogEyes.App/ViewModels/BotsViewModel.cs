@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -106,6 +107,9 @@ public sealed partial class VisitorItem : ObservableObject, IFilterableRow
         ? (Row.Os is { Length: > 0 } os && os != "Unknown" ? $"{b} · {os}" : b)
         : Short(_owner.Main.Display(Row.Agent));
     public string Ip { get; }
+    /// <summary>The address's country (6.7), and its name for the tooltip.</summary>
+    public string Country => _owner.Main.CountryOf(Row.Ip);
+    public string CountryTip => CountryTable.NameOf(Country);
     // Agents and reasons are free text: an address in them is masked too (11.8).
     public string AgentToolTip => _owner.Main.Display(Row.Agent);
     public string LabelText => VisitorLabels.Display(Row.Label) + (Row.FlaggedByIp ? " (yours, IP)" : Row.Overridden ? " (yours)" : "");
@@ -331,7 +335,8 @@ public sealed partial class BotsViewModel : ObservableObject
             foreach (var (l, n) in offsets) _labelOffsets[l] = n;
             var items = (rows ?? Array.Empty<VisitorRow>())
                 .Select(r => new VisitorItem(this, r, _main.ShowIp(r.Ip), When(r.LastUtc, info.Zone),
-                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent)).WithSeeLines(_main, r.Label)))
+                    _main.Row((FilterField.Ip, r.Ip), (FilterField.Agent, r.Agent), (FilterField.Country, _main.CountryOf(r.Ip)))
+                        .WithSeeLines(_main, r.Label)))
                 .ToList();
             Visitors = append ? Visitors.Concat(items).ToList() : items;
             CanLoadMore = more;

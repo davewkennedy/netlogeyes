@@ -491,6 +491,10 @@
                                 <Run Text="Label " Foreground="{DynamicResource MutedBrush}"/>
                                 <Run Text="{Binding Detail.LabelText}" Foreground="{DynamicResource TextBrush}"/>
                               </TextBlock>
+                              <TextBlock Margin="0,0,28,4" IsVisible="{Binding Detail.HasCountry}" ToolTip.Tip="{Binding Detail.CountryTip}">
+                                <Run Text="Country " Foreground="{DynamicResource MutedBrush}"/>
+                                <Run Text="{Binding Detail.CountryText}" Foreground="{DynamicResource TextBrush}"/>
+                              </TextBlock>
                               <TextBlock Margin="0,0,28,4" ToolTip.Tip="{Binding Detail.TypeTip}">
                                 <Run Text="Type " Foreground="{DynamicResource MutedBrush}"/>
                                 <Run Text="{Binding Detail.TypeText}" Foreground="{DynamicResource TextBrush}"/>

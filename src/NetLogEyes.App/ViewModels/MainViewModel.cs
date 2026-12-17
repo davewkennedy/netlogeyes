@@ -8,6 +8,7 @@ using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Parsing;
 using NetLogEyes.Core.Storage;
 
@@ -236,6 +237,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     public string Display(FilterField? field, string? value)
     {
+        if (field is FilterField.Country) return CountryTable.Label(value);   // "DE (Germany)"
         if (string.IsNullOrEmpty(value) || !MaskIps) return value ?? "";
         if (field is FilterField.Ip && System.Net.IPAddress.TryParse(value, out _)) return IpRange.Mask(value);
         return IpRange.MaskText(value);
@@ -792,6 +794,7 @@ public sealed partial class MainViewModel : ObservableObject
                 $"{r.Browser} · {r.Os}", $"{r.Requests:N0} requests", hides.Any(h => h.Contains(r.Ip)), ShowIp(r.Ip))
             {
                 AddToList = new RelayCommand(() => IpAddresses.AddFromMenu(r.Ip)),
+                Country = CountryOf(r.Ip),
             }).ToList();
             RecentText = list.Count == 0 ? "No visits by people yet."
                 : "Visiting your own site? Open it in a browser, press Import new lines, and your visit will be near the top.";
@@ -1110,6 +1113,9 @@ public sealed partial class MainViewModel : ObservableObject
         LoadFilterFile();
         RawLog.FiltersChanged();
         _alsoShown.AddRange((_settings.SitesAlso ?? new List<string>()).Distinct());
+        // The country file is read while the sites load (6.7): about a
+        // second, and the first screen doesn't wait for it.
+        var countries = LoadCountriesAsync();
         await ReloadSitesAsync(_settings.Site);
         await Flags.StartAsync();
         _starting = false;
@@ -1122,6 +1128,14 @@ public sealed partial class MainViewModel : ObservableObject
         // Then the index the Attacks screen and the CVE and Threat filters
         // use, on a database an older version filled (REQUIREMENTS 15).
         await AttackIndexAsync();
+        if (_shutdown.IsCancellationRequested) return;
+        // Then each address's country, for the addresses a version without
+        // the file (or an older file) added (6.7). The lists that look an
+        // address up themselves are shown again if they came first.
+        await countries;
+        bool needed = _countries is not null && await _data.RunAsync(d => d.Store.NeedsCountries);
+        if (needed) await CountriesAsync();
+        else if (_countries is not null && (IsBots || IsIpAddresses)) Refresh();
         if (_shutdown.IsCancellationRequested) return;
         // Importing ends with the watch alerts; with nothing to import, data
         // added since the last session (the command line, say) still counts.

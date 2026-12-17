@@ -6,6 +6,7 @@ using NetLogEyes.App.Services;
 using NetLogEyes.Core;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -41,6 +42,9 @@ public sealed partial class IpEntryRow : ObservableObject
     public string AddressShown => _owner.Main.Display(FilterField.Ip, Entry.Address);
     public string NameShown => Entry.Name is { Length: > 0 } n ? _owner.Main.Display(n) : AddressShown;
     public bool HasName => Entry.Name is { Length: > 0 };
+    /// <summary>A single address's country (6.7); empty for a prefix or range.</summary>
+    public string Country => _owner.Main.CountryOf(Entry.Address);
+    public string CountryTip => CountryTable.NameOf(Country);
     public string? Group => Entry.Group is { Length: > 0 } g ? g : null;
     /// <summary>The group as shown: addresses in it masked when masking (Peggy, post-push e401254).</summary>
     public string? GroupShown => Group is { } g ? _owner.Main.Display(g) : null;

@@ -461,13 +461,14 @@
                                     <MenuItem Header="Add to IP Addresses..." Command="{Binding AddToList}"/>
                                   </ContextMenu>
                                 </Button.ContextMenu>
-                                <Grid ColumnDefinitions="128,72,*,Auto,Auto">
+                                <Grid ColumnDefinitions="128,36,72,*,Auto,Auto">
                                   <TextBlock Classes="mono" Text="{Binding ShownIp}" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
-                                  <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
-                                  <TextBlock Grid.Column="2" Text="{Binding Agent}" Foreground="{DynamicResource TextBrush}"
+                                  <TextBlock Grid.Column="1" Classes="muted" Text="{Binding Country}" ToolTip.Tip="{Binding CountryTip}" VerticalAlignment="Center"/>
+                                  <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Ago}" VerticalAlignment="Center"/>
+                                  <TextBlock Grid.Column="3" Text="{Binding Agent}" Foreground="{DynamicResource TextBrush}"
                                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                  <TextBlock Grid.Column="3" Classes="muted" Text="{Binding Requests}" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                                  <Border Grid.Column="4" Margin="8,0,0,0" Padding="5,1" CornerRadius="3" VerticalAlignment="Center"
+                                  <TextBlock Grid.Column="4" Classes="muted" Text="{Binding Requests}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                  <Border Grid.Column="5" Margin="8,0,0,0" Padding="5,1" CornerRadius="3" VerticalAlignment="Center"
                                           Background="{DynamicResource UnsureBgBrush}"
                                           IsVisible="{Binding Hidden}" ToolTip.Tip="Already hidden by an exclusion or a Hide filter">
                                     <TextBlock Text="{Binding HiddenText}" FontSize="11" Foreground="{DynamicResource MutedBrush}"/>

@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using NetLogEyes.App.Services;
 using NetLogEyes.Core.Analysis;
 using NetLogEyes.Core.Filtering;
+using NetLogEyes.Core.Geo;
 using NetLogEyes.Core.Storage;
 
 namespace NetLogEyes.App.ViewModels;
@@ -11,10 +12,11 @@ namespace NetLogEyes.App.ViewModels;
 /// <summary>One address inside a prefix or range entry (14.12), with Open and Add.</summary>
 public sealed class IpMemberItem
 {
-    public IpMemberItem(IpMember m, string shown, string first, string last, bool listed, IRelayCommand open, IRelayCommand add)
+    public IpMemberItem(IpMember m, string shown, string country, string first, string last, bool listed, IRelayCommand open, IRelayCommand add)
     {
         Member = m;
         Shown = shown;
+        Country = country;
         FirstSeen = first;
         LastSeen = last;
         IsListed = listed;
@@ -24,6 +26,9 @@ public sealed class IpMemberItem
 
     public IpMember Member { get; }
     public string Shown { get; }
+    /// <summary>The address's country (6.7), and its name for the tooltip.</summary>
+    public string Country { get; }
+    public string CountryTip => CountryTable.NameOf(Country);
     public string FirstSeen { get; }
     public string LastSeen { get; }
     public string Requests => Member.Requests.ToString("N0");
@@ -66,8 +71,13 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(NameShown), nameof(AddressShown), nameof(HasName), nameof(Group), nameof(GroupShown), nameof(HasGroup),
-        nameof(NotesShown), nameof(HasNotes), nameof(IsRange))]
+        nameof(NotesShown), nameof(HasNotes), nameof(IsRange), nameof(CountryText), nameof(HasCountry))]
     private IpEntry _entry;
+
+    /// <summary>"DE (Germany)" for a single address (6.7); empty for a prefix or range.</summary>
+    public string CountryText => CountryTable.Label(_main.CountryOf(Entry.Address));
+    public bool HasCountry => CountryText.Length > 0;
+    public string CountryTip => RawColumns.CountryExplanation;
 
     public string AddressShown => _main.Display(FilterField.Ip, Entry.Address);
     public string NameShown => Entry.Name is { Length: > 0 } n ? _main.Display(n) : AddressShown;
@@ -276,7 +286,7 @@ public sealed partial class IpEntryDetailViewModel : ObservableObject
         Members = (members ?? Array.Empty<IpMember>()).Select(m =>
         {
             bool listed = _owner.IsListed(m.Ip);
-            return new IpMemberItem(m, _main.Display(FilterField.Ip, m.Ip), When(m.FirstSeenUtc, zone), When(m.LastSeenUtc, zone), listed,
+            return new IpMemberItem(m, _main.Display(FilterField.Ip, m.Ip), _main.CountryOf(m.Ip), When(m.FirstSeenUtc, zone), When(m.LastSeenUtc, zone), listed,
                 new RelayCommand(() => _owner.Select(m.Ip), () => listed),
                 new RelayCommand(() => _owner.AddFromMenu(m.Ip), () => !listed));
         }).ToList();

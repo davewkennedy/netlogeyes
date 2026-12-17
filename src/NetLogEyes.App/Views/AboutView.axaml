@@ -52,6 +52,8 @@
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
+          <Button x:Name="DbIpLink" Content="IP Geolocation by DB-IP" Command="{Binding OpenDbIpCommand}" HorizontalAlignment="Left"
+                  ToolTip.Tip="https://db-ip.com: the country data, used under CC BY 4.0"/>
         </StackPanel>
       </Border>
     </StackPanel>

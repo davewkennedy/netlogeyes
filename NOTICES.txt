@@ -1,0 +1,47 @@
+NetLogEyes - third-party notices
+================================
+
+NetLogEyes is under the MIT License (see LICENSE). It uses the parts
+below, each under its own licence.
+
+Country data: DB-IP IP to Country Lite
+--------------------------------------
+IP Geolocation by DB-IP: https://db-ip.com
+
+The Country column comes from DB-IP's free "IP to Country Lite"
+database, licensed under the Creative Commons Attribution 4.0
+International License (CC BY 4.0):
+https://creativecommons.org/licenses/by/4.0/
+
+The file is not included in this repository: you download it yourself,
+from https://db-ip.com/db/download/ip-to-country-lite (the CSV file,
+dbip-country-lite-yyyy-mm.csv.gz). NetLogEyes never downloads it.
+
+Changes: NetLogEyes reads the file as it is and converts it, in memory,
+to a lookup table (the start of each address range and its country,
+sorted for a binary search). Each address's country is then kept in the
+app's own database. The file itself is not changed; a build that comes
+with the file in its geo folder includes it unchanged.
+
+The data is DB-IP's lite edition, with its accuracy, given as is and
+without warranty. A country is where an address's network is
+registered, not where the person using it is.
+
+Libraries, data and fonts
+-------------------------
+- Avalonia (MIT): the user interface. https://avaloniaui.net/
+- CommunityToolkit.Mvvm (MIT): view models.
+  https://github.com/CommunityToolkit/dotnet
+- Microsoft.Data.Sqlite (MIT): database access.
+  https://github.com/dotnet/efcore
+- SQLite (public domain): the database. https://sqlite.org/
+- PDFsharp and MigraDoc 6.2.4 (MIT): PDF export.
+  https://www.pdfsharp.com/
+- Nuclei templates (MIT): the CVE signatures.
+  https://github.com/projectdiscovery/nuclei-templates
+- YamlDotNet (MIT): reading the templates.
+  https://github.com/aaubry/YamlDotNet
+- Inter 3.19 (SIL Open Font License 1.1): the typeface, embedded in
+  PDF exports. Licence text:
+  src/NetLogEyes.Core/Export/Fonts/LICENSE-Inter.txt
+- .NET (MIT): the runtime. https://dotnet.microsoft.com/
